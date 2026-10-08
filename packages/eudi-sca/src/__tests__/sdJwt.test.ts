@@ -1,4 +1,6 @@
-import { KbJwt } from '@sd-jwt/core'
+import { ES256 } from '@owf/crypto'
+import { decodeJwt, type Jwk, type JwsSigner, type SignJwsCallback, type VerifyJwsCallback, verifyJwt } from '@owf/jose'
+import { KbJwt, SdJwtError } from '@sd-jwt/core'
 import { expect, suite, test, vi } from 'vitest'
 import { AuthenticationMethodsReferences } from '../responseClaims'
 import { createKbJwt } from '../sdJwt'
@@ -289,5 +291,97 @@ suite('createKbJwt', () => {
       })
     )
     expect(mockHasher).toHaveBeenCalledWith('testTransactionData', 'SHA-512')
+  })
+})
+
+suite('createKbJwt signing', async () => {
+  const { privateKey, publicKey } = await ES256.generateKeyPair()
+  const holderJwk = publicKey as Jwk
+  const sign = await ES256.getSigner(privateKey)
+  const verify = await ES256.getVerifier(publicKey)
+
+  const signJws: SignJwsCallback = async (_signer, { signingInput }) => ({
+    signature: await sign(signingInput),
+    signerJwk: holderJwk,
+  })
+  const verifyJws: VerifyJwsCallback = async (_signer, { signingInput, signature }) =>
+    (await verify(signingInput, signature)) ? { verified: true, signerJwk: holderJwk } : { verified: false }
+
+  const signer: JwsSigner = { method: 'jwk', alg: 'ES256', publicJwk: holderJwk }
+
+  const kbJwtPayload = { iat: 1_777_636_800, aud: 'https://verifier.example', nonce: 'nonce-1', sd_hash: 'sd-hash-1' }
+
+  const options = (payload: typeof kbJwtPayload) => ({
+    responseMode: 'direct_post',
+    displayLocale: 'en-US',
+    amr: [AuthenticationMethodsReferences.Pin, AuthenticationMethodsReferences.BiometricsStrong],
+    transactionData: 'testTransactionData',
+    transactionDataHashingAlgorithm: 'SHA-256',
+    metadataIntegrity: 'metadataIntegrityValue',
+    requestIntegrity: 'requestIntegrityValue',
+    walletInsanceVersion: '1.0.0',
+    kbJwt: new KbJwt({ header: { typ: 'kb+jwt' }, payload }),
+  })
+
+  const ctx = (signJwsCallback: SignJwsCallback = signJws) => ({
+    hasher: async () => new Uint8Array([4, 5, 6]),
+    getRandomValues: () => new Uint8Array([1, 2, 3]),
+    signJws: signJwsCallback,
+    signer,
+  })
+
+  test('returns a compact key binding JWT that verifies with the key of the signer', async () => {
+    const kbJwt = await createKbJwt(options(kbJwtPayload), ctx())
+
+    const verified = await verifyJwt({ jwt: kbJwt as string, verifyJwsCallback: verifyJws, signer })
+
+    expect(verified.signer.publicJwk).toEqual(holderJwk)
+  })
+
+  test('signs the claims of the key binding JWT together with the response claims', async () => {
+    const kbJwt = await createKbJwt(options(kbJwtPayload), ctx())
+
+    expect(decodeJwt({ jwt: kbJwt as string }).payload).toEqual({
+      ...kbJwtPayload,
+      jti: 'AQID',
+      response_mode: 'direct_post',
+      display_locale: 'en-US',
+      amr: ['pin', 'bio_strong'],
+      transaction_data_hash: 'BAUG',
+      transaction_data_hash_alg: 'SHA-256',
+      metadata_integrity: 'metadataIntegrityValue',
+      request_integrity: 'requestIntegrityValue',
+      walletInstanceVersion: '1.0.0',
+    })
+  })
+
+  test('signs with typ kb+jwt and the alg of the signer', async () => {
+    const kbJwt = await createKbJwt(options(kbJwtPayload), ctx())
+
+    expect(decodeJwt({ jwt: kbJwt as string }).header).toEqual({ typ: 'kb+jwt', alg: 'ES256' })
+  })
+
+  test('gives the signJws callback the signer it was given', async () => {
+    const signers: JwsSigner[] = []
+
+    await createKbJwt(
+      options(kbJwtPayload),
+      ctx((callbackSigner, context) => {
+        signers.push(callbackSigner)
+        return signJws(callbackSigner, context)
+      })
+    )
+
+    expect(signers).toEqual([signer])
+  })
+
+  test('rejects signing a key binding JWT without sd_hash', async () => {
+    const { sd_hash: _, ...withoutSdHash } = kbJwtPayload
+
+    // The type requires sd_hash, which a caller that is not type checked can still leave out
+    const signing = createKbJwt(options(withoutSdHash as typeof kbJwtPayload), ctx())
+
+    await expect(signing).rejects.toBeInstanceOf(SdJwtError)
+    await expect(signing).rejects.toMatchObject({ issues: [{ code: 'missing_value', path: ['kbJwt', 'sd_hash'] }] })
   })
 })

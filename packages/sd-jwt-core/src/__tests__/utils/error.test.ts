@@ -1,6 +1,6 @@
 import { JoseError, type JoseValidationIssue } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
-import { SdJwtError, type SdJwtValidationIssue } from '../../utils/error'
+import { ensureError, SdJwtError, type SdJwtValidationIssue } from '../../utils/error'
 
 describe('Error tests', () => {
   test('Detail', () => {
@@ -61,5 +61,20 @@ describe('Error tests', () => {
     expect(thrownBy(new SdJwtError('untrusted', { verificationErrorCode: 'INVALID_ISSUER' }))).toBe('INVALID_ISSUER')
     expect(thrownBy(new SdJwtError('untrusted', { code: 'untrusted_signer' }))).toBe('UNKNOWN_ERROR')
     expect(thrownBy(new Error('unreachable'))).toBe('UNKNOWN_ERROR')
+  })
+})
+
+describe('ensureError', () => {
+  test('returns an Error as it is', () => {
+    const error = new SdJwtError('msg')
+    expect(ensureError(error)).toBe(error)
+  })
+
+  test('wraps a thrown string in an Error with that message', () => {
+    expect(ensureError('failed')).toEqual(new Error('failed'))
+  })
+
+  test('wraps any other thrown value in an Error with the value as message', () => {
+    expect(ensureError(42)).toEqual(new Error('42'))
   })
 })

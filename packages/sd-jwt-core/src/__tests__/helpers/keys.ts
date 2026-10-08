@@ -1,6 +1,6 @@
 import Crypto, { type KeyObject } from 'node:crypto'
 import { base64url } from '@owf/identity-common'
-import type { Jwk, JwsSignerJwk, SignJwsCallback, VerifyJwsCallback } from '@owf/jose'
+import type { Jwk, JwsSigner, JwsSignerJwk, SignJwsCallback, VerifyJwsCallback } from '@owf/jose'
 
 /**
  * An Ed25519 key with `@owf/jose` sign and verify callbacks, for tests.
@@ -26,4 +26,23 @@ export function createTestKey(
   const signer: JwsSignerJwk = { method: 'jwk', alg: 'EdDSA', publicJwk }
 
   return { ...keyPair, publicJwk, signJws, verifyJws, signer }
+}
+
+/**
+ * A verify callback for Ed25519 keys that verifies with the key the signer identifies, the way a
+ * verifier does: the `publicJwk` of a `jwk` signer, and for any other signer the key `resolveKey`
+ * returns for it. It reports the key it verified with.
+ */
+export function createKeyResolvingVerifyJws(
+  resolveKey: (signer: JwsSigner) => Jwk | undefined = () => undefined
+): VerifyJwsCallback {
+  return (signer, { signingInputBytes, signature }) => {
+    const publicJwk = signer.method === 'jwk' ? signer.publicJwk : resolveKey(signer)
+    if (!publicJwk) return { verified: false }
+
+    const publicKey = Crypto.createPublicKey({ key: publicJwk as Crypto.webcrypto.JsonWebKey, format: 'jwk' })
+    return Crypto.verify(null, signingInputBytes, publicKey, base64url.decode(signature))
+      ? { verified: true, signerJwk: publicJwk }
+      : { verified: false }
+  }
 }
