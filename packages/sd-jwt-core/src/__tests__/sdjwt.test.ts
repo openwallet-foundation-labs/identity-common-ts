@@ -1,28 +1,24 @@
-import Crypto from 'node:crypto'
 import { generateSalt, hasher } from '@owf/crypto'
 import { describe, expect, test } from 'vitest'
 import { createHashMapping, unpack } from '../decode'
 import { Jwt } from '../jwt'
 import { listKeys, pack, SdJwt } from '../sdjwt'
-import type { DisclosureFrame, Signer } from '../types'
+import type { DisclosureFrame } from '../types'
 import { Disclosure } from '../utils'
+import { createTestKey } from './helpers/keys'
 
 const hash = { alg: 'SHA256', hasher }
 
 describe('SD JWT', () => {
   test('create and encode', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
 
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
     const sdJwt = new SdJwt({
       jwt,
       disclosures: [],
@@ -34,18 +30,14 @@ describe('SD JWT', () => {
   })
 
   test('decode', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar', _sd_alg: 'sha-256' },
     })
 
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
     const sdJwt = new SdJwt({
       jwt,
       disclosures: [],
@@ -62,18 +54,14 @@ describe('SD JWT', () => {
   })
 
   test('decode compatibilty', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
 
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
     const sdJwt = new SdJwt({
       jwt,
       disclosures: [],
@@ -90,17 +78,13 @@ describe('SD JWT', () => {
   })
 
   test('keys', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
 
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
     const sdJwt = new SdJwt({
       jwt,
       disclosures: [],
@@ -112,18 +96,14 @@ describe('SD JWT', () => {
   })
 
   test('presentable keys', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
 
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
     const sdJwt = new SdJwt({
       jwt,
       disclosures: [],
@@ -135,18 +115,14 @@ describe('SD JWT', () => {
   })
 
   test('claims', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
 
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
     const sdJwt = new SdJwt({
       jwt,
       disclosures: [],
@@ -238,17 +214,13 @@ describe('SD JWT', () => {
       generateSalt
     )
 
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: packedClaims as Record<string, unknown>,
     })
 
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
     const sdJwt = new SdJwt({
       jwt,
       disclosures,
@@ -349,18 +321,14 @@ describe('SD JWT', () => {
   })
 
   test('no disclosures', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
 
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
     const sdJwt = new SdJwt({
       jwt,
       disclosures: [],
@@ -393,17 +361,13 @@ describe('SD JWT', () => {
     }
 
     const { packedClaims, disclosures } = await pack(claims, disclosureFrame, hash, generateSalt)
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { ...(packedClaims as Record<string, unknown>), _sd_alg: 'sha-256' },
     })
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
     const sdJwt = new SdJwt({ jwt, disclosures })
     const compact = sdJwt.encodeSdJwt()
 
@@ -436,17 +400,13 @@ describe('SD JWT', () => {
     }
 
     const { packedClaims, disclosures } = await pack(claims, disclosureFrame, hash, generateSalt)
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { ...(packedClaims as Record<string, unknown>), _sd_alg: 'sha-256' },
     })
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
     const sdJwt = new SdJwt({ jwt, disclosures })
     const compact = sdJwt.encodeSdJwt()
 

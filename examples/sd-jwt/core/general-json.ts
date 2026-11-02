@@ -3,24 +3,25 @@ import { GeneralJson, SdJwtGeneralJsonInstance, SdJwtInstance } from '@sd-jwt/co
 import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
 
 ;(async () => {
-  const { signer, verifier } = await createSignerVerifier()
+  // The issuer and the holder use the same key in this example
+  const { signJws, verifyJws, publicJwk } = await createSignerVerifier()
 
   // Create SdJwt instance for use
   const sdjwt = new SdJwtInstance({
-    signer,
+    signJws,
     signAlg: ES256.alg,
-    verifier,
+    verifyJws,
     hasher: digest,
     saltGenerator: generateSalt,
-    kbSigner: signer,
     kbSignAlg: ES256.alg,
-    kbVerifier: verifier,
   })
   const generalJsonSdJwt = new SdJwtGeneralJsonInstance({
     hasher: digest,
-    verifier,
+    verifyJws,
   })
   const claims = {
+    // The key of the holder, which the key binding JWT is verified with
+    cnf: { jwk: publicJwk },
     firstname: 'John',
     lastname: 'Doe',
     ssn: '123-45-6789',
@@ -55,15 +56,15 @@ import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
 
   const generalPresentationJson = GeneralJson.fromEncode(presentedSdJwt)
 
-  await generalPresentationJson.addSignature(
-    {
-      alg: 'ES256',
+  await generalPresentationJson.addSignature({
+    protectedHeader: {
       typ: 'sd+jwt',
       kid: 'key-1',
     },
-    signer,
-    'key-1'
-  )
+    signJws,
+    signer: { method: 'custom', alg: ES256.alg },
+    kid: 'key-1',
+  })
 
   console.log('flattenJson(presentation): ', JSON.stringify(generalPresentationJson.toJson(), null, 2))
 

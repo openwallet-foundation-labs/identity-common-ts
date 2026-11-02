@@ -1,28 +1,15 @@
-import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
-import { createHashMapping, type DisclosureFrame, SdJwt, type Signer, type Verifier } from '@sd-jwt/core'
+import { createHashMapping, type DisclosureFrame, SdJwt } from '@sd-jwt/core'
 import { describe, expect, test, vi } from 'vitest'
 import { type SdJwtVcConfig, SdJwtVcInstance, type TypeMetadataFormat, verifyClaimsAgainstTypeMetadata } from '..'
+import { createTestKey } from './helpers/keys'
 
-const generateKeyPair = () => {
-  const { publicKey, privateKey } = Crypto.generateKeyPairSync('ed25519')
-  const signer: Signer = async (data: string) => {
-    return Crypto.sign(undefined, Buffer.from(data), privateKey).toString('base64url')
-  }
-
-  const verifier: Verifier = async (data: string, signature: string) => {
-    return Crypto.verify(undefined, Buffer.from(data), publicKey, Buffer.from(signature, 'base64url'))
-  }
-
-  return { signer, verifier }
-}
-
-const { signer, verifier } = generateKeyPair()
+const { signJws, verifyJws } = createTestKey()
 
 const createInstance = (config: SdJwtVcConfig = {}) =>
   new SdJwtVcInstance({
-    signer,
-    verifier,
+    signJws,
+    verifyJws,
     hasher: digest,
     saltGenerator: generateSalt,
     signAlg: 'EdDSA',

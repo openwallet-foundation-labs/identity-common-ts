@@ -1,12 +1,36 @@
-import { getSdAlgAndPayload } from './decode'
+import type { BaseSchema } from '@owf/identity-common'
+import {
+  decodeJwtHeader,
+  JoseClaimVerificationError,
+  JoseError,
+  JoseInvalidArgumentError,
+  JoseParseError,
+  JoseSignatureVerificationError,
+  JoseSignerError,
+  JoseValidationError,
+  JoseVerificationError,
+  type JwsSigner,
+  type JwsSignerMethod,
+  type JwsSignerWithJwk,
+  jwsHeaderFromSigner,
+  jwsSignerFromHeader,
+  parseWithErrorHandling,
+  type SignJwsCallback,
+  verifyJwtClaims,
+  zJwtPayload,
+} from '@owf/jose'
+import type z from 'zod'
+import { getSdAlgAndPayload, getSdJwtWithoutKeyBinding, unpack } from './decode'
 import { FlattenJson } from './flattenJson'
 import { GeneralJson } from './generalJson'
-import { Jwt, type VerifierOptions, validateJwtPayload } from './jwt'
+import { getJwtTimeValidationOptions, Jwt, type JwtVerifyOptions, type VerifierOptions } from './jwt'
 import { KbJwt } from './kbjwt'
-import { pack, SdJwt } from './sdjwt'
+import { type DecodeSdJwtOptions, listKeys, pack, SdJwt } from './sdjwt'
+import { toJwtTimeClaimError } from './time-claim-error'
 import {
   DEFAULT_SECURE_HASH_ALGORITHMS,
   type DisclosureFrame,
+  type Extensible,
   type Hasher,
   IANA_HASH_ALGORITHMS,
   KB_JWT_TYP,
@@ -18,12 +42,12 @@ import {
   SD_LIST_KEY,
   type SdJwtCompact,
   type SdJwtConfig,
-  type Signer,
   type VerificationError,
   type VerificationErrorCode,
 } from './types'
-import { base64urlEncode, ensureError, SdJwtError, uint8ArrayToBase64Url } from './utils'
-import { decodeBase64urlJsonStrict } from './utils/strict-json'
+import { ensureError, JwtTimeClaimError, SdJwtError, uint8ArrayToBase64Url } from './utils'
+import type { KbJwtHeader, KbJwtPayload } from './z-kb-jwt'
+import { zSdJwtDecodedPayload, zSdJwtHeader, zSdJwtPayload } from './z-sd-jwt'
 
 export * from './decode'
 export * from './decoy'
@@ -33,11 +57,77 @@ export * from './jwt'
 export * from './kbjwt'
 export * from './present'
 export * from './sdjwt'
+export * from './time-claim-error'
 // Re-export all types, utils, decode, and present functionality
 export * from './types'
 export * from './utils'
+export * from './z-kb-jwt'
+export * from './z-sd-jwt'
 
 export type SdJwtPayload = Record<string, unknown>
+
+/** The verified key binding JWT of a presentation. */
+export type VerifiedKeyBinding = {
+  payload: KbJwtPayload
+  header: KbJwtHeader
+
+  /** The holder, with the key the key binding JWT was verified with. */
+  signer: JwsSignerWithJwk
+}
+
+/**
+ * The options of an {@link SdJwtInstance}: its configuration, and the schemas the instance issues and
+ * verifies with, which type the claims and headers it takes and returns.
+ */
+export type SdJwtInstanceOptions<
+  HeaderSchema extends BaseSchema,
+  DecodedPayloadSchema extends BaseSchema,
+> = SdJwtConfig & {
+  /**
+   * Schema the header of the issuer-signed JWT is validated with, before it is signed and when it is
+   * decoded. `zSdJwtHeader` is always applied as well.
+   *
+   * @default zSdJwtHeader
+   */
+  headerSchema?: HeaderSchema
+
+  /**
+   * Schema the claims are validated with: before they are packed into digests and disclosures when an
+   * SD-JWT is issued, and once the disclosures are processed when one is verified. A claim that is
+   * required here has to be issued, and has to be disclosed.
+   *
+   * What it returns is what is issued, so it can fill in a default, but it must not remove a claim it
+   * is given: `issue` rejects a schema that does, such as a `z.object` that is not `.loose()`. When
+   * verifying, `requiredClaimKeys` and key binding use the claims as they were disclosed.
+   *
+   * The payload as it is signed — with digests in place of the selectively disclosable claims — is
+   * always validated with the SD-JWT payload schema of the profile, `zSdJwtPayload` for a plain SD-JWT.
+   *
+   * @default zSdJwtDecodedPayload
+   */
+  decodedPayloadSchema?: DecodedPayloadSchema
+}
+
+/** The claims that can be issued for the decoded payload schema of an instance. */
+export type SdJwtIssuePayload<DecodedPayloadSchema extends BaseSchema> =
+  // A schema typed as any schema — `BaseSchema` itself — has an `any` input, which would make the
+  // disclosure frame of the payload infinitely deep. Any claims can be issued for it.
+  0 extends 1 & z.input<DecodedPayloadSchema> ? Extensible : z.input<DecodedPayloadSchema> & Extensible
+
+/** The result of verifying an SD-JWT. */
+export type VerifiedSdJwt<HeaderSchema extends BaseSchema, DecodedPayloadSchema extends BaseSchema> = {
+  /** The claims of the SD-JWT, after the disclosures are processed and validated. */
+  payload: z.infer<DecodedPayloadSchema>
+
+  /** The header of the issuer-signed JWT. */
+  header: z.infer<HeaderSchema>
+
+  /** The key binding JWT, when key binding was verified. */
+  kb?: VerifiedKeyBinding
+
+  /** The issuer, with the key the issuer-signed JWT was verified with. */
+  signer: JwsSignerWithJwk
+}
 
 /**
  * Internal utility function to validate that a payload does not contain reserved field names.
@@ -61,118 +151,532 @@ function validateReservedFieldsInternal(payload: Record<string, unknown>): void 
   visit(payload)
 }
 
-export class SdJwtInstance<ExtendedPayload extends SdJwtPayload, T = unknown> {
+/** Validates the hash algorithm configuration, which both instance classes share. */
+function validateHashAlgorithmConfig(userConfig: SdJwtConfig): void {
+  if (userConfig.hashAlg && !IANA_HASH_ALGORITHMS.includes(userConfig.hashAlg)) {
+    throw new SdJwtError(`Invalid hash algorithm: ${userConfig.hashAlg}`)
+  }
+  const allowedDisclosureHashAlgorithms = userConfig.allowedDisclosureHashAlgorithms ?? DEFAULT_SECURE_HASH_ALGORITHMS
+  if (userConfig.hashAlg && !allowedDisclosureHashAlgorithms.includes(userConfig.hashAlg)) {
+    throw new SdJwtError(`Disallowed hash algorithm: ${userConfig.hashAlg}`)
+  }
+}
+
+/**
+ * The options the issuer-signed JWT is verified with. Its claims are verified once the disclosures are
+ * processed, as a disclosure can carry a time claim too.
+ */
+const issuerSignedJwtVerifyOptions = (options?: VerifierOptions): JwtVerifyOptions => ({
+  allowedAlgorithms: options?.allowedIssuerAlgorithms,
+  allowSymmetricAlgorithms: options?.allowSymmetricAlgorithms,
+  understoodCriticalParameters: options?.understoodCriticalParameters,
+  checkExpirationTime: false,
+  checkNotBefore: false,
+  checkIssuedAt: false,
+  errorMessage: 'Verify Error: Invalid JWT Signature.',
+})
+
+/** An issuer-signed JWT as it was received, and the signer it was verified with. */
+type VerifiedIssuerSignature = {
+  jwt: string
+  signer: JwsSigner
+}
+
+/**
+ * The paths of the claims in `claims` that `validated` no longer has, see `listKeys`. A claim the
+ * decoded payload schema fills in is not a concern, one it removes is.
+ */
+const removedClaimPaths = (claims: Record<string, unknown>, validated: unknown): string[] => {
+  const kept = new Set(
+    validated !== null && typeof validated === 'object' ? listKeys(validated as Record<string, unknown>) : []
+  )
+  return listKeys(claims).filter((path) => !kept.has(path))
+}
+
+/** Signs a key binding JWT with `signKbJws`, else `signJws`. */
+async function createKeyBindingJwt(userConfig: SdJwtConfig, options: KbOptions, sdHash: string) {
+  const signJws = userConfig.signKbJws ?? userConfig.signJws
+  if (!signJws) {
+    throw new SdJwtError('Key Binding Signer not found')
+  }
+
+  let signer = options.signer
+  if (!signer) {
+    if (!userConfig.kbSignAlg) {
+      throw new SdJwtError('Key Binding sign algorithm not specified')
+    }
+    signer = { method: 'custom', alg: userConfig.kbSignAlg }
+  }
+
+  const kbJwt = new KbJwt({
+    header: { typ: KB_JWT_TYP },
+    payload: { ...options.payload, sd_hash: sdHash },
+  })
+
+  await kbJwt.sign({ signJws, signer })
+  return kbJwt
+}
+
+/**
+ * Computes the `sd_hash` over the issuer-signed JWT and disclosures of a presentation, as received.
+ */
+async function calculateSdHash(
+  sdJwtWithoutKeyBinding: string,
+  sdjwt: SdJwt<BaseSchema, BaseSchema>,
+  hasher: Hasher,
+  allowedHashAlgorithms: SdJwtConfig['allowedDisclosureHashAlgorithms']
+) {
+  if (!sdjwt.jwt?.payload) {
+    throw new SdJwtError('Invalid SD JWT', { code: 'INVALID_SD_JWT' })
+  }
+  const { _sd_alg } = getSdAlgAndPayload(sdjwt.jwt.payload, allowedHashAlgorithms)
+  return uint8ArrayToBase64Url(await hasher(sdJwtWithoutKeyBinding, _sd_alg))
+}
+
+/**
+ * Verifies the key binding JWT of a presentation with `verifyKbJws`, else `verifyJws`, and that its
+ * `sd_hash` is over the presentation it was received with.
+ */
+async function verifyKeyBindingOfPresentation({
+  userConfig,
+  sdjwt,
+  sdJwtWithoutKeyBinding,
+  payload,
+  hasher,
+  nonce,
+  options,
+}: {
+  userConfig: SdJwtConfig
+  sdjwt: SdJwt<BaseSchema, BaseSchema>
+  sdJwtWithoutKeyBinding: string
+  payload: Record<string, unknown>
+  hasher: Hasher
+  nonce: string
+  options?: VerifierOptions
+}): Promise<VerifiedKeyBinding> {
+  if (!sdjwt.kbJwt) {
+    throw new SdJwtError('Key Binding JWT not exist', { code: 'KEY_BINDING_JWT_MISSING' })
+  }
+  const verifyJws = userConfig.verifyKbJws ?? userConfig.verifyJws
+  if (!verifyJws) {
+    throw new SdJwtError('Key Binding Verifier not found', { code: 'KEY_BINDING_VERIFIER_NOT_FOUND' })
+  }
+
+  // Only the options of the key binding JWT and the time options apply to it: the expected issuer,
+  // subject, audience, vct and maximum age, and the issuer algorithms allowed, are about the credential.
+  const kb = await sdjwt.kbJwt.verifyKb({
+    verifyJws,
+    sdJwtPayload: payload,
+    nonce,
+    hasher,
+    expectedAudience: options?.expectedKeyBindingAudience,
+    allowedAlgorithms: options?.allowedKeyBindingAlgorithms,
+    maxAgeSeconds: options?.keyBindingMaxAgeSeconds,
+    ...getJwtTimeValidationOptions(options),
+  })
+
+  const sdHash = await calculateSdHash(
+    sdJwtWithoutKeyBinding,
+    sdjwt,
+    hasher,
+    userConfig.allowedDisclosureHashAlgorithms
+  )
+  if (sdHash !== kb.payload.sd_hash) {
+    throw new SdJwtError('Invalid sd_hash in Key Binding JWT', {
+      details: { expected: sdHash, received: kb.payload.sd_hash },
+      code: 'KEY_BINDING_SD_HASH_INVALID',
+    })
+  }
+
+  return kb
+}
+
+/**
+ * Verifies `vct` against the expected value(s), the way `@owf/jose` verifies `iss`, `sub` and `aud`:
+ * a credential that does not carry a `vct` does not have the expected one either.
+ */
+function verifyExpectedVct(claims: Record<string, unknown>, expectedVct: string | string[] | undefined) {
+  if (expectedVct === undefined) return
+
+  const expectedValues = Array.isArray(expectedVct) ? expectedVct : [expectedVct]
+  const quoted = expectedValues.map((value) => `'${value}'`).join(', ')
+
+  if (claims.vct === undefined) {
+    throw new JoseClaimVerificationError(
+      `Verify Error: The token has no 'vct' claim, which is required to match the expected value ${quoted}.`,
+      { claim: 'vct', reason: 'missing' }
+    )
+  }
+  if (typeof claims.vct !== 'string' || !expectedValues.includes(claims.vct)) {
+    throw new JoseClaimVerificationError(
+      `Verify Error: The 'vct' claim '${String(claims.vct)}' does not match the expected value ${quoted}.`,
+      { claim: 'vct', reason: 'mismatch' }
+    )
+  }
+}
+
+/** The claims of an SD-JWT once its disclosures are processed, and the paths of the disclosed claims. */
+type DisclosedClaims = {
+  claims: Record<string, unknown>
+  disclosedClaimPaths: string[]
+}
+
+/** Processes the disclosures of an SD-JWT into its claims. */
+async function processDisclosures(
+  sdjwt: SdJwt<BaseSchema, BaseSchema>,
+  hasher: Hasher,
+  allowedHashAlgorithms: SdJwtConfig['allowedDisclosureHashAlgorithms']
+): Promise<DisclosedClaims> {
+  if (!sdjwt.jwt?.payload) {
+    throw new SdJwtError('Invalid SD JWT', { code: 'INVALID_SD_JWT' })
+  }
+
+  const { unpackedObj, disclosureKeymap } = await unpack(
+    sdjwt.jwt.payload,
+    sdjwt.disclosures ?? [],
+    hasher,
+    allowedHashAlgorithms
+  )
+  return { claims: unpackedObj as Record<string, unknown>, disclosedClaimPaths: Object.keys(disclosureKeymap) }
+}
+
+/**
+ * Binds the signer an issuer-signed JWT was verified with to the `iss` of the claims.
+ *
+ * `@owf/jose` establishes the signer from the header together with the `iss` of the payload it
+ * verifies, which binds a did signer to that `iss`. A selectively disclosable `iss` is only a digest in
+ * that payload, so once the disclosures are processed the signer is established again with the `iss`
+ * of the claims: the signer that was verified has to be the one `@owf/jose` establishes when `iss` is
+ * in the clear.
+ */
+function assertSignerBoundToIssuer({
+  jwt,
+  signer,
+  issuer,
+  allowedSignerMethods,
+}: VerifiedIssuerSignature & {
+  issuer: string | undefined
+  allowedSignerMethods?: ReadonlyArray<JwsSignerMethod>
+}) {
+  // The header as validated against the registered header parameters, which is what the signer was
+  // established from when the signature was verified
+  const { header } = decodeJwtHeader({ jwt })
+
+  let boundSigner: JwsSigner
+  try {
+    boundSigner = jwsSignerFromHeader({ header, issuer, allowedSignerMethods })
+  } catch (error) {
+    if (!(error instanceof JoseSignerError)) throw error
+    throw new JoseSignerError(
+      `Verify Error: the signer of the issuer-signed JWT is not the issuer its 'iss' claim names. ${error.message}`,
+      { cause: error }
+    )
+  }
+
+  // Of all signers, only a did signer is established from `iss`
+  const didUrlOf = (candidate: JwsSigner) => (candidate.method === 'did' ? candidate.didUrl : undefined)
+  if (boundSigner.method !== signer.method || didUrlOf(boundSigner) !== didUrlOf(signer)) {
+    throw new JoseSignerError(
+      `Verify Error: the issuer-signed JWT was verified as a '${signer.method}' signer, but with its 'iss' claim '${issuer}' the header identifies a '${boundSigner.method}' signer.`
+    )
+  }
+}
+
+/**
+ * Verifies the claims of an SD-JWT once its disclosures are processed: no reserved names, the signer
+ * of every signature against `iss`, the time claims and the maximum age, and the expected audience,
+ * issuer, subject and vct.
+ */
+function verifyDisclosedClaims({
+  claims,
+  signatures,
+  options,
+}: {
+  claims: Record<string, unknown>
+
+  /** The issuer-signed JWT of every signature, with the signer it was verified with. */
+  signatures: ReadonlyArray<VerifiedIssuerSignature>
+  options?: VerifierOptions
+}) {
+  // Validate that unpacked claims do not contain reserved field names
+  validateReservedFieldsInternal(claims)
+
+  // A disclosed claim can carry a registered claim too, so they are validated after disclosure
+  const registeredClaims = parseWithErrorHandling(
+    zJwtPayload,
+    claims,
+    'Verify Error: the registered claims of the SD-JWT are not valid'
+  )
+  for (const signature of signatures) {
+    assertSignerBoundToIssuer({
+      ...signature,
+      issuer: registeredClaims.iss,
+      allowedSignerMethods: options?.allowedIssuerSignerMethods,
+    })
+  }
+
+  const timeOptions = getJwtTimeValidationOptions(options)
+  try {
+    verifyJwtClaims(registeredClaims, {
+      ...timeOptions,
+      expectedAudience: options?.expectedAudience,
+      expectedIssuer: options?.expectedIssuer,
+      expectedSubject: options?.expectedSubject,
+      maxAgeSeconds: options?.maxAgeSeconds,
+      errorMessage: 'Verify Error:',
+    })
+  } catch (error) {
+    throw toJwtTimeClaimError(error, {
+      payload: registeredClaims,
+      maxAgeSeconds: options?.maxAgeSeconds,
+      ...timeOptions,
+    })
+  }
+  verifyExpectedVct(claims, options?.expectedVct)
+}
+
+/** The error codes of a claim that does not have the value the verifier expects, or is missing. */
+const EXPECTED_CLAIM_ERROR_CODES: Partial<Record<string, VerificationErrorCode>> = {
+  iss: 'INVALID_ISSUER',
+  sub: 'INVALID_SUBJECT',
+  aud: 'INVALID_AUDIENCE',
+  vct: 'INVALID_VCT',
+}
+
+/** The code set where the error was thrown, if any. */
+const codeOf = (error: Error): VerificationErrorCode | undefined =>
+  error instanceof SdJwtError || error instanceof JwtTimeClaimError ? error.code : undefined
+
+/**
+ * Maps a verification error onto an error code, without looking at its message: the code set where
+ * the error was thrown wins, errors raised by `@owf/jose` are classified by their class, and a claim
+ * failure by its `claim` and `reason`. An error that is none of these, such as an error thrown by a
+ * verification callback, is an `UNKNOWN_ERROR`.
+ */
+const exceptionToCode = (error: Error, depth = 0): VerificationErrorCode => {
+  const code = codeOf(error)
+  if (code) return code
+
+  if (error instanceof JoseClaimVerificationError) {
+    const expectedClaimCode = error.claim !== undefined ? EXPECTED_CLAIM_ERROR_CODES[error.claim] : undefined
+    if (expectedClaimCode) return expectedClaimCode
+    if (error.reason === 'not-yet-valid') return 'JWT_NOT_YET_VALID'
+    // `@owf/jose` reports a token that is older than the maximum age as an expired `iat`
+    if (error.reason === 'expired') return error.claim === 'iat' ? 'JWT_TOO_OLD' : 'JWT_EXPIRED'
+    if (error.reason === 'missing') return 'MISSING_REQUIRED_CLAIMS'
+    if (error.reason === 'invalid') return 'INVALID_JWT_FORMAT'
+    return 'UNKNOWN_ERROR'
+  }
+
+  // `@owf/jose` reports an error thrown by the verification callback as a signature that did not
+  // verify, with the thrown error as the cause. The code is that of what the callback threw. Bounded,
+  // so a cause chain that loops back on itself cannot hang the classification.
+  if (error instanceof JoseSignatureVerificationError && error.cause !== undefined && depth < 10) {
+    return exceptionToCode(ensureError(error.cause), depth + 1)
+  }
+
+  // Any other way the issuer-signed JWT does not verify: the signature, the algorithm, the signer, or a
+  // critical header parameter that is not understood, which RFC 7515 makes the JWS invalid
+  if (error instanceof JoseVerificationError) return 'INVALID_JWT_SIGNATURE'
+  if (error instanceof JoseParseError) return 'INVALID_JWT_FORMAT'
+
+  return 'UNKNOWN_ERROR'
+}
+
+/**
+ * Maps an error decoding an SD-JWT onto an error code. The JWTs in it are decoded by `@owf/jose`, so an
+ * error it raises is a JWT that is not well-formed, or not the JWT it has to be: an
+ * `INVALID_JWT_FORMAT`. Any other error is about the SD-JWT around them, such as its disclosures.
+ */
+const decodeErrorToCode = (error: Error): VerificationErrorCode =>
+  codeOf(error) ?? (error instanceof JoseError ? 'INVALID_JWT_FORMAT' : 'INVALID_SD_JWT')
+
+/**
+ * Issues, presents and verifies SD-JWTs in compact serialization.
+ *
+ * The claims are validated with the `decodedPayloadSchema` the instance is created with — before they
+ * are issued, and once they are disclosed — and the header with its `headerSchema`. The claims and
+ * headers the instance takes and returns are typed from them. The payload as it is signed is always
+ * validated with the standard SD-JWT payload schema.
+ */
+export class SdJwtInstance<
+  HeaderSchema extends BaseSchema = typeof zSdJwtHeader,
+  DecodedPayloadSchema extends BaseSchema = typeof zSdJwtDecodedPayload,
+> {
   //header type
   protected type?: string
 
   public static readonly defaultHashAlg = 'sha-256'
 
-  protected userConfig: SdJwtConfig<T> = {}
+  protected userConfig: SdJwtConfig = {}
+  protected readonly headerSchema: HeaderSchema
+  protected readonly decodedPayloadSchema: DecodedPayloadSchema
 
-  constructor(userConfig?: SdJwtConfig<T>) {
-    if (userConfig) {
-      if (userConfig.hashAlg && !IANA_HASH_ALGORITHMS.includes(userConfig.hashAlg)) {
-        throw new SdJwtError(`Invalid hash algorithm: ${userConfig.hashAlg}`)
-      }
-      const allowedDisclosureHashAlgorithms =
-        userConfig.allowedDisclosureHashAlgorithms ?? DEFAULT_SECURE_HASH_ALGORITHMS
-      if (userConfig.hashAlg && !allowedDisclosureHashAlgorithms.includes(userConfig.hashAlg)) {
-        throw new SdJwtError(`Disallowed hash algorithm: ${userConfig.hashAlg}`)
-      }
-      this.userConfig = userConfig
-    }
-  }
+  /**
+   * The schema of the payload as it is signed, with digests in place of the selectively disclosable
+   * claims. It is the schema of the profile, not of a specific credential, so a profile overrides it
+   * rather than it being configurable.
+   */
+  protected readonly signedPayloadSchema: BaseSchema = zSdJwtPayload
 
-  private async createKbJwt(options: KbOptions, sdHash: string): Promise<KbJwt> {
-    if (!this.userConfig.kbSigner) {
-      throw new SdJwtError('Key Binding Signer not found')
-    }
-    if (!this.userConfig.kbSignAlg) {
-      throw new SdJwtError('Key Binding sign algorithm not specified')
-    }
+  constructor(options?: SdJwtInstanceOptions<HeaderSchema, DecodedPayloadSchema>) {
+    const { headerSchema, decodedPayloadSchema, ...userConfig } = options ?? {}
+    validateHashAlgorithmConfig(userConfig)
 
-    const { payload } = options
-    const kbJwt = new KbJwt({
-      header: {
-        typ: KB_JWT_TYP,
-        alg: this.userConfig.kbSignAlg,
-      },
-      payload: { ...payload, sd_hash: sdHash },
-    })
-
-    await kbJwt.sign(this.userConfig.kbSigner)
-    return kbJwt
-  }
-
-  private async SignJwt(jwt: Jwt) {
-    if (!this.userConfig.signer) {
-      throw new SdJwtError('Signer not found')
-    }
-    await jwt.sign(this.userConfig.signer)
-    return jwt
+    this.userConfig = userConfig
+    this.headerSchema = headerSchema ?? (zSdJwtHeader as BaseSchema as HeaderSchema)
+    this.decodedPayloadSchema = decodedPayloadSchema ?? (zSdJwtDecodedPayload as BaseSchema as DecodedPayloadSchema)
   }
 
   /**
-   * Verifies the signature of the issuer-signed JWT with the configured verifier.
+   * Validates the header of the issuer-signed JWT beyond its schema, before it is signed and once it
+   * is decoded. A profile uses this to apply its own rules when the header schema was replaced by a
+   * narrower one.
    */
-  protected async VerifyJwt(jwt: Jwt, options?: T & VerifierOptions) {
-    if (!this.userConfig.verifier) {
-      throw new SdJwtError('Verifier not found', { code: 'VERIFIER_NOT_FOUND' })
-    }
-    return jwt.verify<T>(this.userConfig.verifier, options)
+  protected validateIssuerSignedJwtHeader(_header: unknown): void {
+    return
   }
 
-  public async issue<Payload extends ExtendedPayload>(
+  /**
+   * Validates the claims with the decoded payload schema. A failure is an `SdJwtError` carrying
+   * the issues as its details: the claims are not a JOSE structure, but what the SD-JWT is about.
+   */
+  private parseClaims(
+    claims: unknown,
+    errorMessage: string,
+    code?: VerificationErrorCode
+  ): z.infer<DecodedPayloadSchema> {
+    try {
+      return parseWithErrorHandling(this.decodedPayloadSchema, claims, errorMessage)
+    } catch (error) {
+      if (!(error instanceof JoseValidationError)) throw error
+      throw new SdJwtError(error.message, { details: error.details, code, cause: error })
+    }
+  }
+
+  /**
+   * Validates the paths of the claims that were selectively disclosed, e.g. to reject a disclosure
+   * for a claim a profile requires to be always visible. Paths are dot separated, see
+   * `presentableKeys`.
+   */
+  protected validateDisclosedClaimPaths(_disclosedClaimPaths: string[]): void {
+    return
+  }
+
+  protected get allowedHashAlgorithms() {
+    return this.userConfig.allowedDisclosureHashAlgorithms ?? DEFAULT_SECURE_HASH_ALGORITHMS
+  }
+
+  protected get decodeOptions(): DecodeSdJwtOptions<HeaderSchema, BaseSchema> {
+    return {
+      headerSchema: this.headerSchema,
+      payloadSchema: this.signedPayloadSchema,
+      allowedHashAlgorithms: this.allowedHashAlgorithms,
+    }
+  }
+
+  private requireHasher(): Hasher {
+    if (!this.userConfig.hasher) {
+      throw new SdJwtError('Hasher not found', { code: 'HASHER_NOT_FOUND' })
+    }
+    return this.userConfig.hasher
+  }
+
+  /** Decodes an SD-JWT with the schemas of this instance. */
+  private async decodeSdJwt(encodedSdJwt: SdJwtCompact, hasher: Hasher): Promise<SdJwt<HeaderSchema, BaseSchema>> {
+    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher, this.decodeOptions)
+    this.validateIssuerSignedJwtHeader(sdjwt.jwt?.header)
+    return sdjwt
+  }
+
+  public async issue<Payload extends SdJwtIssuePayload<DecodedPayloadSchema>>(
     payload: Payload,
     disclosureFrame?: DisclosureFrame<Payload>,
     options?: {
-      header?: object // This is for customizing the header of the jwt
+      /** Header parameters to add to the header of the issuer-signed JWT. */
+      header?: Partial<z.input<HeaderSchema>>
+
+      /**
+       * The signer. The header parameters that identify it — `kid`, `jwk`, `x5c`, `trust_chain` — are
+       * added to the header. Defaults to a `custom` signer with `signAlg`.
+       */
+      signer?: JwsSigner
     }
   ): Promise<SdJwtCompact> {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
+    const hasher = this.requireHasher()
 
     if (!this.userConfig.saltGenerator) {
       throw new SdJwtError('SaltGenerator not found')
     }
-
-    if (!this.userConfig.signAlg) {
-      throw new SdJwtError('sign alogrithm not specified')
+    const signJws = this.userConfig.signJws
+    if (!signJws) {
+      throw new SdJwtError('Signer not found')
     }
-    if (this.userConfig.signAlg === 'none') {
-      throw new SdJwtError('sign algorithm "none" is not allowed')
+    let signer = options?.signer
+    if (!signer) {
+      if (!this.userConfig.signAlg) {
+        throw new SdJwtError('sign alogrithm not specified')
+      }
+      signer = { method: 'custom', alg: this.userConfig.signAlg }
     }
 
-    this.validateReservedFields<Payload>(payload)
-    this.validateDisclosureFrame<Payload>(disclosureFrame)
+    // Resolving the frame type of a payload typed from a schema is expensive, and nothing below needs it
+    const frame = disclosureFrame as DisclosureFrame<Extensible> | undefined
 
-    const hasher = this.userConfig.hasher
+    this.validateReservedFields(payload)
+    this.validateDisclosureFrame(frame)
+
+    // The claims are validated before they are packed, the same way they are once disclosed, so that an
+    // SD-JWT this instance issues is one it would also accept. What is packed is the validated value.
+    parseWithErrorHandling(zJwtPayload, payload, 'Unable to issue the SD-JWT, invalid claims')
+    const claims = this.parseClaims(payload, 'Unable to issue the SD-JWT, invalid claims') as Extensible
+
+    // A schema may fill in a claim, but not drop one: a schema that strips the claims it does not
+    // describe would otherwise issue an SD-JWT without them, and without the disclosures the frame asks for.
+    const removedClaims = removedClaimPaths(payload, claims)
+    if (removedClaims.length > 0) {
+      throw new SdJwtError(
+        `Unable to issue the SD-JWT, the decodedPayloadSchema removes the claim(s) ${removedClaims
+          .map((path) => `'${path}'`)
+          .join(', ')}. Use a schema that keeps the claims it does not describe, e.g. with .loose().`
+      )
+    }
+
     const hashAlg = this.userConfig.hashAlg ?? SdJwtInstance.defaultHashAlg
-    const allowedDisclosureHashAlgorithms =
-      this.userConfig.allowedDisclosureHashAlgorithms ?? DEFAULT_SECURE_HASH_ALGORITHMS
-    if (!allowedDisclosureHashAlgorithms.includes(hashAlg)) {
+    if (!this.allowedHashAlgorithms.includes(hashAlg)) {
       throw new SdJwtError(`Disallowed hash algorithm: ${hashAlg}`)
     }
 
     const { packedClaims, disclosures } = await pack(
-      payload,
-      disclosureFrame,
+      claims,
+      frame,
       { hasher, alg: hashAlg },
       this.userConfig.saltGenerator
     )
-    const alg = this.userConfig.signAlg
-    const OptionHeader = options?.header ?? {}
-    const CustomHeader = this.userConfig.omitTyp ? OptionHeader : { typ: this.type, ...OptionHeader }
-    const header = { ...CustomHeader, alg }
-    const jwt = new Jwt({
+
+    const optionHeader = options?.header ?? {}
+    const customHeader = this.userConfig.omitTyp ? optionHeader : { typ: this.type, ...optionHeader }
+    const header = { ...jwsHeaderFromSigner(signer), ...customHeader }
+    const jwtPayload = {
+      ...packedClaims,
+      _sd_alg: frame ? hashAlg : undefined,
+    }
+
+    // Validated against the same schemas the SD-JWT is decoded with. `omitTyp` explicitly asks for a
+    // header without the `typ` a profile requires, so only the header rules of an SD-JWT apply then.
+    if (!this.userConfig.omitTyp) {
+      this.validateIssuerSignedJwtHeader(header)
+    }
+    if ((this.headerSchema as BaseSchema) !== zSdJwtHeader) {
+      parseWithErrorHandling(zSdJwtHeader, header, 'Unable to issue the SD-JWT, invalid header')
+    }
+    const jwt = new Jwt<BaseSchema, BaseSchema>({
       header,
-      payload: {
-        ...packedClaims,
-        _sd_alg: disclosureFrame ? hashAlg : undefined,
-      },
+      payload: jwtPayload,
+      headerSchema: this.userConfig.omitTyp ? zSdJwtHeader : this.headerSchema,
+      payloadSchema: this.signedPayloadSchema,
     })
-    await this.SignJwt(jwt)
+    await jwt.sign({ signJws, signer })
 
     const sdJwt = new SdJwt({
       jwt,
@@ -187,11 +691,11 @@ export class SdJwtInstance<ExtendedPayload extends SdJwtPayload, T = unknown> {
    * @param payload
    * @returns
    */
-  protected validateReservedFields<T extends ExtendedPayload>(payload: T) {
-    validateReservedFieldsInternal(payload as Record<string, unknown>)
+  protected validateReservedFields(payload: Record<string, unknown>) {
+    validateReservedFieldsInternal(payload)
   }
 
-  protected validateDisclosureFrame<T extends ExtendedPayload>(_disclosureFrame?: DisclosureFrame<T>) {
+  protected validateDisclosureFrame(_disclosureFrame?: DisclosureFrame<Extensible>) {
     return
   }
 
@@ -202,86 +706,102 @@ export class SdJwtInstance<ExtendedPayload extends SdJwtPayload, T = unknown> {
       kb?: KbOptions
     }
   ): Promise<SdJwtCompact> {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const hasher = this.userConfig.hasher
+    const hasher = this.requireHasher()
 
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher)
+    const sdjwt = await this.decodeSdJwt(encodedSdJwt, hasher)
     if (sdjwt.kbJwt) {
       throw new SdJwtError('Holder cannot present an SD-JWT with KB-JWT')
     }
 
     if (!sdjwt.jwt?.payload) throw new SdJwtError('Payload not found')
-    const presentSdJwtWithoutKb = await sdjwt.present(presentationFrame, hasher)
+    const presentSdJwtWithoutKb = await sdjwt.present(presentationFrame, hasher, this.allowedHashAlgorithms)
 
     if (!options?.kb) {
       return presentSdJwtWithoutKb
     }
 
-    const sdHashStr = await this.calculateSdHash(presentSdJwtWithoutKb, sdjwt, hasher)
+    const sdHash = await calculateSdHash(presentSdJwtWithoutKb, sdjwt, hasher, this.allowedHashAlgorithms)
+    const kbJwt = await createKeyBindingJwt(this.userConfig, options.kb, sdHash)
 
-    sdjwt.kbJwt = await this.createKbJwt(options.kb, sdHashStr)
-    return sdjwt.present(presentationFrame, hasher)
+    // The presentation without a key binding JWT ends in `~`, which is exactly what `sd_hash` is over
+    return `${presentSdJwtWithoutKb}${kbJwt.encodeJwt()}`
+  }
+
+  /** Verifies the signature over the issuer-signed JWT. The claims are verified once disclosed. */
+  private async verifyIssuerSignedJwt(sdjwt: SdJwt<HeaderSchema, BaseSchema>, options?: VerifierOptions) {
+    if (!sdjwt.jwt) {
+      throw new SdJwtError('Invalid SD JWT', { code: 'INVALID_SD_JWT' })
+    }
+    const verifyJws = this.userConfig.verifyJws
+    if (!verifyJws) {
+      throw new SdJwtError('Verifier not found', { code: 'VERIFIER_NOT_FOUND' })
+    }
+
+    const { header, signer } = await sdjwt.jwt.verify(
+      { verifyJws, allowedSignerMethods: options?.allowedIssuerSignerMethods },
+      issuerSignedJwtVerifyOptions(options)
+    )
+    return { header, signer, jwt: sdjwt.jwt.encodeJwt() }
+  }
+
+  /**
+   * Verifies the claims once the disclosures are processed: the rules of the profile, the signer of the
+   * issuer-signed JWT against `iss`, the time claims, the expected audience, issuer, subject and vct,
+   * and the decoded payload schema.
+   */
+  private verifyClaims(
+    { claims, disclosedClaimPaths }: DisclosedClaims,
+    signature: VerifiedIssuerSignature,
+    options?: VerifierOptions
+  ): z.infer<DecodedPayloadSchema> {
+    verifyDisclosedClaims({ claims, signatures: [signature], options })
+    this.validateDisclosedClaimPaths(disclosedClaimPaths)
+
+    return this.parseClaims(claims, 'Verify Error: Invalid SD JWT claims', 'INVALID_SD_JWT')
   }
 
   // This function is for verifying the SD JWT
   // If requiredClaimKeys is provided, it will check if the required claim keys are presentation in the SD JWT
   // If requireKeyBindings is true, it will check if the key binding JWT is presentation and verify it
-  public async verify(encodedSdJwt: string, options?: T & VerifierOptions) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const hasher = this.userConfig.hasher
+  public async verify(
+    encodedSdJwt: string,
+    options?: VerifierOptions
+  ): Promise<VerifiedSdJwt<HeaderSchema, DecodedPayloadSchema>> {
+    const hasher = this.requireHasher()
 
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher)
-    if (!sdjwt.jwt?.payload) {
-      throw new SdJwtError('Invalid SD JWT')
-    }
-    const { payload, header } = await this.validate(encodedSdJwt, options)
+    const sdjwt = await this.decodeSdJwt(encodedSdJwt, hasher)
+    const verified = await this.verifyIssuerSignedJwt(sdjwt, options)
+    const { header, signer } = verified
+    const disclosed = await processDisclosures(sdjwt, hasher, this.allowedHashAlgorithms)
+    const payload = this.verifyClaims(disclosed, verified, options)
 
     if (options?.requiredClaimKeys) {
-      const keys = await sdjwt.keys(hasher)
+      // The claims as they were disclosed: the decoded payload schema can fill in a claim that was not
+      // disclosed, and strip one that was
+      const keys = listKeys(disclosed.claims)
       const missingKeys = options.requiredClaimKeys.filter((k) => !keys.includes(k))
       if (missingKeys.length > 0) {
-        throw new SdJwtError(`Missing required claim keys: ${missingKeys.join(', ')}`)
+        throw new SdJwtError(`Missing required claim keys: ${missingKeys.join(', ')}`, {
+          code: 'MISSING_REQUIRED_CLAIMS',
+        })
       }
     }
 
     if (!options?.keyBindingNonce) {
-      return { payload, header }
+      return { payload, header, signer }
     }
 
-    if (!sdjwt.kbJwt) {
-      throw new SdJwtError('Key Binding JWT not exist')
-    }
-    if (!this.userConfig.kbVerifier) {
-      throw new SdJwtError('Key Binding Verifier not found')
-    }
-    const kb = await sdjwt.kbJwt.verifyKb({
-      verifier: this.userConfig.kbVerifier,
-      payload,
+    const kb = await verifyKeyBindingOfPresentation({
+      userConfig: this.userConfig,
+      sdjwt,
+      sdJwtWithoutKeyBinding: getSdJwtWithoutKeyBinding(encodedSdJwt),
+      payload: disclosed.claims,
+      hasher,
       nonce: options.keyBindingNonce,
       options,
     })
-    if (!kb) {
-      throw new Error('signature is not valid')
-    }
 
-    const sdHashfromKb = kb.payload.sd_hash
-    const sdjwtWithoutKb = new SdJwt({
-      jwt: sdjwt.jwt,
-      disclosures: sdjwt.disclosures,
-    })
-
-    const presentSdJwtWithoutKb = sdjwtWithoutKb.encodeSdJwt()
-    const sdHashStr = await this.calculateSdHash(presentSdJwtWithoutKb, sdjwt, hasher)
-
-    if (sdHashStr !== sdHashfromKb) {
-      throw new SdJwtError('Invalid sd_hash in Key Binding JWT')
-    }
-
-    return { payload, header, kb }
+    return { payload, header, kb, signer }
   }
 
   /**
@@ -294,17 +814,8 @@ export class SdJwtInstance<ExtendedPayload extends SdJwtPayload, T = unknown> {
    */
   public async safeVerify(
     encodedSdJwt: string,
-    options?: T & VerifierOptions
-  ): Promise<
-    SafeVerifyResult<{
-      payload: ExtendedPayload
-      header: Record<string, unknown> | undefined
-      kb?: {
-        payload: Record<string, unknown>
-        header: Record<string, unknown>
-      }
-    }>
-  > {
+    options?: VerifierOptions
+  ): Promise<SafeVerifyResult<VerifiedSdJwt<HeaderSchema, DecodedPayloadSchema>>> {
     const errors: VerificationError[] = []
 
     // Helper to add errors
@@ -312,68 +823,50 @@ export class SdJwtInstance<ExtendedPayload extends SdJwtPayload, T = unknown> {
       errors.push({ code, message, details })
     }
 
-    // Helper to convert exception to error code. The code is set where the error is thrown, so it
-    // does not depend on the (human-readable) error message.
-    const exceptionToCode = (error: Error): VerificationErrorCode =>
-      error instanceof SdJwtError && error.code ? error.code : 'UNKNOWN_ERROR'
-
     // Check basic configuration first
     if (!this.userConfig.hasher) {
       addError('HASHER_NOT_FOUND', 'Hasher not found')
     }
-    if (!this.userConfig.verifier) {
+    if (!this.userConfig.verifyJws) {
       addError('VERIFIER_NOT_FOUND', 'Verifier not found')
     }
 
     // If basic config is missing, return early
-    if (errors.length > 0) {
+    if (errors.length > 0 || !this.userConfig.hasher) {
       return { success: false, errors }
     }
 
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-
-    // hasher and verifier are guaranteed to be defined here
     const hasher = this.userConfig.hasher
 
     // Try to decode and validate the SD-JWT
-    let sdjwt: SdJwt | undefined
-    let payload: ExtendedPayload | undefined
-    let header: Record<string, unknown> | undefined
+    let sdjwt: SdJwt<HeaderSchema, BaseSchema> | undefined
+    let verified: (VerifiedIssuerSignature & { header: z.infer<HeaderSchema>; signer: JwsSignerWithJwk }) | undefined
+    let disclosed: DisclosedClaims | undefined
+    let payload: z.infer<DecodedPayloadSchema> | undefined
 
     try {
-      sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher)
-      if (!sdjwt.jwt?.payload) {
-        addError('INVALID_SD_JWT', 'Invalid SD JWT: missing JWT or payload')
-      }
+      sdjwt = await this.decodeSdJwt(encodedSdJwt, hasher)
     } catch (e) {
       const error = ensureError(e)
-      addError('INVALID_SD_JWT', `Failed to decode SD-JWT: ${error.message}`, error)
+      addError(decodeErrorToCode(error), `Failed to decode SD-JWT: ${error.message}`, error)
     }
 
-    // Validate signature and claims
-    if (sdjwt?.jwt) {
+    // Validate signature and claims, the same way `verify` does
+    if (sdjwt) {
       try {
-        const result = await this.VerifyJwt(sdjwt.jwt, {
-          ...options,
-          skipJwtClaimValidation: true,
-        } as T & VerifierOptions)
-        header = result.header
-        const claims = await sdjwt.getClaims(hasher)
-        payload = claims as ExtendedPayload
-        validateJwtPayload(payload, options)
+        verified = await this.verifyIssuerSignedJwt(sdjwt, options)
+        disclosed = await processDisclosures(sdjwt, hasher, this.allowedHashAlgorithms)
+        payload = this.verifyClaims(disclosed, verified, options)
       } catch (e) {
         const error = ensureError(e)
-        const code = exceptionToCode(error)
-        addError(code, error.message, error)
+        addError(exceptionToCode(error), error.message, error)
       }
     }
 
-    // Check required claim keys
+    // Check required claim keys, against the claims as they were disclosed
     if (sdjwt && options?.requiredClaimKeys) {
       try {
-        const keys = await sdjwt.keys(hasher)
+        const keys = disclosed ? listKeys(disclosed.claims) : await sdjwt.keys(hasher, this.allowedHashAlgorithms)
         const missingKeys = options.requiredClaimKeys.filter((k) => !keys.includes(k))
         if (missingKeys.length > 0) {
           addError('MISSING_REQUIRED_CLAIMS', `Missing required claim keys: ${missingKeys.join(', ')}`, { missingKeys })
@@ -384,74 +877,53 @@ export class SdJwtInstance<ExtendedPayload extends SdJwtPayload, T = unknown> {
       }
     }
 
-    // Verify key binding if requested
-    let kb: { payload: Record<string, unknown>; header: Record<string, unknown> } | undefined
+    // Verify key binding if requested. It is verified once the issuer-signed JWT is and its disclosures
+    // are processed, also when a claim did not verify, so that the errors of both are reported.
+    let kb: VerifiedKeyBinding | undefined
     if (options?.keyBindingNonce && sdjwt) {
       if (!sdjwt.kbJwt) {
         addError('KEY_BINDING_JWT_MISSING', 'Key Binding JWT not exist')
-      } else if (!this.userConfig.kbVerifier) {
-        addError('KEY_BINDING_VERIFIER_NOT_FOUND', 'Key Binding Verifier not found')
-      } else if (payload) {
+      } else if (disclosed) {
         try {
-          const kbResult = await sdjwt.kbJwt.verifyKb({
-            verifier: this.userConfig.kbVerifier,
-            payload,
+          kb = await verifyKeyBindingOfPresentation({
+            userConfig: this.userConfig,
+            sdjwt,
+            sdJwtWithoutKeyBinding: getSdJwtWithoutKeyBinding(encodedSdJwt),
+            payload: disclosed.claims,
+            hasher,
             nonce: options.keyBindingNonce,
             options,
           })
-          if (!kbResult) {
-            addError('KEY_BINDING_SIGNATURE_INVALID', 'Key binding signature is not valid')
-          } else {
-            kb = kbResult
-
-            // Verify sd_hash
-            const sdjwtWithoutKb = new SdJwt({
-              jwt: sdjwt.jwt,
-              disclosures: sdjwt.disclosures,
-            })
-            const presentSdJwtWithoutKb = sdjwtWithoutKb.encodeSdJwt()
-            const sdHashStr = await this.calculateSdHash(presentSdJwtWithoutKb, sdjwt, hasher)
-
-            if (sdHashStr !== kbResult.payload.sd_hash) {
-              addError('KEY_BINDING_SD_HASH_INVALID', 'Invalid sd_hash in Key Binding JWT', {
-                expected: sdHashStr,
-                received: kbResult.payload.sd_hash,
-              })
-            }
-          }
         } catch (e) {
           const error = ensureError(e)
-          // Time checks (iat, nbf, exp, maximum age) carry their own KEY_BINDING_JWT_* code; any other
-          // failure is reported as an invalid key binding.
-          const code = error instanceof SdJwtError && error.code ? error.code : 'KEY_BINDING_SIGNATURE_INVALID'
-          addError(code, `Key binding verification failed: ${error.message}`, error)
+          // A failure that carries its own code keeps it: the sd_hash, and the time checks (iat, nbf,
+          // exp, maximum age) with their KEY_BINDING_JWT_* codes. An option the key binding JWT cannot
+          // be verified with, such as a maximum age of NaN, is a mistake of the caller rather than of
+          // the key binding JWT: an UNKNOWN_ERROR, as it is for the credential. Any other failure is
+          // reported as an invalid key binding.
+          const code = codeOf(error) ?? (error instanceof JoseInvalidArgumentError ? 'UNKNOWN_ERROR' : undefined)
+          if (code === 'KEY_BINDING_SD_HASH_INVALID') {
+            addError(code, error.message, (error as SdJwtError).details)
+          } else {
+            addError(
+              code ?? 'KEY_BINDING_SIGNATURE_INVALID',
+              `Key binding verification failed: ${error.message}`,
+              error
+            )
+          }
         }
       }
     }
 
     // Return result
-    if (errors.length > 0) {
+    if (errors.length > 0 || !payload || !verified) {
       return { success: false, errors }
     }
 
     return {
       success: true,
-      data: {
-        payload: payload as ExtendedPayload,
-        header,
-        kb,
-      },
+      data: { payload, header: verified.header, signer: verified.signer, ...(kb && { kb }) },
     }
-  }
-
-  private async calculateSdHash(presentSdJwtWithoutKb: string, sdjwt: SdJwt, hasher: Hasher) {
-    if (!sdjwt.jwt?.payload) {
-      throw new SdJwtError('Invalid SD JWT')
-    }
-    const { _sd_alg } = getSdAlgAndPayload(sdjwt.jwt.payload)
-    const sdHash = await hasher(presentSdJwtWithoutKb, _sd_alg)
-    const sdHashStr = uint8ArrayToBase64Url(sdHash)
-    return sdHashStr
   }
 
   /**
@@ -461,65 +933,49 @@ export class SdJwtInstance<ExtendedPayload extends SdJwtPayload, T = unknown> {
    * @param options
    * @returns
    */
-  public async validate(encodedSdJwt: string, options?: T & VerifierOptions) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const hasher = this.userConfig.hasher
+  public async validate(
+    encodedSdJwt: string,
+    options?: VerifierOptions
+  ): Promise<Omit<VerifiedSdJwt<HeaderSchema, DecodedPayloadSchema>, 'kb'>> {
+    const hasher = this.requireHasher()
 
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher)
-    if (!sdjwt.jwt) {
-      throw new SdJwtError('Invalid SD JWT')
-    }
+    const sdjwt = await this.decodeSdJwt(encodedSdJwt, hasher)
+    const verified = await this.verifyIssuerSignedJwt(sdjwt, options)
+    const disclosed = await processDisclosures(sdjwt, hasher, this.allowedHashAlgorithms)
+    const payload = this.verifyClaims(disclosed, verified, options)
 
-    const verifiedPayloads = await this.VerifyJwt(sdjwt.jwt, {
-      ...options,
-      skipJwtClaimValidation: true,
-    } as T & VerifierOptions)
-    const claims = await sdjwt.getClaims<ExtendedPayload>(hasher)
-    // Validate that unpacked claims do not contain reserved field names
-    validateReservedFieldsInternal(claims)
-    validateJwtPayload(claims, options)
-    return { payload: claims, header: verifiedPayloads.header }
+    return { payload, header: verified.header, signer: verified.signer }
   }
 
-  public config(newConfig: SdJwtConfig<T>) {
+  public config(newConfig: SdJwtConfig) {
     this.userConfig = { ...this.userConfig, ...newConfig }
   }
 
-  public encode(sdJwt: SdJwt): SdJwtCompact {
+  public encode(sdJwt: SdJwt<BaseSchema, BaseSchema>): SdJwtCompact {
     return sdJwt.encodeSdJwt()
   }
 
-  public decode<Header extends Record<string, unknown> = Record<string, unknown>>(encodedSdJwt: SdJwtCompact) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    return SdJwt.fromEncode<Header, ExtendedPayload>(encodedSdJwt, this.userConfig.hasher)
+  public decode(encodedSdJwt: SdJwtCompact) {
+    const hasher = this.requireHasher()
+    return this.decodeSdJwt(encodedSdJwt, hasher)
   }
 
   public async keys(encodedSdJwt: SdJwtCompact) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const sdjwt = await SdJwt.fromEncode<Record<string, unknown>, ExtendedPayload>(encodedSdJwt, this.userConfig.hasher)
-    return sdjwt.keys(this.userConfig.hasher)
+    const hasher = this.requireHasher()
+    const sdjwt = await this.decodeSdJwt(encodedSdJwt, hasher)
+    return sdjwt.keys(hasher, this.allowedHashAlgorithms)
   }
 
   public async presentableKeys(encodedSdJwt: SdJwtCompact) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const sdjwt = await SdJwt.fromEncode<Record<string, unknown>, ExtendedPayload>(encodedSdJwt, this.userConfig.hasher)
-    return sdjwt.presentableKeys(this.userConfig.hasher)
+    const hasher = this.requireHasher()
+    const sdjwt = await this.decodeSdJwt(encodedSdJwt, hasher)
+    return sdjwt.presentableKeys(hasher, this.allowedHashAlgorithms)
   }
 
-  public async getClaims(encodedSdJwt: SdJwtCompact): Promise<ExtendedPayload> {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const sdjwt = await SdJwt.fromEncode<Record<string, unknown>, ExtendedPayload>(encodedSdJwt, this.userConfig.hasher)
-    return sdjwt.getClaims<ExtendedPayload>(this.userConfig.hasher)
+  public async getClaims(encodedSdJwt: SdJwtCompact) {
+    const hasher = this.requireHasher()
+    const sdjwt = await this.decodeSdJwt(encodedSdJwt, hasher)
+    return sdjwt.getClaims(hasher, this.allowedHashAlgorithms)
   }
 
   public toFlattenJson(encodedSdJwt: SdJwtCompact) {
@@ -529,6 +985,15 @@ export class SdJwtInstance<ExtendedPayload extends SdJwtPayload, T = unknown> {
   public toGeneralJson(encodedSdJwt: SdJwtCompact) {
     return GeneralJson.fromEncode(encodedSdJwt)
   }
+}
+
+/** A signature to add to a general JSON serialized SD-JWT. */
+export type GeneralJsonSignerOptions = {
+  /** The signer. `alg` is taken from it, and the header parameters that identify it are added. */
+  signer: JwsSigner
+
+  /** Header parameters to add to the protected header. */
+  header?: Record<string, unknown>
 }
 
 export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
@@ -541,67 +1006,53 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
 
   constructor(userConfig?: SdJwtConfig) {
     if (userConfig) {
-      if (userConfig.hashAlg && !IANA_HASH_ALGORITHMS.includes(userConfig.hashAlg)) {
-        throw new SdJwtError(`Invalid hash algorithm: ${userConfig.hashAlg}`)
-      }
-      const allowedDisclosureHashAlgorithms =
-        userConfig.allowedDisclosureHashAlgorithms ?? DEFAULT_SECURE_HASH_ALGORITHMS
-      if (userConfig.hashAlg && !allowedDisclosureHashAlgorithms.includes(userConfig.hashAlg)) {
-        throw new SdJwtError(`Disallowed hash algorithm: ${userConfig.hashAlg}`)
-      }
+      validateHashAlgorithmConfig(userConfig)
       this.userConfig = userConfig
     }
   }
 
-  private async createKbJwt(options: KbOptions, sdHash: string): Promise<KbJwt> {
-    if (!this.userConfig.kbSigner) {
-      throw new SdJwtError('Key Binding Signer not found')
-    }
-    if (!this.userConfig.kbSignAlg) {
-      throw new SdJwtError('Key Binding sign algorithm not specified')
-    }
-
-    const { payload } = options
-    const kbJwt = new KbJwt({
-      header: {
-        typ: KB_JWT_TYP,
-        alg: this.userConfig.kbSignAlg,
-      },
-      payload: { ...payload, sd_hash: sdHash },
-    })
-
-    await kbJwt.sign(this.userConfig.kbSigner)
-    return kbJwt
+  protected get allowedHashAlgorithms() {
+    return this.userConfig.allowedDisclosureHashAlgorithms ?? DEFAULT_SECURE_HASH_ALGORITHMS
   }
 
-  private encodeObj(obj: Record<string, unknown>): string {
-    return base64urlEncode(JSON.stringify(obj))
+  protected get decodeOptions(): DecodeSdJwtOptions {
+    return { allowedHashAlgorithms: this.allowedHashAlgorithms }
+  }
+
+  private requireHasher(): Hasher {
+    if (!this.userConfig.hasher) {
+      throw new SdJwtError('Hasher not found', { code: 'HASHER_NOT_FOUND' })
+    }
+    return this.userConfig.hasher
+  }
+
+  private requireSignJws(): SignJwsCallback {
+    if (!this.userConfig.signJws) {
+      throw new SdJwtError('Signer not found')
+    }
+    return this.userConfig.signJws
   }
 
   public async issue<Payload extends ExtendedPayload>(
     payload: Payload,
     disclosureFrame: DisclosureFrame<Payload> | undefined,
     options: {
-      sigs: Array<{
-        signer: Signer
-        alg: string
-        kid: string
-        header?: Record<string, unknown>
-      }> // multiple signers for the credential
+      sigs: Array<GeneralJsonSignerOptions> // multiple signers for the credential
     }
   ): Promise<GeneralJson> {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
+    const hasher = this.requireHasher()
 
     if (!this.userConfig.saltGenerator) {
       throw new SdJwtError('SaltGenerator not found')
     }
+    const signJws = this.requireSignJws()
+    if (options.sigs.length === 0) {
+      throw new SdJwtError('At least one signature is required')
+    }
 
-    this.validateReservedFields<Payload>(payload)
-    this.validateDisclosureFrame<Payload>(disclosureFrame)
+    this.validateReservedFields(payload)
+    this.validateDisclosureFrame(disclosureFrame as DisclosureFrame<Extensible> | undefined)
 
-    const hasher = this.userConfig.hasher
     const hashAlg = this.userConfig.hashAlg ?? SdJwtInstance.defaultHashAlg
 
     const { packedClaims, disclosures } = await pack(
@@ -611,34 +1062,36 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
       this.userConfig.saltGenerator
     )
 
-    const encodedSdJwtPayload = this.encodeObj({
+    const jwtPayload = {
       ...packedClaims,
       _sd_alg: disclosureFrame ? hashAlg : undefined,
-    })
+    }
 
-    const encodedDisclosures = disclosures.map((disclosure) => disclosure.encode())
+    // Every signature is created as a compact JWT over the same payload, which serializes the payload
+    // the same way each time, and then split into the parts of the general JSON serialization.
+    const signed = await Promise.all(
+      options.sigs.map(async ({ signer, header }) => {
+        const jwt = new Jwt<typeof zSdJwtHeader, typeof zSdJwtPayload>({
+          header: { typ: this.type, ...jwsHeaderFromSigner(signer), ...header },
+          payload: jwtPayload,
+          headerSchema: zSdJwtHeader,
+          payloadSchema: zSdJwtPayload,
+        })
+        await jwt.sign({ signJws, signer })
 
-    const signatures = await Promise.all(
-      options.sigs.map(async (s) => {
-        const { signer, alg, kid, header } = s
-        const protectedHeader = { typ: this.type, alg, kid, ...header }
-        const encodedProtectedHeader = this.encodeObj(protectedHeader)
-        const signature = await signer(`${encodedProtectedHeader}.${encodedSdJwtPayload}`)
-
-        return {
-          protected: encodedProtectedHeader,
-          signature,
-        }
+        const [protectedHeader, encodedPayload, signature] = jwt.encodeJwt().split('.')
+        return { protected: protectedHeader, payload: encodedPayload, signature }
       })
     )
 
-    const generalJson = new GeneralJson({
-      payload: encodedSdJwtPayload,
-      disclosures: encodedDisclosures,
-      signatures,
+    return new GeneralJson({
+      payload: signed[0].payload,
+      disclosures: disclosures.map((disclosure) => disclosure.encode()),
+      signatures: signed.map(({ protected: protectedHeader, signature }) => ({
+        protected: protectedHeader,
+        signature,
+      })),
     })
-
-    return generalJson
   }
 
   /**
@@ -646,11 +1099,11 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
    * @param payload
    * @returns
    */
-  protected validateReservedFields<T extends ExtendedPayload>(payload: T) {
-    validateReservedFieldsInternal(payload as Record<string, unknown>)
+  protected validateReservedFields(payload: Record<string, unknown>) {
+    validateReservedFieldsInternal(payload)
   }
 
-  protected validateDisclosureFrame<T extends ExtendedPayload>(_disclosureFrame?: DisclosureFrame<T>) {
+  protected validateDisclosureFrame(_disclosureFrame?: DisclosureFrame<Extensible>) {
     return
   }
 
@@ -661,18 +1114,15 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
       kb?: KbOptions
     }
   ): Promise<GeneralJson> {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const hasher = this.userConfig.hasher
+    const hasher = this.requireHasher()
     const encodedSdJwt = generalJson.toEncoded(0)
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher)
+    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher, this.decodeOptions)
     if (sdjwt.kbJwt) {
       throw new SdJwtError('Holder cannot present an SD-JWT with KB-JWT')
     }
 
     if (!sdjwt.jwt?.payload) throw new SdJwtError('Payload not found')
-    const disclosures = await sdjwt.getPresentDisclosures(presentationFrame, hasher)
+    const disclosures = await sdjwt.getPresentDisclosures(presentationFrame, hasher, this.allowedHashAlgorithms)
     const encodedDisclosures = disclosures.map((d) => d.encode())
     const presentedGeneralJson = new GeneralJson({
       payload: generalJson.payload,
@@ -684,13 +1134,11 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
       return presentedGeneralJson
     }
 
-    const presentSdJwtWithoutKb = await sdjwt.present(presentationFrame, hasher)
+    const presentSdJwtWithoutKb = await sdjwt.present(presentationFrame, hasher, this.allowedHashAlgorithms)
+    const sdHash = await calculateSdHash(presentSdJwtWithoutKb, sdjwt, hasher, this.allowedHashAlgorithms)
 
-    const sdHashStr = await this.calculateSdHash(presentSdJwtWithoutKb, sdjwt, hasher)
-
-    const kbJwt = await this.createKbJwt(options.kb, sdHashStr)
-    const encodedKbJwt = kbJwt.encodeJwt()
-    presentedGeneralJson.kb_jwt = encodedKbJwt
+    const kbJwt = await createKeyBindingJwt(this.userConfig, options.kb, sdHash)
+    presentedGeneralJson.kb_jwt = kbJwt.encodeJwt()
     return presentedGeneralJson
   }
 
@@ -698,124 +1146,81 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
   // If requiredClaimKeys is provided, it will check if the required claim keys are presentation in the SD JWT
   // If requireKeyBindings is true, it will check if the key binding JWT is presentation and verify it
   public async verify(generalJson: GeneralJson, options?: VerifierOptions) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const hasher = this.userConfig.hasher
+    const hasher = this.requireHasher()
 
-    const { payload, headers } = await this.validate(generalJson, options)
+    const { payload, headers, signers } = await this.validate(generalJson, options)
 
     const encodedSdJwt = generalJson.toEncoded(0)
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher)
-    if (!sdjwt.jwt?.payload) {
-      throw new SdJwtError('Invalid SD JWT')
-    }
+    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher, this.decodeOptions)
 
     if (options?.requiredClaimKeys) {
-      const keys = await sdjwt.keys(hasher)
+      const keys = listKeys(payload)
       const missingKeys = options?.requiredClaimKeys.filter((k) => !keys.includes(k))
       if (missingKeys.length > 0) {
-        throw new SdJwtError(`Missing required claim keys: ${missingKeys.join(', ')}`)
+        throw new SdJwtError(`Missing required claim keys: ${missingKeys.join(', ')}`, {
+          code: 'MISSING_REQUIRED_CLAIMS',
+        })
       }
     }
 
     if (!options?.keyBindingNonce) {
-      return { payload, headers }
+      return { payload, headers, signers }
     }
 
-    if (!sdjwt.kbJwt) {
-      throw new SdJwtError('Key Binding JWT not exist')
-    }
-    if (!this.userConfig.kbVerifier) {
-      throw new SdJwtError('Key Binding Verifier not found')
-    }
-    const kb = await sdjwt.kbJwt.verifyKb({
-      verifier: this.userConfig.kbVerifier,
+    const kb = await verifyKeyBindingOfPresentation({
+      userConfig: this.userConfig,
+      sdjwt,
+      sdJwtWithoutKeyBinding: getSdJwtWithoutKeyBinding(encodedSdJwt),
       payload,
+      hasher,
       nonce: options.keyBindingNonce,
       options,
     })
-    if (!kb) {
-      throw new Error('signature is not valid')
-    }
-    const sdHashfromKb = kb.payload.sd_hash
-    const sdjwtWithoutKb = new SdJwt({
-      jwt: sdjwt.jwt,
-      disclosures: sdjwt.disclosures,
-    })
 
-    const presentSdJwtWithoutKb = sdjwtWithoutKb.encodeSdJwt()
-    const sdHashStr = await this.calculateSdHash(presentSdJwtWithoutKb, sdjwt, hasher)
-
-    if (sdHashStr !== sdHashfromKb) {
-      throw new SdJwtError('Invalid sd_hash in Key Binding JWT')
-    }
-
-    return { payload, headers, kb }
-  }
-
-  private async calculateSdHash(presentSdJwtWithoutKb: string, sdjwt: SdJwt, hasher: Hasher) {
-    if (!sdjwt.jwt?.payload) {
-      throw new SdJwtError('Invalid SD JWT')
-    }
-    const { _sd_alg } = getSdAlgAndPayload(sdjwt.jwt.payload)
-    const sdHash = await hasher(presentSdJwtWithoutKb, _sd_alg)
-    const sdHashStr = uint8ArrayToBase64Url(sdHash)
-    return sdHashStr
+    return { payload, headers, signers, kb }
   }
 
   // This function is for validating the SD JWT
   // Just checking signature and return its the claims
   public async validate(generalJson: GeneralJson, options?: VerifierOptions) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
+    const hasher = this.requireHasher()
+    const verifyJws = this.userConfig.verifyJws
+    if (!verifyJws) {
+      throw new SdJwtError('Verifier not found', { code: 'VERIFIER_NOT_FOUND' })
     }
-    if (!this.userConfig.verifier) {
-      throw new SdJwtError('Verifier not found')
+
+    if (generalJson.signatures.length === 0) {
+      throw new SdJwtError('Invalid JSON')
     }
-    const hasher = this.userConfig.hasher
-    const verifier = this.userConfig.verifier
 
-    const { payload, signatures } = generalJson
-
+    // Each signature is verified as the compact JWT it is equivalent to, so that the header is
+    // validated and the algorithm policy is applied before the callback is called, the same way as
+    // for a compact SD-JWT.
     const results = await Promise.all(
-      signatures.map(async (s) => {
-        const { protected: encodedHeader, signature } = s
-        const verified = await verifier(`${encodedHeader}.${payload}`, signature, {
-          ...options,
-          skipJwtClaimValidation: true,
+      generalJson.signatures.map(async ({ protected: encodedHeader, signature }) => {
+        const jwt = Jwt.fromEncode(`${encodedHeader}.${generalJson.payload}.${signature}`, {
+          headerSchema: zSdJwtHeader,
+          payloadSchema: zSdJwtPayload,
         })
-        const header = decodeBase64urlJsonStrict<Record<string, unknown>>(encodedHeader, 'Invalid JWT')
-        if (typeof header.alg !== 'string' || header.alg === 'none') {
-          throw new SdJwtError('Verify Error: alg "none" is not allowed')
-        }
-        if (options?.allowedIssuerAlgorithms && !options.allowedIssuerAlgorithms.includes(header.alg)) {
-          throw new SdJwtError(`Verify Error: Disallowed alg ${header.alg}`)
-        }
-        // RFC 7515 Section 4.1.11, as in Jwt.verify
-        if ('crit' in header) {
-          throw new SdJwtError('Verify Error: unsupported critical header parameters')
-        }
-        return { verified, header }
+        const { header, signer } = await jwt.verify(
+          { verifyJws, allowedSignerMethods: options?.allowedIssuerSignerMethods },
+          issuerSignedJwtVerifyOptions(options)
+        )
+        return { header, signer, jwt: jwt.encodeJwt() }
       })
     )
 
-    const verified = results.every((r) => r.verified)
-    if (!verified) {
-      throw new SdJwtError('Signature is not valid')
-    }
-
     const encodedSdJwt = generalJson.toEncoded(0)
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher)
-    if (!sdjwt.jwt) {
-      throw new SdJwtError('Invalid SD JWT')
-    }
+    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher, this.decodeOptions)
+    const { claims } = await processDisclosures(sdjwt, hasher, this.allowedHashAlgorithms)
+    // Every signature is bound to the `iss` of the claims, as each establishes its own signer
+    verifyDisclosedClaims({ claims, signatures: results, options })
 
-    const claims = await sdjwt.getClaims<ExtendedPayload>(hasher)
-    // Validate that unpacked claims do not contain reserved field names
-    validateReservedFieldsInternal(claims)
-    validateJwtPayload(claims, options)
-    return { payload: claims, headers: results.map((r) => r.header) }
+    return {
+      payload: claims as ExtendedPayload,
+      headers: results.map((r) => r.header),
+      signers: results.map((r) => r.signer),
+    }
   }
 
   public config(newConfig: SdJwtConfig) {
@@ -831,29 +1236,20 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
   }
 
   public async keys(generalSdjwt: GeneralJson) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const encodedSdJwt = generalSdjwt.toEncoded(0)
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, this.userConfig.hasher)
-    return sdjwt.keys(this.userConfig.hasher)
+    const hasher = this.requireHasher()
+    const sdjwt = await SdJwt.fromEncode(generalSdjwt.toEncoded(0), hasher, this.decodeOptions)
+    return sdjwt.keys(hasher, this.allowedHashAlgorithms)
   }
 
   public async presentableKeys(generalSdjwt: GeneralJson) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const encodedSdJwt = generalSdjwt.toEncoded(0)
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, this.userConfig.hasher)
-    return sdjwt.presentableKeys(this.userConfig.hasher)
+    const hasher = this.requireHasher()
+    const sdjwt = await SdJwt.fromEncode(generalSdjwt.toEncoded(0), hasher, this.decodeOptions)
+    return sdjwt.presentableKeys(hasher, this.allowedHashAlgorithms)
   }
 
   public async getClaims(generalSdjwt: GeneralJson) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const encodedSdJwt = generalSdjwt.toEncoded(0)
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, this.userConfig.hasher)
-    return sdjwt.getClaims(this.userConfig.hasher)
+    const hasher = this.requireHasher()
+    const sdjwt = await SdJwt.fromEncode(generalSdjwt.toEncoded(0), hasher, this.decodeOptions)
+    return sdjwt.getClaims(hasher, this.allowedHashAlgorithms)
   }
 }

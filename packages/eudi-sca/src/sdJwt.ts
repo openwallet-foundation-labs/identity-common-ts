@@ -1,5 +1,5 @@
-import { base64url, type Hasher, type Signer } from '@owf/identity-common'
-import type { KbJwt } from '@sd-jwt/core'
+import { base64url, type Hasher } from '@owf/identity-common'
+import type { JwtSigning, KbJwt } from '@sd-jwt/core'
 import { type CreateResponseClaimsOptions, createResponseClaims } from './responseClaims'
 
 export type CreateKbJwtOptions = CreateResponseClaimsOptions & {
@@ -8,7 +8,12 @@ export type CreateKbJwtOptions = CreateResponseClaimsOptions & {
 
 export const createKbJwt = async (
   options: CreateKbJwtOptions,
-  ctx: { hasher: Hasher; getRandomValues: (length: number) => Uint8Array; signer?: Signer }
+  ctx: {
+    hasher: Hasher
+    getRandomValues: (length: number) => Uint8Array
+    /** When provided, the key binding JWT is signed and returned in compact serialization. */
+    signing?: JwtSigning
+  }
 ) => {
   const responseClaims = await createResponseClaims(options, ctx)
 
@@ -32,11 +37,10 @@ export const createKbJwt = async (
     transaction_data_hash: base64url.encode(responseClaims.transaction_data_hash),
   }
 
-  // type casting is required here as `setPayload` is defined on `Jwt` which explicitly returns `Jwt` with `setPayload`
-  const combinedKbJwt = options.kbJwt.setPayload(kbJwtClaims) as unknown as KbJwt
+  const combinedKbJwt = options.kbJwt.setPayload(kbJwtClaims)
 
-  if (ctx.signer) {
-    return await combinedKbJwt.sign(ctx.signer)
+  if (ctx.signing) {
+    return await combinedKbJwt.sign(ctx.signing)
   }
 
   return combinedKbJwt

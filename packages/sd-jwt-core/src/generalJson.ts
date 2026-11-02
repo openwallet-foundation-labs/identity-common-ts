@@ -1,6 +1,10 @@
+import { base64url } from '@owf/identity-common'
+import { jwsHeaderFromSigner, parseWithErrorHandling, signCompactJws } from '@owf/jose'
 import { splitSdJwt } from './decode'
-import { SD_SEPARATOR, type Signer } from './types'
-import { base64urlEncode, SdJwtError } from './utils'
+import type { JwtSigning } from './jwt'
+import { SD_SEPARATOR } from './types'
+import { SdJwtError } from './utils'
+import { zSdJwtHeader } from './z-sd-jwt'
 
 export type GeneralJsonData = {
   payload: string
@@ -143,11 +147,43 @@ export class GeneralJson {
     return data.join(SD_SEPARATOR)
   }
 
-  public async addSignature(protectedHeader: Record<string, unknown>, signer: Signer, kid?: string) {
-    const header = base64urlEncode(JSON.stringify(protectedHeader))
-    const signature = await signer(`${header}.${this.payload}`)
+  /**
+   * Adds a signature over the payload. The header parameters that identify the signer are added to the
+   * protected header, as `SdJwtGeneralJsonInstance.issue` adds them, and `alg` is taken from the signer.
+   * The protected header is validated as the header of an issuer-signed JWT.
+   *
+   * The signature is over the payload exactly as it is serialized, so the payload has to be canonical
+   * base64url.
+   */
+  public async addSignature({
+    protectedHeader,
+    signJws,
+    signer,
+    kid,
+  }: JwtSigning & { protectedHeader: Record<string, unknown>; kid?: string }) {
+    const header = parseWithErrorHandling(
+      zSdJwtHeader,
+      { ...jwsHeaderFromSigner(signer), ...protectedHeader, alg: signer.alg },
+      'Unable to add the signature, invalid protected header'
+    )
+
+    // The signature is computed over the payload as it is encoded again, which only is the payload
+    // that is stored when that is canonical: a signature over any other encoding never verifies.
+    const payload = base64url.decode(this.payload)
+    if (base64url.encode(payload) !== this.payload) {
+      throw new SdJwtError('Unable to add the signature, the payload is not canonical base64url')
+    }
+
+    const { compact, signature } = await signCompactJws({
+      protectedHeader: header,
+      payload,
+      signer,
+      signJwsCallback: signJws,
+    })
+
+    const [encodedProtectedHeader] = compact.split('.')
     this.signatures.push({
-      protected: header,
+      protected: encodedProtectedHeader,
       signature,
       kid,
     })

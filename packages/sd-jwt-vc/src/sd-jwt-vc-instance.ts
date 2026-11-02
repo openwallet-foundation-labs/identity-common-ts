@@ -1,35 +1,21 @@
+import { type BaseSchema, base64, isMediaType, parseWithZod } from '@owf/identity-common'
+import { parseWithErrorHandling } from '@owf/jose'
 import {
-  base64,
-  bytesToString,
-  errorMessageWithCause,
-  type FetchFailedIssue,
-  type FetchOptions,
-  fetchFailedIssue,
-  fetchWithLimits,
-  IdentityCommonError,
-  IdentityError,
-  isMediaType,
-  secondsToDate,
-  VALIDATION_CODES,
-} from '@owf/identity-common'
-import {
+  type DecodeStatusListJwtResult,
   decodeStatusListJwt,
-  fetchStatusList,
+  MediaTypes,
   StatusListError,
-  type StatusListJwtHeaderParameters,
-  type StatusListJwtPayload,
-  StatusListValidationError,
   StatusType,
-  verifyStatusListJwtClaims,
+  verifyStatusListJwt,
 } from '@owf/token-status-list'
 import {
   createHashMapping,
   type Disclosure,
   type DisclosureFrame,
+  type Extensible,
   ensureError,
   getJwtTimeValidationOptions,
   getSdAlgAndPayload,
-  Jwt,
   type SafeVerifyResult,
   SD_DIGEST,
   SD_LIST_KEY,
@@ -37,6 +23,7 @@ import {
   type SdJwtCompact,
   SdJwtError,
   SdJwtInstance,
+  toJwtTimeClaimError,
   unpackObj,
   type VerificationError,
   type VerificationErrorCode,
@@ -45,15 +32,14 @@ import {
 import z from 'zod'
 import type {
   SdJwtVcConfig,
-  SdJwtVcFetchType,
+  SdJwtVcInstanceOptions,
+  SdJwtVcVerifierOptions,
   StatusInvalidErrorDetails,
   StatusListFetcher,
-  StatusListFetchFailedErrorDetails,
   StatusListVerificationErrorDetails,
   StatusValidator,
   StatusValidatorContext,
 } from './sd-jwt-vc-config'
-import type { SdJwtVcPayload } from './sd-jwt-vc-payload'
 import {
   type Claim,
   type ResolvedTypeMetadata,
@@ -66,18 +52,20 @@ import {
   verifyClaimsAgainstTypeMetadata,
 } from './type-metadata-verification'
 import type { VerificationResult } from './verification-result'
+import {
+  SD_JWT_VC_NON_SELECTIVELY_DISCLOSABLE_CLAIMS,
+  SD_JWT_VC_TYP,
+  type SdJwtVcDecodedPayload,
+  type SdJwtVcHeader,
+  zSdJwtVcDecodedPayload,
+  zSdJwtVcHeader,
+  zSdJwtVcPayload,
+} from './z-sd-jwt-vc'
 
 // SRI hash algorithms, ordered from weakest to strongest
 const SRI_ALGORITHMS = ['sha256', 'sha384', 'sha512']
 
-/**
- * The default maximum size of a type metadata response. Type metadata refers to its logos and templates by URI, so
- * a document of 1 MiB leaves room for a few embedded in `data:` URIs.
- */
-const DEFAULT_MAX_TYPE_METADATA_RESPONSE_BYTES = 1024 * 1024
-
-// Claims that SD-JWT VC forbids to be selectively disclosed (SD-JWT VC draft 23, Section 2.2.2.3)
-const PROTECTED_CLAIMS = ['iss', 'nbf', 'exp', 'cnf', 'vct', 'vct#integrity', 'aka_vcts', 'status']
+const PROTECTED_CLAIMS: ReadonlyArray<string> = SD_JWT_VC_NON_SELECTIVELY_DISCLOSABLE_CLAIMS
 
 // Whether a value has selectively disclosable parts: an `_sd` digest list or an array element digest
 const hasSelectivelyDisclosableParts = (value: unknown): boolean => {
@@ -86,18 +74,57 @@ const hasSelectivelyDisclosableParts = (value: unknown): boolean => {
   return SD_DIGEST in value || SD_LIST_KEY in value || Object.values(value).some(hasSelectivelyDisclosableParts)
 }
 
-export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, T> {
+/**
+ * Issues, presents and verifies SD-JWT VCs.
+ *
+ * The payload as it is signed is validated with `zSdJwtVcPayload`, and the header with
+ * `zSdJwtVcHeader`. The claims are validated with `zSdJwtVcDecodedPayload`, or with a narrower schema
+ * for a specific credential type — before they are issued, and once they are disclosed. The claims and
+ * headers the instance takes and returns are typed from these schemas. The status and the type
+ * metadata are looked up with the claims as `zSdJwtVcDecodedPayload` validates them, so a narrower
+ * schema cannot leave them unchecked.
+ *
+ * @example
+ * ```ts
+ * const zPidClaims = z.object({ ...zSdJwtVcDecodedPayload.shape, vct: z.literal('urn:eudi:pid:1'), given_name: z.string() }).loose()
+ * const pid = new SdJwtVcInstance({ ...config, decodedPayloadSchema: zPidClaims })
+ * const { payload } = await pid.verify(presentation) // payload.given_name: string
+ * ```
+ */
+export class SdJwtVcInstance<
+  HeaderSchema extends z.ZodType<SdJwtVcHeader> = typeof zSdJwtVcHeader,
+  DecodedPayloadSchema extends z.ZodType<SdJwtVcDecodedPayload> = typeof zSdJwtVcDecodedPayload,
+> extends SdJwtInstance<HeaderSchema, DecodedPayloadSchema> {
   /**
    * The type of the SD-JWT-VC set in the header.typ field.
    */
-  protected type = 'dc+sd-jwt'
+  protected type = SD_JWT_VC_TYP
 
-  protected userConfig: SdJwtVcConfig<T> = {}
+  protected userConfig: SdJwtVcConfig = {}
 
-  constructor(userConfig?: SdJwtVcConfig<T>) {
-    super(userConfig)
-    if (userConfig) {
-      this.userConfig = userConfig
+  /** The payload of an SD-JWT VC as it is signed, which carries `vct` and the other protected claims in the clear. */
+  protected readonly signedPayloadSchema: BaseSchema = zSdJwtVcPayload
+
+  constructor(options?: SdJwtVcInstanceOptions<HeaderSchema, DecodedPayloadSchema>) {
+    super({
+      ...options,
+      headerSchema: options?.headerSchema ?? (zSdJwtVcHeader as z.ZodType<SdJwtVcHeader> as HeaderSchema),
+      decodedPayloadSchema:
+        options?.decodedPayloadSchema ??
+        (zSdJwtVcDecodedPayload as z.ZodType<SdJwtVcDecodedPayload> as DecodedPayloadSchema),
+    })
+
+    const { headerSchema: _headerSchema, decodedPayloadSchema: _decodedPayloadSchema, ...userConfig } = options ?? {}
+    this.userConfig = userConfig
+  }
+
+  /**
+   * Applies `zSdJwtVcHeader` when the instance was created with a narrower header schema, so that a
+   * schema for a credential type cannot leave the rules of an SD-JWT VC unchecked.
+   */
+  protected validateIssuerSignedJwtHeader(header: unknown): void {
+    if ((this.headerSchema as z.ZodType) !== zSdJwtVcHeader) {
+      parseWithErrorHandling(zSdJwtVcHeader, header, 'Invalid SD-JWT VC header')
     }
   }
 
@@ -120,7 +147,7 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
    * Validates if the disclosure frame attempts to selectively disclose protected SD-JWT-VC claims.
    * @param disclosureFrame
    */
-  protected validateDisclosureFrame(disclosureFrame?: DisclosureFrame<SdJwtVcPayload>): void {
+  protected validateDisclosureFrame(disclosureFrame?: DisclosureFrame<Extensible>): void {
     if (disclosureFrame?._sd && Array.isArray(disclosureFrame._sd) && disclosureFrame._sd.length > 0) {
       const reservedNamesInDisclosureFrame = disclosureFrame._sd.filter((key) => PROTECTED_CLAIMS.includes(String(key)))
       if (reservedNamesInDisclosureFrame.length > 0) {
@@ -135,36 +162,37 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
   }
 
   /**
-   * Validates the SD-JWT-VC like `SdJwtInstance.validate`, and rejects it when its `typ` header is not `dc+sd-jwt`, or
-   * a protected claim was selectively disclosed or has selectively disclosable parts.
+   * Rejects a presentation that discloses a claim that must not be selectively disclosable, so that a
+   * verifier holds an SD-JWT VC to the same rule an issuer is held to.
+   *
+   * NOTE: a holder that leaves such a disclosure out cannot be detected, as an undisclosed digest is
+   * indistinguishable from a decoy. That `vct` is present in the clear is required by the payload
+   * schema instead.
    */
-  async validate(encodedSdJwt: string, options?: T & VerifierOptions) {
-    const result = await super.validate(encodedSdJwt, options)
-    this.validateTyp(result.header)
-    this.validateProtectedClaims(result.payload, await this.issuerSignedPayload(encodedSdJwt))
-    return result
+  protected validateDisclosedClaimPaths(disclosedClaimPaths: string[]): void {
+    const disclosed = disclosedClaimPaths.filter((path) => PROTECTED_CLAIMS.includes(path))
+    if (disclosed.length > 0) {
+      throw new SdJwtError(`Protected claims must not be selectively disclosed: ${disclosed.join(', ')}`, {
+        code: 'INVALID_SD_JWT',
+      })
+    }
   }
 
   /**
-   * Throws when the `typ` header is not `dc+sd-jwt` (SD-JWT VC draft 23, Section 2.2.1). Otherwise any other JWT signed
-   * with a key of the issuer, such as its Status List Token, would be accepted as an SD-JWT-VC.
+   * Validates the SD-JWT-VC like `SdJwtInstance.validate`, and rejects it when a protected claim has
+   * selectively disclosable parts.
    */
-  private validateTyp(header: Record<string, unknown> | undefined) {
-    const typ = header?.typ
-    // RFC 7515 Section 4.1.9: a typ without a `/` is a media type with the `application/` prefix omitted
-    if (
-      typeof typ !== 'string' ||
-      !isMediaType(typ.includes('/') ? typ : `application/${typ}`, `application/${this.type}`)
-    ) {
-      throw new SdJwtError(`Invalid typ header '${String(typ)}': it must be '${this.type}'`, { code: 'INVALID_SD_JWT' })
-    }
+  async validate(encodedSdJwt: string, options?: VerifierOptions) {
+    const result = await super.validate(encodedSdJwt, options)
+    this.validateProtectedClaimParts(await this.issuerSignedPayload(encodedSdJwt))
+    return result
   }
 
   /**
    * The issuer-signed payload of the SD-JWT-VC, before any Disclosure is applied.
    */
-  private async issuerSignedPayload(encodedSdJwt: string): Promise<SdJwtVcPayload> {
-    const { payload } = await SdJwt.extractJwt<Record<string, unknown>, SdJwtVcPayload>(encodedSdJwt)
+  private async issuerSignedPayload(encodedSdJwt: string): Promise<Record<string, unknown>> {
+    const { payload } = await SdJwt.extractJwt(encodedSdJwt)
     if (!payload) {
       throw new SdJwtError('Invalid SD JWT', { code: 'INVALID_SD_JWT' })
     }
@@ -172,19 +200,10 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
   }
 
   /**
-   * Throws when a protected claim was selectively disclosed (it is a top-level claim that the issuer-signed payload
-   * does not contain itself) or has selectively disclosable parts in the issuer-signed payload.
+   * Throws when a protected claim has selectively disclosable parts in the issuer-signed payload. Unlike
+   * a disclosed protected claim, the digest shows this whether the holder reveals the part or not.
    */
-  private validateProtectedClaims(claims: Record<string, unknown>, signedPayload: Record<string, unknown>) {
-    const disclosed = PROTECTED_CLAIMS.filter((name) => {
-      const claimInSignedPayload = name in signedPayload
-      return name in claims && !claimInSignedPayload
-    })
-    if (disclosed.length > 0) {
-      throw new SdJwtError(`Protected claims must not be selectively disclosed: ${disclosed.join(', ')}`, {
-        code: 'INVALID_SD_JWT',
-      })
-    }
+  private validateProtectedClaimParts(signedPayload: Record<string, unknown>) {
     const partlyDisclosable = PROTECTED_CLAIMS.filter((name) => hasSelectivelyDisclosableParts(signedPayload[name]))
     if (partlyDisclosable.length > 0) {
       throw new SdJwtError(
@@ -195,40 +214,34 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
   }
 
   /**
-   * The `fetch` of the configuration, or the global fetch, aborted after `timeoutMs`, with the `fetchLimits` of the
-   * configuration.
-   */
-  private fetchOptions(
-    timeoutMs: number
-  ): Required<Pick<FetchOptions<SdJwtVcFetchType>, 'fetch'>> & FetchOptions<SdJwtVcFetchType> {
-    const fetch = this.userConfig.fetch ?? ((input, init) => globalThis.fetch(input, init))
-    return {
-      fetch: (input, init, context) => fetch(input, { ...init, signal: AbortSignal.timeout(timeoutMs) }, context),
-      fetchLimits: this.userConfig.fetchLimits,
-    }
-  }
-
-  /**
-   * Fetches the status list from the uri with a timeout of 10 seconds, and a response within the `fetchLimits` of the
-   * configuration. The errors of `fetchStatusList` leave out the body of the response, which can reach whoever
-   * presented the credential, while the uri may be an internal endpoint when the verifier accepts credentials of
-   * issuers it does not know.
+   * Fetches the status list from the uri with a timeout of 10 seconds.
    * @param uri The URI to fetch from.
    * @returns A promise that resolves to a compact JWT.
    */
   private async statusListFetcher(uri: string): Promise<string> {
-    const { fetch, fetchLimits } = this.fetchOptions(10000)
-    const statusList = await fetchStatusList({ uri, acceptedFormats: ['jwt'], customFetcher: fetch, fetchLimits })
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 10000)
 
-    // according to the spec the content type should be application/statuslist+jwt
-    if (typeof statusList !== 'string') {
-      const message = 'The status list was not served as application/statuslist+jwt'
-      throw new StatusListValidationError(message, {
-        issues: [fetchFailedIssue({ type: 'statusList', url: uri }, 'content_type', message)],
+    try {
+      const response = await fetch(uri, {
+        signal: controller.signal,
+        headers: { Accept: MediaTypes.StatusListJwt },
       })
-    }
+      // Not with the body of the response: the error can reach whoever presented the credential, and the uri may be
+      // an internal endpoint when the verifier accepts credentials of issuers it does not know
+      if (!response.ok) {
+        throw new Error(`Error fetching status list: ${response.status}`)
+      }
 
-    return statusList
+      // according to the spec the content type should be application/statuslist+jwt
+      if (!isMediaType(response.headers.get('content-type'), MediaTypes.StatusListJwt)) {
+        throw new Error('Invalid content type')
+      }
+
+      return response.text()
+    } finally {
+      clearTimeout(timeoutId)
+    }
   }
 
   /**
@@ -246,22 +259,46 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
   }
 
   /**
+   * The claims of a verified SD-JWT VC that its status and its type metadata are looked up with: the
+   * claims as they were disclosed, validated with `zSdJwtVcDecodedPayload`.
+   *
+   * Not the payload the decoded payload schema returns: a schema for a credential type returns only
+   * the claims it describes, which would leave a credential whose `status` or `vct#integrity` it
+   * leaves out unchecked.
+   */
+  private async sdJwtVcClaims(encodedSdJwt: string, payload: unknown): Promise<SdJwtVcDecodedPayload> {
+    // The default schema returns the claims as they were disclosed
+    if ((this.decodedPayloadSchema as z.ZodType) === zSdJwtVcDecodedPayload) {
+      return payload as SdJwtVcDecodedPayload
+    }
+
+    const result = parseWithZod(
+      zSdJwtVcDecodedPayload,
+      await this.getClaims(encodedSdJwt),
+      'Verify Error: Invalid SD-JWT VC claims'
+    )
+    if (!result.success) {
+      throw new SdJwtError(result.failure.message, { details: result.failure.issues, code: 'INVALID_SD_JWT' })
+    }
+    return result.data
+  }
+
+  /**
    * Verifies the SD-JWT-VC. It will validate the signature, the keybindings when required, the status, and the VCT.
    * @param currentDate current time in seconds
    */
-  async verify(encodedSdJwt: string, options?: T & VerifierOptions) {
+  async verify(
+    encodedSdJwt: string,
+    options?: SdJwtVcVerifierOptions
+  ): Promise<VerificationResult<HeaderSchema, DecodedPayloadSchema>> {
     // Call the parent class's verify method
-    const result: VerificationResult = await super.verify(encodedSdJwt, options).then((res) => {
-      return {
-        payload: res.payload as SdJwtVcPayload,
-        header: res.header,
-        kb: res.kb,
-      }
-    })
+    const result: VerificationResult<HeaderSchema, DecodedPayloadSchema> = await super.verify(encodedSdJwt, options)
+    this.validateProtectedClaimParts(await this.issuerSignedPayload(encodedSdJwt))
 
-    await this.verifyStatus(result, options)
+    const claims = await this.sdJwtVcClaims(encodedSdJwt, result.payload)
+    await this.verifyStatus(claims, options)
     if (this.userConfig.loadTypeMetadataFormat) {
-      const resolvedTypeMetadata = await this.resolveTypeMetadata(result.payload)
+      const resolvedTypeMetadata = await this.resolveTypeMetadata(claims)
       result.typeMetadata = resolvedTypeMetadata
       if (resolvedTypeMetadata) {
         result.typeMetadataVerification = await this.checkTypeMetadata(
@@ -277,14 +314,16 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
   /**
    * Safe verification that collects all errors instead of failing fast.
    * Returns a result object with either the verified data or an array of all errors.
-   * This includes SD-JWT-VC specific validations like status and VCT metadata. The status and the VCT metadata are
-   * only fetched and checked when the SD-JWT-VC itself was verified.
+   * This includes SD-JWT-VC specific validations like status and VCT metadata.
    *
    * @param encodedSdJwt - The encoded SD-JWT-VC to verify
    * @param options - Verification options
    * @returns A SafeVerifyResult containing either success data or collected errors
    */
-  async safeVerify(encodedSdJwt: string, options?: T & VerifierOptions): Promise<SafeVerifyResult<VerificationResult>> {
+  async safeVerify(
+    encodedSdJwt: string,
+    options?: SdJwtVcVerifierOptions
+  ): Promise<SafeVerifyResult<VerificationResult<HeaderSchema, DecodedPayloadSchema>>> {
     const errors: VerificationError[] = []
 
     // Helper to add errors
@@ -300,62 +339,36 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
       errors.push(...baseResult.errors)
     }
 
-    // Build partial result for additional verifications
-    let result: VerificationResult | undefined
-    let isSdJwtVc = false
-    if (baseResult.success) {
-      result = {
-        payload: baseResult.data.payload as SdJwtVcPayload,
-        header: baseResult.data.header,
-        kb: baseResult.data.kb as VerificationResult['kb'],
-      }
+    // Also when the base verification failed, as the issuer-signed claims alone show it
+    let protectedClaimsValid = false
+    try {
+      this.validateProtectedClaimParts(await this.issuerSignedPayload(encodedSdJwt))
+      protectedClaimsValid = true
+    } catch (e) {
+      const error = ensureError(e)
+      // An SD-JWT that cannot be decoded is reported by the base verification
+      if (error instanceof SdJwtError && error.code) addError(error.code, error.message, error)
+    }
+
+    // The status and the type metadata are only looked up for a credential that verified: the uris in
+    // an unverified payload are chosen by whoever wrote it, and fetching them serves no purpose when
+    // the credential is rejected anyway.
+    let result: VerificationResult<HeaderSchema, DecodedPayloadSchema> | undefined
+    let claims: SdJwtVcDecodedPayload | undefined
+    if (baseResult.success && protectedClaimsValid) {
+      result = baseResult.data
+
       try {
-        this.validateTyp(result.header)
-        isSdJwtVc = true
+        claims = await this.sdJwtVcClaims(encodedSdJwt, result.payload)
       } catch (e) {
         const error = ensureError(e)
-        addError('INVALID_SD_JWT', error.message, error)
-      }
-      const signedPayload = await this.issuerSignedPayload(encodedSdJwt)
-      try {
-        this.validateProtectedClaims(result.payload, signedPayload)
-      } catch (e) {
-        const error = ensureError(e)
-        addError('INVALID_SD_JWT', error.message, error)
-        // The status and type metadata checks below then see only the issuer-signed claims
-        result = { ...result, payload: signedPayload }
-      }
-    } else {
-      // Extract the payload even though verification failed, to report protected claims with disclosable parts too
-      try {
-        const { payload, header } = await SdJwt.extractJwt<Record<string, unknown>, SdJwtVcPayload>(encodedSdJwt)
-        if (payload) {
-          result = {
-            payload,
-            header,
-            kb: undefined,
-          }
-        }
-      } catch {
-        // Cannot extract payload, skip additional checks
-      }
-      // Only the issuer-signed claims are decoded here, so this finds protected claims with selectively disclosable parts
-      if (result) {
-        try {
-          this.validateProtectedClaims(result.payload, result.payload)
-        } catch (e) {
-          const error = ensureError(e)
-          addError('INVALID_SD_JWT', error.message, error)
-        }
+        addError(error instanceof SdJwtError && error.code ? error.code : 'INVALID_SD_JWT', error.message, error)
       }
     }
 
-    // The claims of an SD-JWT-VC that failed verification are not the issuer's, so their status list and vct URIs
-    // are not fetched: anyone could make the verifier send requests to a URL of their choice. Neither are those of a
-    // JWT of another type, which are not the claims of an SD-JWT-VC.
-    if (result && isSdJwtVc) {
+    if (result && claims) {
       try {
-        await this.verifyStatus(result, options)
+        await this.verifyStatus(claims, options)
       } catch (e) {
         const error = ensureError(e)
         // A failure that carries a code (e.g. STATUS_INVALID from the status validator) keeps it;
@@ -370,16 +383,14 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
       // Verify VCT metadata (if configured)
       if (this.userConfig.loadTypeMetadataFormat) {
         try {
-          const resolvedTypeMetadata = await this.resolveTypeMetadata(result.payload)
-          if (result) {
-            result.typeMetadata = resolvedTypeMetadata
-            if (resolvedTypeMetadata) {
-              result.typeMetadataVerification = await this.checkTypeMetadata(
-                await this.decodeForTypeMetadata(encodedSdJwt),
-                resolvedTypeMetadata,
-                { validateDisclosures: false }
-              )
-            }
+          const resolvedTypeMetadata = await this.resolveTypeMetadata(claims)
+          result.typeMetadata = resolvedTypeMetadata
+          if (resolvedTypeMetadata) {
+            result.typeMetadataVerification = await this.checkTypeMetadata(
+              await this.decodeForTypeMetadata(encodedSdJwt),
+              resolvedTypeMetadata,
+              { validateDisclosures: false }
+            )
           }
         } catch (e) {
           const error = ensureError(e)
@@ -436,7 +447,7 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
 
     // Fetched type metadata is checked against the vct in fetchSingleVct
     if (typeMetadata) {
-      const vct = sdjwt.jwt?.payload?.vct
+      const vct = (sdjwt.jwt?.payload as Record<string, unknown> | undefined)?.vct
       const metadataVct = isResolvedTypeMetadata(typeMetadata) ? typeMetadata.vctValues[0] : typeMetadata.vct
       if (vct !== metadataVct) {
         throw new SdJwtError(`Type metadata vct '${metadataVct}' does not match the vct '${vct}' of the SD-JWT VC`)
@@ -454,10 +465,7 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
   }
 
   private async decodeForTypeMetadata(encodedSdJwt: string) {
-    if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
-    }
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, this.userConfig.hasher)
+    const sdjwt = await this.decode(encodedSdJwt)
     if (!sdjwt.jwt?.payload) {
       throw new SdJwtError('Invalid SD JWT: missing payload')
     }
@@ -465,7 +473,7 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
   }
 
   private async checkTypeMetadata(
-    sdjwt: SdJwt,
+    sdjwt: SdJwt<HeaderSchema, BaseSchema>,
     resolvedMetadata: ResolvedTypeMetadata,
     { validateDisclosures }: { validateDisclosures: boolean }
   ): Promise<TypeMetadataVerificationResult> {
@@ -474,7 +482,10 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
       throw new SdJwtError('Invalid SD JWT: missing payload')
     }
 
-    const { _sd_alg, payload } = getSdAlgAndPayload(sdjwt.jwt.payload)
+    const { _sd_alg, payload } = getSdAlgAndPayload(
+      sdjwt.jwt.payload as Record<string, unknown>,
+      this.allowedHashAlgorithms
+    )
     const disclosures = await createHashMapping(sdjwt.disclosures ?? [], { hasher, alg: _sd_alg })
     if (validateDisclosures) assertDisclosuresReferenced(payload, disclosures)
 
@@ -500,26 +511,25 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
    * @param options - Verification options for the signature check, e.g. `allowedIssuerAlgorithms`
    * @returns
    */
-  async getVct(encodedSdJwt: string, options?: T & VerifierOptions): Promise<ResolvedTypeMetadata | undefined> {
-    const jwt = await SdJwt.extractJwt<Record<string, unknown>, SdJwtVcPayload>(encodedSdJwt)
-    // The vct is fetched, so it has to be the issuer's (RFC 9901 Section 7.1 step 2): otherwise anyone could make the
-    // verifier send requests to a URL of their choice.
-    await this.VerifyJwt(jwt, { ...options, skipJwtClaimValidation: true } as T & VerifierOptions)
-    this.validateTyp(jwt.header)
+  async getVct(encodedSdJwt: string): Promise<ResolvedTypeMetadata | undefined> {
+    const { payload, header } = await SdJwt.extractJwt(encodedSdJwt, {
+      headerSchema: zSdJwtVcHeader,
+      payloadSchema: zSdJwtVcPayload,
+    })
 
-    if (!jwt.payload) {
+    if (!payload || !header) {
       throw new SdJwtError('JWT payload is missing')
     }
 
-    return this.resolveTypeMetadata(jwt.payload)
+    return this.resolveTypeMetadata(payload)
   }
 
   /**
-   * Validates the integrity of the response body if the integrity is passed. If the integrity does not match, an error is thrown.
-   * @param body
+   * Validates the integrity of the response if the integrity is passed. If the integrity does not match, an error is thrown.
    * @param integrity
+   * @param response
    */
-  private async validateIntegrity(body: Uint8Array<ArrayBuffer>, url: string, integrity?: string) {
+  private async validateIntegrity(response: Response, url: string, integrity?: string) {
     if (!integrity) return
 
     // validate the integrity of the response according to https://www.w3.org/TR/SRI/
@@ -542,42 +552,38 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
     if (!this.userConfig.hasher) {
       throw new SdJwtError('Hasher not found')
     }
-    const hash = base64.encode(await this.userConfig.hasher(body.buffer, alg))
+    const arrayBuffer = await response.arrayBuffer()
+    // the hasher is called with the IANA name of the algorithm, e.g. `sha-256`, as it is for the disclosures
+    const hash = base64.encode(await this.userConfig.hasher(arrayBuffer, alg.replace('sha', 'sha-')))
     if (!expected.includes(hash)) {
-      throw new Error(`Integrity check for ${url} failed: is ${hash}, but expected ${expected.join(' or ')}`)
+      throw new SdJwtError(`Integrity check for ${url} failed: the content does not match '${integrity}'`)
     }
   }
 
   /**
-   * Fetches the content from the url with a timeout of `timeout`, 10 seconds by default, and a response within the
-   * `fetchLimits` of the configuration.
+   * Fetches the content from the url with a timeout of 10 seconds.
    * @param url
    * @returns
    */
   private async fetchWithIntegrity(url: string, integrity?: string): Promise<unknown> {
     try {
-      const response = await fetchWithLimits(this.fetchOptions(this.userConfig.timeout ?? 10000), {
-        type: 'typeMetadata',
-        url,
-        defaultMaxResponseBytes: DEFAULT_MAX_TYPE_METADATA_RESPONSE_BYTES,
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(this.userConfig.timeout ?? 10000),
       })
       // Not with the body of the response, as in statusListFetcher. Neither is response.json() used, as its
       // SyntaxError quotes the start of the body.
       if (!response.ok) {
         throw new Error(`Error fetching ${url}: ${response.status} ${response.statusText}`)
       }
-      const body = new Uint8Array(await response.arrayBuffer())
-      await this.validateIntegrity(body, url, integrity)
+      await this.validateIntegrity(response.clone(), url, integrity)
       try {
-        return JSON.parse(bytesToString(body, { stripByteOrderMark: true }))
+        return JSON.parse(await response.text())
       } catch {
         throw new SdJwtError(`The type metadata fetched from ${url} is not valid JSON`)
       }
     } catch (e) {
       const error = ensureError(e)
-      // A failed request is the cause of the fetch_failed error of fetchWithLimits
-      const requestError = error instanceof IdentityCommonError ? error.cause : error
-      if (requestError instanceof Error && requestError.name === 'TimeoutError') {
+      if (error.name === 'TimeoutError') {
         throw new Error(`Request to ${url} timed out`)
       }
       throw error
@@ -810,91 +816,71 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
 
   /**
    * Verifies the status of the SD-JWT-VC.
-   * @param result
+   * @param claims the claims of the SD-JWT VC, with its `status`
    * @param options
    */
-  private async verifyStatus(result: VerificationResult, options?: T & VerifierOptions): Promise<void> {
+  private async verifyStatus(
+    claims: Pick<SdJwtVcDecodedPayload, 'status'>,
+    options?: SdJwtVcVerifierOptions
+  ): Promise<void> {
     if (options?.disableStatusVerification) {
       return
     }
 
-    if (result.payload.status) {
+    if (claims.status) {
       //checks if a status field is present in the payload based on https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-02.html
-      if (result.payload.status.status_list) {
-        const { uri, idx } = result.payload.status.status_list
+      if (claims.status.status_list) {
+        const { uri, idx } = claims.status.status_list
         // fetch the status list from the uri
         const fetcher: StatusListFetcher = this.userConfig.statusListFetcher ?? this.statusListFetcher.bind(this)
-        // fetch the status list from the uri
-        // Also for a custom fetcher, so a verifier can tell an unknown status from an invalid one
-        const statusListJwt = await fetcher(uri).catch((error: unknown) => {
-          // The default fetcher reports how the fetch failed. An error of a custom fetcher is taken as a failed request.
-          const fetchFailedIssues =
-            error instanceof IdentityError
-              ? error.issues.filter((issue): issue is FetchFailedIssue => issue.code === VALIDATION_CODES.FETCH_FAILED)
-              : []
-          const issues = fetchFailedIssues.length
-            ? fetchFailedIssues
-            : [fetchFailedIssue({ type: 'statusList', url: uri }, 'request', errorMessageWithCause(error))]
-          const details: StatusListFetchFailedErrorDetails = { uri, issues }
-          const message = `The status list could not be fetched: ${issues.map((issue) => issue.message).join(', ')}`
-          throw new SdJwtError(message, { code: 'STATUS_LIST_FETCH_FAILED', details, cause: error })
-        })
+        const encodedStatusListJwt = await fetcher(uri)
 
-        // The only place the token is decoded, a status list can be large
-        const decodedStatusListJwt = decodeStatusListJwt(statusListJwt, {
-          maxDecompressedBytes: this.userConfig.maxStatusListDecompressedBytes,
-        })
-        const slJWT = new Jwt<StatusListJwtHeaderParameters, StatusListJwtPayload>({
-          header: decodedStatusListJwt.header,
-          payload: decodedStatusListJwt.payload,
-          signature: decodedStatusListJwt.signature,
-          encoded: statusListJwt,
-        })
-        // check if the status list has a valid signature. Falls back to the verifier of the SD-JWT-VC.
-        const statusListVerifier = this.userConfig.statusVerifier ?? this.userConfig.verifier
-        if (!statusListVerifier) {
+        // The Status List Token is verified with `verifyStatusJws`, else the verifier of the SD-JWT VC.
+        const verifyJwsCallback = this.userConfig.verifyStatusJws ?? this.userConfig.verifyJws
+        if (!verifyJwsCallback) {
           throw new SdJwtError('Verifier not found for status list JWT')
         }
-        // The status list verifier gets the verification options, e.g. to resolve the key of the status list
-        // issuer. Only the time options are applied to the claims of the Status List Token.
-        await slJWT
-          .verify((data, sig) => statusListVerifier(data, sig, options), getJwtTimeValidationOptions(options))
-          .catch((err: unknown) => {
-            const details: StatusListVerificationErrorDetails = { uri }
-            // The original exception stays reachable as `cause`, e.g. a JwtTimeClaimError with the
-            // exp the status list token was rejected for.
-            throw new StatusListError(`Status List JWT verification failed: ${ensureError(err).message}`, {
-              details,
-              cause: err,
-            })
+
+        // Of the options of the verification, its `statusListJwtVerification` applies over that of the
+        // instance, e.g. to verify the token with the key of the status list issuer, and only the time
+        // options apply to the claims: the other options, such as the expected audience, are about the
+        // credential.
+        const timeOptions = getJwtTimeValidationOptions(options)
+        let statusListJwt: DecodeStatusListJwtResult | undefined
+        let status: number
+        try {
+          // Decoded for the claims a failed time check reports. `verifyStatusListJwt` checks that the
+          // token is a Status List Token, by its `typ`, before its signature is verified, and only
+          // decompresses the status list once the token verified.
+          statusListJwt = decodeStatusListJwt(encodedStatusListJwt)
+          const { statusList } = await verifyStatusListJwt({
+            ...this.userConfig.statusListJwtVerification,
+            ...options?.statusListJwtVerification,
+            jwt: encodedStatusListJwt,
+            uri,
+            verifyJwsCallback,
+            ...timeOptions,
           })
-
-        // check the claims required for a Status List Token, e.g. that `sub` matches the referenced uri
-        verifyStatusListJwtClaims(decodedStatusListJwt.payload, {
-          uri,
-          now: options?.currentDate !== undefined ? secondsToDate(options.currentDate) : undefined,
-          skewSeconds: options?.skewSeconds,
-        })
-
-        // get the status list from the status list JWT
-        const status = decodedStatusListJwt.statusList.getStatus(idx)
+          status = statusList.getStatus(idx)
+        } catch (error) {
+          const details: StatusListVerificationErrorDetails = { uri }
+          // The original exception stays reachable as `cause`, e.g. a JwtTimeClaimError with the
+          // exp the status list token was rejected for.
+          throw Object.assign(
+            new StatusListError(`Status List JWT verification failed: ${ensureError(error).message}`, details),
+            { cause: toJwtTimeClaimError(error, { payload: statusListJwt?.payload, ...timeOptions }) }
+          )
+        }
 
         // validate the status
         const statusValidator: StatusValidator = this.userConfig.statusValidator ?? this.statusValidator.bind(this)
-        await statusValidator(status, {
-          uri,
-          idx,
-          statusListJwt: {
-            compact: statusListJwt,
-            header: decodedStatusListJwt.header,
-            payload: decodedStatusListJwt.payload,
-          },
-        })
+        await statusValidator(status, { uri, idx })
       }
     }
   }
 
-  public config(newConfig: SdJwtVcConfig<T>) {
+  public config(newConfig: SdJwtVcConfig) {
+    this.userConfig = { ...this.userConfig, ...newConfig }
     super.config(newConfig)
   }
 }

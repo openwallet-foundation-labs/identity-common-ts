@@ -1,4 +1,6 @@
-import { decodeJwt as decodeJwtCommon } from '@owf/identity-common'
+import type { BaseSchema } from '@owf/identity-common'
+import { decodeJwt as decodeJoseJwt, decodeJwtHeader, type zJwtHeader, type zJwtPayload } from '@owf/jose'
+import type z from 'zod'
 import {
   DEFAULT_SECURE_HASH_ALGORITHMS,
   encodePathSegment,
@@ -14,16 +16,48 @@ import {
 } from '../types'
 import { Disclosure, SdJwtError } from '../utils'
 
+export interface DecodeJwtOptions<
+  HeaderSchema extends BaseSchema = typeof zJwtHeader,
+  PayloadSchema extends BaseSchema = typeof zJwtPayload,
+> {
+  /** Schema the header is validated with, on top of `zJwtHeader`. */
+  headerSchema?: HeaderSchema
+
+  /** Schema the payload is validated with, on top of `zJwtPayload`. */
+  payloadSchema?: PayloadSchema
+}
+
 /**
- * Decode a JWT with `decodeJwt` from `@owf/identity-common`, rethrowing failures as an `SdJwtError`.
+ * Decodes a compact JWT with `@owf/jose`, without verifying its signature. The header and payload are
+ * typed from the schemas they are validated with.
+ *
+ * The header and payload are validated against the registered JWT header parameters and claims (and
+ * the schemas passed), so an `alg` of `none` in any casing, a malformed `crit` or a string `exp` is
+ * rejected here. Whether the `crit` parameters are understood is a question for verification, so it
+ * is not asked when a token is only decoded.
+ *
+ * @throws JoseParseError if the JWT is not well-formed, or `JoseValidationError` if it does not
+ *   validate against the schemas.
  */
-export const decodeJwt = <H extends Record<string, unknown>, T extends Record<string, unknown>>(
-  jwt: string
-): { header: H; payload: T; signature: string } => {
-  try {
-    return decodeJwtCommon<H, T>(jwt)
-  } catch {
-    throw new SdJwtError('Invalid JWT as input')
+export const decodeJwt = <
+  HeaderSchema extends BaseSchema = typeof zJwtHeader,
+  PayloadSchema extends BaseSchema = typeof zJwtPayload,
+>(
+  jwt: string,
+  options?: DecodeJwtOptions<HeaderSchema, PayloadSchema>
+): { header: z.infer<HeaderSchema>; payload: z.infer<PayloadSchema>; signature: string } => {
+  const { header } = decodeJwtHeader({ jwt })
+  const decoded = decodeJoseJwt({
+    jwt,
+    headerSchema: options?.headerSchema,
+    payloadSchema: options?.payloadSchema,
+    understoodCriticalParameters: header.crit,
+  })
+
+  return {
+    header: decoded.header as z.infer<HeaderSchema>,
+    payload: decoded.payload as z.infer<PayloadSchema>,
+    signature: decoded.signature,
   }
 }
 
@@ -46,17 +80,23 @@ export const splitSdJwt = (sdjwt: string): { jwt: string; disclosures: string[];
   }
 }
 
+/**
+ * The part of a presentation that `sd_hash` is computed over: the issuer-signed JWT and the
+ * disclosures, up to and including the last `~`, exactly as they were received.
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc9901#section-4.3.1
+ */
+export const getSdJwtWithoutKeyBinding = (sdjwt: string): string => {
+  // Validates that it is an SD-JWT at all
+  splitSdJwt(sdjwt)
+  return sdjwt.slice(0, sdjwt.lastIndexOf(SD_SEPARATOR) + 1)
+}
+
 // Decode the sdjwt into the jwt, disclosures and keybinding jwt
 // jwt, disclosures and keybinding jwt are also decoded
 export const decodeSdJwt = async (sdjwt: string, hasher: Hasher): Promise<DecodedSdJwt> => {
-  const [encodedJwt, ...encodedDisclosures] = sdjwt.split(SD_SEPARATOR)
+  const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
   const jwt = decodeJwt(encodedJwt)
-
-  if (encodedDisclosures.length === 0) {
-    throw new SdJwtError('Invalid SD-JWT: missing SD-JWT separator')
-  }
-
-  const encodedKeyBindingJwt = encodedDisclosures.pop()
   const kbJwt = encodedKeyBindingJwt ? decodeJwt(encodedKeyBindingJwt) : undefined
 
   const { _sd_alg } = getSdAlgAndPayload(jwt.payload)
@@ -73,14 +113,8 @@ export const decodeSdJwt = async (sdjwt: string, hasher: Hasher): Promise<Decode
 }
 
 export const decodeSdJwtSync = (sdjwt: string, hasher: HasherSync): DecodedSdJwt => {
-  const [encodedJwt, ...encodedDisclosures] = sdjwt.split(SD_SEPARATOR)
+  const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
   const jwt = decodeJwt(encodedJwt)
-
-  if (encodedDisclosures.length === 0) {
-    throw new SdJwtError('Invalid SD-JWT: missing SD-JWT separator')
-  }
-
-  const encodedKeyBindingJwt = encodedDisclosures.pop()
   const kbJwt = encodedKeyBindingJwt ? decodeJwt(encodedKeyBindingJwt) : undefined
 
   const { _sd_alg } = getSdAlgAndPayload(jwt.payload)
@@ -333,8 +367,13 @@ export const getSdAlgAndPayload = (
 // Match the digests of the disclosures with the claims and extract the claims
 // unpack function use unpackObjInternal and unpackArray to recursively unpack the claims
 // Since getSdAlgAndPayload create new object So we don't need to clone it again
-export const unpack = async (SdJwtPayload: Record<string, unknown>, disclosures: Array<Disclosure>, hasher: Hasher) => {
-  const { _sd_alg, payload } = getSdAlgAndPayload(SdJwtPayload)
+export const unpack = async (
+  SdJwtPayload: Record<string, unknown>,
+  disclosures: Array<Disclosure>,
+  hasher: Hasher,
+  allowedAlgorithms?: ReadonlyArray<HashAlgorithm>
+) => {
+  const { _sd_alg, payload } = getSdAlgAndPayload(SdJwtPayload, allowedAlgorithms)
   const hash = { hasher, alg: _sd_alg }
   const map = await createHashMapping(disclosures, hash)
 
@@ -344,9 +383,10 @@ export const unpack = async (SdJwtPayload: Record<string, unknown>, disclosures:
 export const unpackSync = (
   SdJwtPayload: Record<string, unknown>,
   disclosures: Array<Disclosure>,
-  hasher: HasherSync
+  hasher: HasherSync,
+  allowedAlgorithms?: ReadonlyArray<HashAlgorithm>
 ) => {
-  const { _sd_alg, payload } = getSdAlgAndPayload(SdJwtPayload)
+  const { _sd_alg, payload } = getSdAlgAndPayload(SdJwtPayload, allowedAlgorithms)
   const hash = { hasher, alg: _sd_alg }
   const map = createHashMappingSync(disclosures, hash)
 

@@ -30,6 +30,8 @@
     "build": "tsdown src/index.ts --format esm --dts --sourcemap"
   },
   "dependencies": {
-    "@owf/identity-common": "workspace:^"
+    "@owf/identity-common": "workspace:^",
+    "@owf/jose": "workspace:^",
+    "zod": "catalog:"
   }
 }

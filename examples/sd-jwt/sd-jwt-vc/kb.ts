@@ -3,20 +3,21 @@ import { SdJwtVcInstance } from '@sd-jwt/sd-jwt-vc'
 import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
 
 ;(async () => {
-  const { signer, verifier } = await createSignerVerifier()
+  // The issuer and the holder use the same key in this example
+  const { signJws, verifyJws, publicJwk } = await createSignerVerifier()
 
   // Create SdJwt instance for use
   const sdjwt = new SdJwtVcInstance({
-    signer,
+    signJws,
     signAlg: ES256.alg,
-    verifier,
+    verifyJws,
     hasher: digest,
     saltGenerator: generateSalt,
-    kbSigner: signer,
     kbSignAlg: ES256.alg,
-    kbVerifier: verifier,
   })
   const claims = {
+    // The key of the holder, which the key binding JWT is verified with
+    cnf: { jwk: publicJwk },
     firstname: 'John',
     lastname: 'Doe',
     ssn: '123-45-6789',

@@ -1,23 +1,11 @@
-import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
+import { JoseValidationError } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { unpackObj } from '../decode'
 import { GeneralJson, Jwt, KbJwt, SdJwtInstance } from '../index'
 import { selectDisclosures, transformPresentationFrame } from '../present'
-import type { Signer, Verifier } from '../types'
 import { Disclosure } from '../utils'
-
-const createSignerVerifier = () => {
-  const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-  const signer: Signer = async (data: string) => {
-    const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-    return Buffer.from(sig).toString('base64url')
-  }
-  const verifier: Verifier = async (data: string, sig: string) => {
-    return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-  }
-  return { signer, verifier }
-}
+import { createTestKey } from './helpers/keys'
 
 describe('RFC 9901 audit fixes', () => {
   test('rejects malformed disclosure containers', () => {
@@ -58,11 +46,11 @@ describe('RFC 9901 audit fixes', () => {
   })
 
   test('validates JWT claims after disclosure processing', async () => {
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws, signer } = createTestKey()
     const sdjwt = new SdJwtInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
     })
@@ -72,95 +60,122 @@ describe('RFC 9901 audit fixes', () => {
       hasher: digest,
       alg: 'sha-256',
     })
-    const header = Buffer.from(JSON.stringify({ alg: 'EdDSA' })).toString('base64url')
-    const payload = Buffer.from(JSON.stringify({ _sd: [disclosureDigest], _sd_alg: 'sha-256' })).toString('base64url')
-    const unsignedJwt = `${header}.${payload}`
-    const signature = await signer(unsignedJwt)
+    const jwt = await new Jwt({ header: {}, payload: { _sd: [disclosureDigest], _sd_alg: 'sha-256' } }).sign({
+      signJws,
+      signer,
+    })
 
     await expect(
-      sdjwt.validate(`${unsignedJwt}.${signature}~${disclosure.encode()}~`, {
+      sdjwt.validate(`${jwt}~${disclosure.encode()}~`, {
         currentDate: 1,
       })
-    ).rejects.toThrow('Verify Error: JWT is expired')
+    ).rejects.toThrow(`The 'exp' claim`)
   })
 
   test('rejects unsafe JWT algorithm and invalid validity claims', async () => {
-    const jwt = new Jwt({
-      header: { alg: 'none' },
-      payload: { exp: 100 },
-      signature: 'signature',
-    })
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+    const { signJws, signer } = createTestKey()
 
-    await expect(jwt.verify(() => true)).rejects.toThrow('Verify Error: alg "none" is not allowed')
+    // `none` is rejected in any casing, when the JWT is decoded and when it is signed
+    for (const alg of ['none', 'NONE', 'None']) {
+      expect(() => Jwt.fromEncode(`${encode({ alg })}.${encode({ exp: 100 })}.c2lnbmF0dXJl`)).toThrow(
+        /alg value may not be 'none'/i
+      )
+      await expect(
+        new Jwt({ header: {}, payload: {} }).sign({ signJws, signer: { method: 'custom', alg } })
+      ).rejects.toThrow(/alg value may not be 'none'/i)
+    }
 
-    const { signer, verifier } = createSignerVerifier()
-    const signed = new Jwt({
-      header: { alg: 'EdDSA' },
-      payload: { exp: '100' },
-    })
-    await signed.sign(signer)
+    expect(() => Jwt.fromEncode(`${encode({ alg: 'EdDSA' })}.${encode({ exp: '100' })}.c2lnbmF0dXJl`)).toThrow(
+      'Invalid JWT payload'
+    )
 
-    await expect(signed.verify(verifier)).rejects.toThrow('Verify Error: JWT exp must be a number')
+    await expect(
+      new Jwt({ header: {}, payload: { exp: '100' } as unknown as { exp: number } }).sign({ signJws, signer })
+    ).rejects.toThrow('invalid claims set')
+  })
+
+  test('rejects a critical header parameter that is not understood', async () => {
+    const { signJws, verifyJws, signer } = createTestKey()
+    const jwt = new Jwt({ header: { crit: ['ext'], ext: 1 }, payload: {} })
+    await jwt.sign({ signJws, signer })
+
+    await expect(jwt.verify({ verifyJws, signer })).rejects.toThrow(`lists 'ext', which is not understood`)
+    await expect(jwt.verify({ verifyJws, signer }, { understoodCriticalParameters: ['ext'] })).resolves.toBeDefined()
   })
 
   test('validates expected issuer audience', async () => {
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws, signer } = createTestKey()
     const jwt = new Jwt({
-      header: { alg: 'EdDSA' },
+      header: {},
       payload: { aud: 'verifier-a' },
     })
-    await jwt.sign(signer)
+    await jwt.sign({ signJws, signer })
 
-    await expect(jwt.verify(verifier, { expectedAudience: 'verifier-b' })).rejects.toThrow(
-      'Verify Error: Invalid audience'
+    await expect(jwt.verify({ verifyJws, signer }, { expectedAudience: 'verifier-b' })).rejects.toThrow(
+      `The 'aud' claim`
     )
   })
 
   test('validates key binding audience, age, and claim types', async () => {
-    const { signer } = createSignerVerifier()
+    const { signJws, verifyJws, signer, publicJwk } = createTestKey()
+    const sdJwtPayload = { cnf: { jwk: publicJwk } }
     const kbJwt = new KbJwt({
-      header: { typ: 'kb+jwt', alg: 'EdDSA' },
+      header: { typ: 'kb+jwt' },
       payload: { iat: 900, aud: 'verifier-a', nonce: 'nonce', sd_hash: 'hash' },
     })
-    await kbJwt.sign(signer)
+    await kbJwt.sign({ signJws, signer })
 
     await expect(
       kbJwt.verifyKb({
-        verifier: () => true,
-        payload: {},
+        verifyJws,
+        sdJwtPayload,
         nonce: 'nonce',
-        options: { expectedKeyBindingAudience: 'verifier-b' },
+        expectedAudience: 'verifier-b',
       })
-    ).rejects.toThrow('Verify Error: Invalid Key Binding audience')
+    ).rejects.toThrow(`The 'aud' claim 'verifier-a' does not match`)
 
-    await expect(
-      kbJwt.verifyKb({
-        verifier: () => true,
-        payload: {},
-        nonce: 'nonce',
-        options: { currentDate: 1000, keyBindingMaxAgeSeconds: 50 },
-      })
-    ).rejects.toMatchObject({
-      message: 'Verify Error: Key Binding JWT is too old',
+    const tooOld = kbJwt.verifyKb({
+      verifyJws,
+      sdJwtPayload,
+      nonce: 'nonce',
+      now: new Date(1000 * 1000),
+      maxAgeSeconds: 50,
+    })
+    await expect(tooOld).rejects.toThrow('is more than 50 seconds in the past')
+    await expect(tooOld).rejects.toMatchObject({
+      message: expect.stringContaining('Key Binding JWT'),
       code: 'KEY_BINDING_JWT_TOO_OLD',
       details: { claim: 'iat', value: 900, currentDate: 1000, skewSeconds: 0, maxAgeSeconds: 50 },
     })
 
-    ;(kbJwt.payload as Record<string, unknown>).iat = '900'
-    await expect(kbJwt.verifyKb({ verifier: () => true, payload: {}, nonce: 'nonce' })).rejects.toThrow(
-      'Invalid Key Binding Jwt'
-    )
+    // A string iat is refused before signing, and when decoded
+    const invalidPayload = { iat: '900', aud: 'verifier-a', nonce: 'nonce', sd_hash: 'hash' }
+    await expect(
+      new KbJwt({
+        header: { typ: 'kb+jwt' },
+        payload: invalidPayload as unknown as { iat: number } & typeof invalidPayload,
+      }).sign({
+        signJws,
+        signer,
+      })
+    ).rejects.toThrow(JoseValidationError)
+
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+    expect(() =>
+      KbJwt.fromKbEncode(`${encode({ typ: 'kb+jwt', alg: 'EdDSA' })}.${encode(invalidPayload)}.c2lnbmF0dXJl`)
+    ).toThrow(JoseValidationError)
   })
 
   test('rejects insecure disclosure hash algorithms by default', () => {
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createTestKey()
 
     expect(
       () =>
         new SdJwtInstance({
-          signer,
+          signJws,
           signAlg: 'EdDSA',
-          verifier,
+          verifyJws,
           hasher: digest,
           saltGenerator: generateSalt,
           hashAlg: 'sha-256-32',
@@ -169,11 +184,11 @@ describe('RFC 9901 audit fixes', () => {
   })
 
   test('rejects duplicate salts during issuance', async () => {
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createTestKey()
     const sdjwt = new SdJwtInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       saltGenerator: () => 'same-salt',
     })

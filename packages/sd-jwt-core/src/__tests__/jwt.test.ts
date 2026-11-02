@@ -1,8 +1,14 @@
-import Crypto from 'node:crypto'
+import { nowInSeconds, secondsToDate } from '@owf/identity-common'
+import {
+  JoseClaimVerificationError,
+  JoseCriticalHeaderError,
+  JoseParseError,
+  JoseSignatureVerificationError,
+} from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { Jwt } from '../jwt'
-import type { Signer, Verifier } from '../types'
 import { base64urlEncode, JwtTimeClaimError, SdJwtError } from '../utils'
+import { createTestKey } from './helpers/keys'
 
 describe('JWT', () => {
   test('create', async () => {
@@ -29,101 +35,95 @@ describe('JWT', () => {
 
   test('throws an error when JWT string is not correctly formed', () => {
     const jwt = 'abc.def'
-    expect(() => Jwt.decodeJwt(jwt)).toThrow('Invalid JWT as input')
+    expect(() => Jwt.decodeJwt(jwt)).toThrow(JoseParseError)
   })
 
   test('throws an error when JWT parts are missing', () => {
     const jwt = `${base64urlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}`
-    expect(() => Jwt.decodeJwt(jwt)).toThrow('Invalid JWT as input')
+    expect(() => Jwt.decodeJwt(jwt)).toThrow(JoseParseError)
   })
 
   test('set', async () => {
     const jwt = new Jwt()
-    jwt.setHeader({ alg: 'EdDSA' })
-    jwt.setPayload({ foo: 'bar' })
+    expect(jwt.setHeader({ alg: 'EdDSA' })).toBe(jwt)
+    expect(jwt.setPayload({ foo: 'bar' })).toBe(jwt)
 
     expect(jwt.header).toEqual({ alg: 'EdDSA' })
     expect(jwt.payload).toEqual({ foo: 'bar' })
   })
 
   test('sign', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
-    const jwt = new Jwt({
-      header: { alg: 'EdDSA' },
-      payload: { foo: 'bar' },
-    })
+    const { signJws, signer } = createTestKey()
+    const jwt = new Jwt({ header: {}, payload: { foo: 'bar' } })
 
-    const encodedJwt = await jwt.sign(testSigner)
+    const encodedJwt = await jwt.sign({ signJws, signer })
     expect(typeof encodedJwt).toBe('string')
+    // `alg` is taken from the signer
+    expect(jwt.header).toEqual({ alg: 'EdDSA' })
+    expect(Jwt.decodeJwt(encodedJwt).header).toEqual({ alg: 'EdDSA' })
+  })
+
+  test('sign takes alg from the signer, not from the header', async () => {
+    const { signJws, signer } = createTestKey()
+    const jwt = new Jwt({ header: { alg: 'ES256' }, payload: { foo: 'bar' } })
+
+    const encodedJwt = await jwt.sign({ signJws, signer })
+    expect(Jwt.decodeJwt(encodedJwt).header.alg).toBe('EdDSA')
   })
 
   test('verify', async () => {
-    const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
+    const { signJws, verifyJws, signer, publicJwk } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
 
-    const encodedJwt = await jwt.sign(testSigner)
+    const encodedJwt = await jwt.sign({ signJws, signer })
     const newJwt = Jwt.fromEncode(encodedJwt)
-    const verified = await newJwt.verify(testVerifier)
+    const verified = await newJwt.verify({ verifyJws, signer })
     expect(verified).toStrictEqual({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
+      signer: { ...signer, publicJwk },
     })
-    try {
-      await newJwt.verify(() => false)
-    } catch (e: unknown) {
-      expect(e).toBeInstanceOf(SdJwtError)
-    }
+    await expect(newJwt.verify({ verifyJws: () => ({ verified: false }), signer })).rejects.toThrow(
+      JoseSignatureVerificationError
+    )
+  })
+
+  test('verify with a signer established from the header', async () => {
+    const { signJws, verifyJws, publicJwk } = createTestKey()
+
+    const encodedJwt = await new Jwt({ header: {}, payload: { foo: 'bar' } }).sign({
+      signJws,
+      signer: { method: 'custom', alg: 'EdDSA' },
+    })
+    const verified = await Jwt.fromEncode(encodedJwt).verify({ verifyJws })
+    expect(verified.signer).toMatchObject({ method: 'custom', alg: 'EdDSA', publicJwk })
   })
 
   test('verify rejects critical header parameters', async () => {
-    const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
+    const { signJws, verifyJws, signer } = createTestKey()
 
     const jwt = new Jwt({
-      header: { alg: 'EdDSA', crit: ['urn:example:ext'], 'urn:example:ext': true },
+      header: { crit: ['urn:example:ext'], 'urn:example:ext': true },
       payload: { foo: 'bar' },
     })
-    const newJwt = Jwt.fromEncode(await jwt.sign(testSigner))
-    await expect(newJwt.verify(testVerifier)).rejects.toMatchObject({
-      code: 'INVALID_JWT_SIGNATURE',
-      message: 'Verify Error: unsupported critical header parameters',
-    })
+    const newJwt = Jwt.fromEncode(await jwt.sign({ signJws, signer }))
+    await expect(newJwt.verify({ verifyJws, signer })).rejects.toThrow(JoseCriticalHeaderError)
   })
 
   test('encode', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
+    const { signJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
 
-    const encodedJwt = await jwt.sign(testSigner)
+    const encodedJwt = await jwt.sign({ signJws, signer })
+    expect(jwt.encodeJwt()).toBe(encodedJwt)
     const newJwt = Jwt.fromEncode(encodedJwt)
     const newEncodedJwt = newJwt.encodeJwt()
     expect(newEncodedJwt).toBe(encodedJwt)
@@ -136,140 +136,138 @@ describe('JWT', () => {
   test('encode failed', async () => {
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
-    })
-
-    try {
-      jwt.encodeJwt()
-    } catch (e: unknown) {
-      expect(e).toBeInstanceOf(SdJwtError)
-    }
-  })
-
-  test('getUnsignedToken failed', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
-
-    const jwt = new Jwt({
-      header: { alg: 'EdDSA' },
-    })
-
-    try {
-      await jwt.sign(testSigner)
-    } catch (e: unknown) {
-      expect(e).toBeInstanceOf(SdJwtError)
-    }
-  })
-
-  test('wrong encoded field', async () => {
-    const { privateKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
-
-    const jwt = new Jwt({
-      header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
-      encoded: 'asfasfafaf.dfasfafafasf', // it has to be 3 parts
     })
 
-    try {
-      await jwt.sign(testSigner)
-    } catch (e: unknown) {
-      expect(e).toBeInstanceOf(SdJwtError)
-    }
+    expect(() => jwt.encodeJwt()).toThrow(SdJwtError)
+  })
+
+  test('sign fails without a payload', async () => {
+    const { signJws, signer } = createTestKey()
+
+    const jwt = new Jwt({
+      header: { alg: 'EdDSA' },
+    })
+
+    await expect(jwt.sign({ signJws, signer })).rejects.toThrow(SdJwtError)
   })
 
   test('verify failed no signature', async () => {
-    const { publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
+    const { verifyJws } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
 
-    try {
-      await jwt.verify(testVerifier)
-    } catch (e: unknown) {
-      expect(e).toBeInstanceOf(SdJwtError)
-    }
+    await expect(jwt.verify({ verifyJws })).rejects.toThrow(SdJwtError)
+  })
+
+  test.each([
+    ['issuance date', { iat: Math.floor(Date.now() / 1000) + 100 }, "The 'iat' claim"],
+    ['not before', { nbf: Math.floor(Date.now() / 1000) + 100 }, "The 'nbf' claim"],
+  ])('verify with %s in the future', async (_, payload, message) => {
+    const { signJws, verifyJws, signer } = createTestKey()
+
+    const jwt = new Jwt({ header: { alg: 'EdDSA' }, payload })
+    await jwt.sign({ signJws, signer })
+
+    const error = await jwt.verify({ verifyJws, signer }).catch((e) => e)
+    expect(error).toBeInstanceOf(JoseClaimVerificationError)
+    expect(error.message).toContain(message)
+    expect(error.message).toContain('is in the future')
   })
 
   test('verify with issuance date in the future', async () => {
-    const { publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
+    const { signJws, verifyJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { iat: 1100 },
     })
+    await jwt.sign({ signJws, signer })
 
-    const error = await jwt.verify(testVerifier, { currentDate: 1000 }).catch((e: unknown) => e)
+    const error = await jwt
+      .verify({ verifyJws, signer }, { now: secondsToDate(1000), skewSeconds: 0 })
+      .catch((e: unknown) => e)
     expect(error).toBeInstanceOf(JwtTimeClaimError)
     expect(error).toMatchObject({
-      message: 'Verify Error: JWT is not yet valid',
       code: 'JWT_NOT_YET_VALID',
+      claim: 'iat',
+      reason: 'not-yet-valid',
       details: { claim: 'iat', value: 1100, currentDate: 1000, skewSeconds: 0 },
     })
   })
 
   test('verify with not before in the future', async () => {
-    const { publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
+    const { signJws, verifyJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { nbf: 1100 },
     })
+    await jwt.sign({ signJws, signer })
 
-    const error = await jwt.verify(testVerifier, { currentDate: 1000 }).catch((e: unknown) => e)
+    const error = await jwt
+      .verify({ verifyJws, signer }, { now: secondsToDate(1000), skewSeconds: 0 })
+      .catch((e: unknown) => e)
     expect(error).toBeInstanceOf(JwtTimeClaimError)
     expect(error).toMatchObject({
-      message: 'Verify Error: JWT is not yet valid',
       code: 'JWT_NOT_YET_VALID',
+      claim: 'nbf',
+      reason: 'not-yet-valid',
       details: { claim: 'nbf', value: 1100, currentDate: 1000, skewSeconds: 0 },
     })
   })
 
   test('verify with expired', async () => {
-    const { publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
+    const { signJws, verifyJws, signer } = createTestKey()
+
+    const jwt = new Jwt({ header: { alg: 'EdDSA' }, payload: { exp: Math.floor(Date.now() / 1000) } })
+    await jwt.sign({ signJws, signer })
+
+    await expect(jwt.verify({ verifyJws, signer }, { now: new Date(Date.now() + 100_000) })).rejects.toThrow(
+      'is in the past'
+    )
+  })
+
+  test('verify with expired reports the claim, its value and the current time', async () => {
+    const { signJws, verifyJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { exp: 1000 },
     })
+    await jwt.sign({ signJws, signer })
 
-    const error = await jwt.verify(testVerifier, { currentDate: 1100 }).catch((e: unknown) => e)
+    const error = await jwt
+      .verify({ verifyJws, signer }, { now: secondsToDate(1100), skewSeconds: 0 })
+      .catch((e: unknown) => e)
     expect(error).toBeInstanceOf(JwtTimeClaimError)
-    expect(error).toBeInstanceOf(SdJwtError)
+    // A claim that does not verify is a `@owf/jose` claim error, whichever claim it is
+    expect(error).toBeInstanceOf(JoseClaimVerificationError)
     expect(error).toMatchObject({
       name: 'JwtTimeClaimError',
-      message: 'Verify Error: JWT is expired',
+      message: expect.stringContaining(`The 'exp' claim`),
       code: 'JWT_EXPIRED',
+      claim: 'exp',
+      reason: 'expired',
       details: { claim: 'exp', value: 1000, currentDate: 1100, skewSeconds: 0 },
     })
   })
 
   test('verify with expired reports the allowed skew in the details', async () => {
+    const { signJws, verifyJws, signer } = createTestKey()
+
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { exp: 1000 },
     })
+    await jwt.sign({ signJws, signer })
 
-    const error = await jwt.verify(async () => true, { currentDate: 1100, skewSeconds: 30 }).catch((e: unknown) => e)
+    const error = await jwt
+      .verify({ verifyJws, signer }, { now: secondsToDate(1100), skewSeconds: 30 })
+      .catch((e: unknown) => e)
     expect((error as JwtTimeClaimError).details).toEqual({
       claim: 'exp',
       value: 1000,
@@ -278,136 +276,148 @@ describe('JWT', () => {
     })
   })
 
+  test('verify requires a signed or decoded JWT', async () => {
+    const { verifyJws } = createTestKey()
+    const jwt = new Jwt({ header: { alg: 'EdDSA' }, payload: { foo: 'bar' } })
+    jwt.signature = 'c2ln'
+
+    await expect(jwt.verify({ verifyJws })).rejects.toThrow('the JWT is not signed')
+  })
+
+  test('setPayload clears the signature, so a stale signature is never encoded', async () => {
+    const { signJws, signer } = createTestKey()
+
+    const jwt = new Jwt({ header: { alg: 'EdDSA' }, payload: { foo: 'bar' } })
+    await jwt.sign({ signJws, signer })
+    jwt.setPayload({ foo: 'changed' })
+
+    expect(jwt.signature).toBeUndefined()
+    expect(() => jwt.encodeJwt()).toThrow(SdJwtError)
+  })
+
+  test('setHeader clears the signature, so a stale signature is never encoded', async () => {
+    const { signJws, signer } = createTestKey()
+
+    const jwt = new Jwt({ header: { alg: 'EdDSA' }, payload: { foo: 'bar' } })
+    await jwt.sign({ signJws, signer })
+    jwt.setHeader({ kid: 'other' })
+
+    expect(jwt.signature).toBeUndefined()
+    expect(() => jwt.encodeJwt()).toThrow(SdJwtError)
+  })
+
   test('verify with skew', async () => {
-    const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
+    const { signJws, verifyJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
-      payload: { exp: Math.floor(Date.now() / 1000) - 1 },
+      payload: { exp: nowInSeconds() - 1 },
     })
 
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
-
-    await jwt.sign(testSigner)
-    await jwt.verify(testVerifier, { skewSeconds: 2 })
+    await jwt.sign({ signJws, signer })
+    await expect(jwt.verify({ verifyJws, signer }, { skewSeconds: 2 })).resolves.toBeDefined()
+    await expect(jwt.verify({ verifyJws, signer }, { skewSeconds: 0 })).rejects.toThrow('is in the past')
   })
 
   test('verify with expectedIssuer', async () => {
-    const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
+    const { signJws, verifyJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { iss: 'https://issuer.example.com' },
     })
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
 
     // matching string
-    await expect(jwt.verify(testVerifier, { expectedIssuer: 'https://issuer.example.com' })).resolves.toBeDefined()
+    await expect(
+      jwt.verify({ verifyJws, signer }, { expectedIssuer: 'https://issuer.example.com' })
+    ).resolves.toBeDefined()
 
     // matching array
     await expect(
-      jwt.verify(testVerifier, { expectedIssuer: ['https://other.example.com', 'https://issuer.example.com'] })
+      jwt.verify({ verifyJws, signer }, { expectedIssuer: ['https://other.example.com', 'https://issuer.example.com'] })
     ).resolves.toBeDefined()
 
     // mismatching string
-    await expect(jwt.verify(testVerifier, { expectedIssuer: 'https://other.example.com' })).rejects.toThrow(
-      'Verify Error: Invalid issuer'
-    )
+    const mismatch = jwt.verify({ verifyJws, signer }, { expectedIssuer: 'https://other.example.com' })
+    await expect(mismatch).rejects.toThrow(JoseClaimVerificationError)
+    await expect(mismatch).rejects.toMatchObject({ claim: 'iss', reason: 'mismatch' })
 
     // missing iss claim
     const jwtNoIss = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
-    await jwtNoIss.sign(testSigner)
-    await expect(jwtNoIss.verify(testVerifier, { expectedIssuer: 'https://issuer.example.com' })).rejects.toThrow(
-      'Verify Error: Invalid issuer'
-    )
+    await jwtNoIss.sign({ signJws, signer })
+    const missing = jwtNoIss.verify({ verifyJws, signer }, { expectedIssuer: 'https://issuer.example.com' })
+    await expect(missing).rejects.toThrow(JoseClaimVerificationError)
+    await expect(missing).rejects.toMatchObject({ claim: 'iss', reason: 'missing' })
   })
 
   test('verify with expectedSubject', async () => {
-    const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
+    const { signJws, verifyJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { sub: 'user-123' },
     })
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
 
     // matching string
-    await expect(jwt.verify(testVerifier, { expectedSubject: 'user-123' })).resolves.toBeDefined()
+    await expect(jwt.verify({ verifyJws, signer }, { expectedSubject: 'user-123' })).resolves.toBeDefined()
 
     // matching array
-    await expect(jwt.verify(testVerifier, { expectedSubject: ['user-456', 'user-123'] })).resolves.toBeDefined()
+    await expect(
+      jwt.verify({ verifyJws, signer }, { expectedSubject: ['user-456', 'user-123'] })
+    ).resolves.toBeDefined()
 
     // mismatching string
-    await expect(jwt.verify(testVerifier, { expectedSubject: 'user-456' })).rejects.toThrow(
-      'Verify Error: Invalid subject'
-    )
+    const mismatch = jwt.verify({ verifyJws, signer }, { expectedSubject: 'user-456' })
+    await expect(mismatch).rejects.toThrow(JoseClaimVerificationError)
+    await expect(mismatch).rejects.toMatchObject({ claim: 'sub', reason: 'mismatch' })
 
     // missing sub claim
     const jwtNoSub = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
-    await jwtNoSub.sign(testSigner)
-    await expect(jwtNoSub.verify(testVerifier, { expectedSubject: 'user-123' })).rejects.toThrow(
-      'Verify Error: Invalid subject'
-    )
+    await jwtNoSub.sign({ signJws, signer })
+    const missing = jwtNoSub.verify({ verifyJws, signer }, { expectedSubject: 'user-123' })
+    await expect(missing).rejects.toThrow(JoseClaimVerificationError)
+    await expect(missing).rejects.toMatchObject({ claim: 'sub', reason: 'missing' })
   })
 
   test('verify with maxAgeSeconds', async () => {
-    const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
+    const { signJws, verifyJws, signer } = createTestKey()
 
     const jwt = new Jwt({
       header: { alg: 'EdDSA' },
       payload: { iat: 1000 },
     })
-    await jwt.sign(testSigner)
+    await jwt.sign({ signJws, signer })
 
     // within maxAge
-    await expect(jwt.verify(testVerifier, { currentDate: 1050, maxAgeSeconds: 60 })).resolves.toBeDefined()
+    await expect(
+      jwt.verify({ verifyJws, signer }, { now: secondsToDate(1050), maxAgeSeconds: 60, skewSeconds: 0 })
+    ).resolves.toBeDefined()
 
     // exactly at limit
-    await expect(jwt.verify(testVerifier, { currentDate: 1060, maxAgeSeconds: 60 })).resolves.toBeDefined()
+    await expect(
+      jwt.verify({ verifyJws, signer }, { now: secondsToDate(1060), maxAgeSeconds: 60, skewSeconds: 0 })
+    ).resolves.toBeDefined()
 
     // exceeded maxAge
-    await expect(jwt.verify(testVerifier, { currentDate: 1061, maxAgeSeconds: 60 })).rejects.toMatchObject({
-      message: 'Verify Error: JWT is too old',
+    await expect(
+      jwt.verify({ verifyJws, signer }, { now: secondsToDate(1061), maxAgeSeconds: 60, skewSeconds: 0 })
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('is more than 60 seconds in the past'),
       code: 'JWT_TOO_OLD',
       details: { claim: 'iat', value: 1000, currentDate: 1061, skewSeconds: 0, maxAgeSeconds: 60 },
     })
 
     // exceeded maxAge but saved by skew
     await expect(
-      jwt.verify(testVerifier, { currentDate: 1065, maxAgeSeconds: 60, skewSeconds: 10 })
+      jwt.verify({ verifyJws, signer }, { now: secondsToDate(1065), maxAgeSeconds: 60, skewSeconds: 10 })
     ).resolves.toBeDefined()
 
     // missing iat claim
@@ -415,43 +425,12 @@ describe('JWT', () => {
       header: { alg: 'EdDSA' },
       payload: { foo: 'bar' },
     })
-    await jwtNoIat.sign(testSigner)
-    await expect(jwtNoIat.verify(testVerifier, { currentDate: 1000, maxAgeSeconds: 60 })).rejects.toThrow(
-      'Verify Error: JWT iat claim is missing'
+    await jwtNoIat.sign({ signJws, signer })
+    const missing = jwtNoIat.verify(
+      { verifyJws, signer },
+      { now: secondsToDate(1000), maxAgeSeconds: 60, skewSeconds: 0 }
     )
-  })
-
-  test('verify with expectedVct', async () => {
-    const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-    const testSigner: Signer = async (data: string) => {
-      const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-      return Buffer.from(sig).toString('base64url')
-    }
-    const testVerifier: Verifier = async (data: string, sig: string) => {
-      return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-    }
-
-    const jwt = new Jwt({
-      header: { alg: 'EdDSA' },
-      payload: { vct: 'https://credentials.example.com/identity_credential' },
-    })
-    await jwt.sign(testSigner)
-
-    // matching string
-    await expect(
-      jwt.verify(testVerifier, { expectedVct: 'https://credentials.example.com/identity_credential' })
-    ).resolves.toBeDefined()
-
-    // matching array
-    await expect(
-      jwt.verify(testVerifier, {
-        expectedVct: ['https://other.example.com', 'https://credentials.example.com/identity_credential'],
-      })
-    ).resolves.toBeDefined()
-
-    // mismatch
-    await expect(jwt.verify(testVerifier, { expectedVct: 'https://other.example.com' })).rejects.toThrow(
-      'Verify Error: Invalid VCT'
-    )
+    await expect(missing).rejects.toThrow(JoseClaimVerificationError)
+    await expect(missing).rejects.toMatchObject({ claim: 'iat', reason: 'missing' })
   })
 })

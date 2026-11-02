@@ -1,31 +1,26 @@
-import type { DisclosureFrame, Verifier } from '@sd-jwt/core'
+import type { VerifyJwsCallback } from '@owf/jose'
+import type { DisclosureFrame } from '@sd-jwt/core'
 import { SdJwtInstance } from '@sd-jwt/core'
 import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
 
-// 1. Define your extended options type
-type TrustListOptions = {
-  trustAnchors: string[]
-}
-
 ;(async () => {
-  const { signer, verifier } = await createSignerVerifier()
+  const { signJws, verifyJws } = await createSignerVerifier()
 
-  // 2. Create an extended verifier that uses the options
-  const extendedVerifier: Verifier<TrustListOptions> = async (
-    data: string,
-    signature: string,
-    options?: TrustListOptions
-  ) => {
-    // Example: check trustAnchors
-    if (!options?.trustAnchors?.includes('trusted-issuer')) {
-      return false
+  // 1. The keys of the issuers you trust, identified by their key id
+  const trustAnchors = ['trusted-issuer']
+
+  // 2. Create a verify callback that decides whether the issuer is trusted, before verifying the signature.
+  // The signer is established from the header of the JWT, so it carries the `kid` the issuer signed with.
+  const trustListVerifyJws: VerifyJwsCallback = async (signer, options) => {
+    if (!signer.kid || !trustAnchors.includes(signer.kid)) {
+      return { verified: false }
     }
-    return verifier(data, signature)
+    return verifyJws(signer, options)
   }
 
-  const sdjwt = new SdJwtInstance<typeof claims, TrustListOptions>({
-    signer,
-    verifier: extendedVerifier, // use the extended verifier
+  const sdjwt = new SdJwtInstance({
+    signJws,
+    verifyJws: trustListVerifyJws, // use the trust list verify callback
     signAlg: ES256.alg,
     hasher: digest,
     hashAlg: 'sha-256',
@@ -46,20 +41,21 @@ type TrustListOptions = {
   }
 
   // Issue a signed JWT credential with the specified claims and disclosures
+  // The `kid` in the header identifies the key of the issuer
   // Return a Encoded SD JWT. Issuer send the credential to the holder
   const credential = await sdjwt.issue(
     {
       iss: 'Issuer',
       iat: Math.floor(Date.now() / 1000),
-      vct: 'ExampleCredentials',
       ...claims,
     },
-    disclosureFrame
+    disclosureFrame,
+    { header: { kid: 'trusted-issuer' } }
   )
 
   // Holder Receive the credential from the issuer and validate it
   // Return a result of header and payload
-  const _valid = await sdjwt.validate(credential, { trustAnchors: ['trusted-issuer'] })
+  const _valid = await sdjwt.validate(credential)
 
   // Holder Define the presentation frame to specify which claims should be presented
   // The list of presented claims must be a subset of the disclosed claims
@@ -68,16 +64,18 @@ type TrustListOptions = {
 
   // Create a presentation using the issued credential and the presentation frame
   // return a Encoded SD JWT. Holder send the presentation to the verifier
-  const _presentation = await sdjwt.present<typeof claims>(credential, presentationFrame)
+  const presentation = await sdjwt.present<typeof claims>(credential, presentationFrame)
 
   // Verifier Define the required claims that need to be verified in the presentation
   const requiredClaims = ['firstname', 'ssn', 'id']
 
-  // Verify the presentation using the public key and the required claims
-  // return a boolean result
-  const verified = await sdjwt.verify(credential, {
+  // Verify the presentation, which only succeeds when the issuer is in the trust list
+  const verified = await sdjwt.verify(presentation, {
     requiredClaimKeys: requiredClaims,
-    trustAnchors: ['trusted-issuer'],
   })
   console.log(verified)
+
+  // A credential from an issuer that is not in the trust list is rejected
+  const untrusted = await sdjwt.issue(claims, disclosureFrame, { header: { kid: 'unknown-issuer' } })
+  await sdjwt.verify(untrusted).catch((error) => console.log('untrusted issuer rejected:', error.message))
 })()

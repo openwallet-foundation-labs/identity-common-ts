@@ -1,3 +1,5 @@
+import { IdentityError } from '@owf/identity-common'
+import { JoseClaimVerificationError } from '@owf/jose'
 import type {
   JwtTimeClaimErrorCode,
   JwtTimeClaimErrorDetails,
@@ -12,7 +14,8 @@ export interface SdJwtErrorOptions {
 
   /**
    * Machine-readable reason, set for failures that callers commonly need to tell apart (for example
-   * an expired JWT), so they do not have to parse the message.
+   * an invalid status), so they do not have to parse the message. `safeVerify` reports it as the
+   * error code.
    */
   code?: VerificationErrorCode
 
@@ -22,31 +25,28 @@ export interface SdJwtErrorOptions {
   cause?: unknown
 }
 
-export class SdJwtError extends Error {
-  public details?: unknown
-
+/**
+ * Base error class for `@sd-jwt/core`.
+ *
+ * Extends `IdentityError`, the base every error in these packages shares, which also provides
+ * `details` and `getFullMessage()`.
+ */
+export class SdJwtError extends IdentityError {
   /**
    * Machine-readable reason, set for failures that callers commonly need to tell apart (for example
-   * an expired JWT), so they do not have to parse the message.
+   * an invalid status), so they do not have to parse the message.
    */
-  public code?: VerificationErrorCode
+  public readonly code?: VerificationErrorCode
 
-  /**
-   * The error that caused this one, when there is one.
-   */
-  public cause?: unknown
+  // NOTE: declared explicitly rather than passing `{ cause }` to `super`, as the project targets
+  // ES2020 and `Error.cause` was only added in ES2022.
+  public readonly cause?: unknown
 
   constructor(message: string, options: SdJwtErrorOptions = {}) {
-    super(message)
-    Object.setPrototypeOf(this, SdJwtError.prototype)
-    this.name = 'SdJwtError'
-    this.details = options.details
-    this.code = options.code
-    if (options.cause !== undefined) this.cause = options.cause
-  }
+    super(message, options.details)
 
-  getFullMessage(): string {
-    return `${this.name}: ${this.message} ${this.details ? `- ${JSON.stringify(this.details)}` : ''}`
+    this.code = options.code
+    this.cause = options.cause
   }
 }
 
@@ -54,18 +54,31 @@ export class SdJwtError extends Error {
  * Thrown when an `iat`, `nbf`, `exp` or maximum age check fails. `details` holds the values the
  * check compared: a token a few seconds past the allowed skew points to clock drift, one far past
  * it to an expired or stale token.
+ *
+ * It is the `JoseClaimVerificationError` that `@owf/jose` reports for the failed check — with the same
+ * message, `claim` and `reason` — so it is caught and classified like every other claim that does not
+ * verify. `code` tells the checks apart, and the issuer-signed JWT from the Key Binding JWT.
  */
-export class JwtTimeClaimError extends SdJwtError {
+export class JwtTimeClaimError extends JoseClaimVerificationError {
+  declare readonly claim: JwtTimeClaimErrorDetails['claim']
   declare details: JwtTimeClaimErrorDetails
-  declare code: JwtTimeClaimErrorCode
+
+  /** Which check failed, and on which JWT. */
+  public readonly code: JwtTimeClaimErrorCode
 
   constructor(
     message: string,
-    options: SdJwtErrorOptions & { details: JwtTimeClaimErrorDetails; code: JwtTimeClaimErrorCode }
+    options: { details: JwtTimeClaimErrorDetails; code: JwtTimeClaimErrorCode; cause?: unknown }
   ) {
-    super(message, options)
-    Object.setPrototypeOf(this, JwtTimeClaimError.prototype)
-    this.name = 'JwtTimeClaimError'
+    super(message, {
+      claim: options.details.claim,
+      // A token older than the maximum age is reported as an expired `iat`, as `@owf/jose` does
+      reason: options.code.endsWith('NOT_YET_VALID') ? 'not-yet-valid' : 'expired',
+      details: options.details,
+      cause: options.cause,
+    })
+
+    this.code = options.code
   }
 }
 

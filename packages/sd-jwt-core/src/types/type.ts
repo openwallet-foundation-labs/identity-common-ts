@@ -1,3 +1,7 @@
+import type { JwsSigner, SignJwsCallback, VerifyJwsCallback } from '@owf/jose'
+import type z from 'zod'
+import type { zKbJwtPayload } from '../z-kb-jwt'
+
 export const SD_SEPARATOR = '~'
 export const SD_LIST_KEY = '...'
 export const SD_DIGEST = '_sd'
@@ -50,73 +54,66 @@ export const DEFAULT_SECURE_HASH_ALGORITHMS = [
   'k12-512',
 ] as const satisfies ReadonlyArray<HashAlgorithm>
 
-export type SdJwtConfig<T = unknown> = {
+/**
+ * Configuration of an SD-JWT instance.
+ *
+ * Signing and verification go through `@owf/jose` callbacks, which sign and verify the exact bytes the
+ * library computed and report the key they used. That is what allows the key to be checked against
+ * the algorithm and — for a key binding JWT — against the `cnf` claim.
+ */
+export type SdJwtConfig = {
   omitTyp?: boolean
   hasher?: Hasher
   hashAlg?: HashAlgorithm
   allowedDisclosureHashAlgorithms?: ReadonlyArray<HashAlgorithm>
   saltGenerator?: SaltGenerator
-  signer?: Signer
-  signAlg?: string
-  verifier?: Verifier<T>
-  kbSigner?: Signer
-  kbSignAlg?: string
-  kbVerifier?: KbVerifier
-}
 
-export type KbJwtHeader = { typ: 'kb+jwt'; alg: string }
-export type KbJwtPayload = {
-  iat: number
-  aud: string
-  nonce: string
-  sd_hash: string
+  /**
+   * Signs the issuer-signed JWT. The signer is passed to `issue`, or is a `custom` signer with
+   * `signAlg` when none is passed.
+   */
+  signJws?: SignJwsCallback
+
+  /** The `alg` of the issuer-signed JWT, when no signer is passed to `issue`. */
+  signAlg?: string
+
+  /** Verifies the issuer-signed JWT, and decides whether the issuer's key is trusted. */
+  verifyJws?: VerifyJwsCallback
+
+  /**
+   * Signs the key binding JWT. The signer is passed to `present`, or is a `custom` signer with
+   * `kbSignAlg` when none is passed.
+   *
+   * @default signJws
+   */
+  signKbJws?: SignJwsCallback
+
+  /** The `alg` of the key binding JWT, when no signer is passed to `present`. */
+  kbSignAlg?: string
+
+  /**
+   * Verifies the key binding JWT. The signer is established from the `cnf` claim of the SD-JWT: when
+   * `cnf` carries a `jwk` the key the callback verified with must be that key, and when it carries a
+   * `jkt` it must be the key with that thumbprint. A `kid` is passed to the callback as the `kid` of a
+   * `custom` signer, and the callback binds the key to it. Any other `cnf` is rejected.
+   *
+   * @default verifyJws
+   */
+  verifyKbJws?: VerifyJwsCallback
 }
 
 export type KbOptions = {
-  payload: Omit<KbJwtPayload, 'sd_hash'>
-}
+  /** The claims of the key binding JWT. `sd_hash` is computed over the presentation. */
+  payload: OmitKeys<z.input<typeof zKbJwtPayload>, 'sd_hash'>
 
-// This type declaration is from lib.dom.ts
-interface RsaOtherPrimesInfo {
-  d?: string
-  r?: string
-  t?: string
-}
-
-interface JsonWebKey {
-  alg?: string
-  crv?: string
-  d?: string
-  dp?: string
-  dq?: string
-  e?: string
-  ext?: boolean
-  k?: string
-  key_ops?: string[]
-  kty?: string
-  n?: string
-  oth?: RsaOtherPrimesInfo[]
-  p?: string
-  q?: string
-  qi?: string
-  use?: string
-  x?: string
-  y?: string
-}
-
-export interface JwtPayload {
-  cnf?: {
-    jwk: JsonWebKey
-  }
-  exp?: number
-  [key: string]: unknown
+  /**
+   * The signer of the key binding JWT. Defaults to a `custom` signer with `kbSignAlg`.
+   */
+  signer?: JwsSigner
 }
 
 export type OrPromise<T> = T | Promise<T>
 
-export type Signer = (data: string) => OrPromise<string>
-export type Verifier<T = unknown> = (data: string, sig: string, options?: T) => OrPromise<boolean>
-export type KbVerifier = (data: string, sig: string, payload: JwtPayload) => OrPromise<boolean>
 export type Hasher = (data: string | ArrayBuffer, alg: string) => OrPromise<Uint8Array>
 export type SaltGenerator = (length: number) => OrPromise<string>
 export type HasherAndAlg = {
@@ -125,13 +122,21 @@ export type HasherAndAlg = {
 }
 
 // This functions are sync versions
-export type SignerSync = (data: string) => string
-export type VerifierSync = (data: string, sig: string) => boolean
 export type HasherSync = (data: string, alg: string) => Uint8Array
 export type SaltGeneratorSync = (length: number) => string
 export type HasherAndAlgSync = {
   hasher: HasherSync
   alg: string
+}
+
+/**
+ * `T` without the keys in `K`.
+ *
+ * Written as a mapped type over `keyof T` rather than as `Omit<T, K>`, because `Omit` reduces a type
+ * carrying an index signature — which every `.loose()` schema does — to that index signature alone.
+ */
+export type OmitKeys<T, K extends PropertyKey> = {
+  [P in keyof T as P extends K ? never : P]: T[P]
 }
 
 type NonNever<T> = {

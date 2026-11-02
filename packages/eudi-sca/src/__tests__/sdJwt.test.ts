@@ -6,7 +6,7 @@ import { createKbJwt } from '../sdJwt'
 suite('createKbJwt', () => {
   const mockHasher = vi.fn().mockResolvedValue(new Uint8Array([4, 5, 6]))
   const mockGetRandomValues = vi.fn().mockReturnValue(new Uint8Array([1, 2, 3]))
-  const mockSigner = vi.fn().mockResolvedValue('mockedSignature')
+  const mockSignJws = vi.fn().mockResolvedValue({ signature: 'mockedSignature', signerJwk: { kty: 'EC' } })
 
   const baseOptions = {
     responseMode: 'direct_post',
@@ -22,7 +22,7 @@ suite('createKbJwt', () => {
   const mockCtx = {
     hasher: mockHasher,
     getRandomValues: mockGetRandomValues,
-    signer: mockSigner,
+    signing: { signJws: mockSignJws, signer: { method: 'custom', alg: 'ES256' } as const },
   }
 
   test('creates KB-JWT with combined claims', async () => {
@@ -110,7 +110,7 @@ suite('createKbJwt', () => {
     )
   })
 
-  test('returns unsigned KB-JWT when no signer is provided', async () => {
+  test('returns unsigned KB-JWT when no signing is provided', async () => {
     const kbJwt = new KbJwt({
       header: {
         typ: 'kb+jwt',
