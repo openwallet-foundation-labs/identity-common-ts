@@ -150,6 +150,13 @@ describe('a signed header that repeats or adds to what identifies the signer', (
     })
   })
 
+  // A verifier resolves a fragment kid against a DID iss, to the DID URL of the signer
+  it('is signed when it gives the DID URL of a did signer as a fragment kid, in a token whose iss is the DID', async () => {
+    const { jwt } = await signIssuedBy('did:example:issuer', didSigner, { kid: '#key-1' })
+
+    expect(decodeJwt({ jwt }).header).toEqual({ alg: 'ES256', kid: '#key-1' })
+  })
+
   // The kid of an x5c or jwk signer is not in the header, so a kid in the header is a hint
   it.each([
     ['an x5c signer', x5cSigner, { x5c }],
@@ -313,6 +320,15 @@ describe('a signed header that contradicts the signer', () => {
       )
     }
   )
+
+  it('is rejected for a fragment kid of another key than the did signer, in a token whose iss is the DID', async () => {
+    const signing = signIssuedBy('did:example:issuer', didSigner, { kid: '#key-2' })
+
+    await expect(signing).rejects.toThrow(JoseInvalidArgumentError)
+    await expect(signing).rejects.toThrow(
+      "the kid in the header is '#key-2', but the signer is identified by kid 'did:example:issuer#key-1'"
+    )
+  })
 
   it('is rejected before the signing callback is called', async () => {
     const signJwsCallback = vi.fn(signJws)

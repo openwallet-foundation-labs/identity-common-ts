@@ -23,6 +23,13 @@ const isSameKey = (a: Jwk, b: Jwk): boolean => {
   )
 }
 
+type SignerHeaderParameters = {
+  kid?: string
+  jwk?: Jwk
+  x5c?: ReadonlyArray<string>
+  trust_chain?: ReadonlyArray<string>
+}
+
 /**
  * Rejects a header that contradicts the signer, or that also identifies a signer of another method, as
  * `jwsSignerFromHeader` would establish another signer from it. The header doesn't have to identify the signer.
@@ -30,18 +37,18 @@ const isSameKey = (a: Jwk, b: Jwk): boolean => {
  * @throws JoseInvalidArgumentError if the header identifies another signer.
  */
 export function assertHeaderIdentifiesSigner(
-  header: { kid?: string; jwk?: Jwk; x5c?: ReadonlyArray<string>; trust_chain?: ReadonlyArray<string> },
+  header: SignerHeaderParameters,
   signer: JwsSigner,
   issuer: string | undefined
 ): void {
-  const signerHeader: {
-    kid?: string
-    jwk?: Jwk
-    x5c?: ReadonlyArray<string>
-    trust_chain?: ReadonlyArray<string>
-  } = jwsHeaderFromSigner(signer)
+  const signerHeader: SignerHeaderParameters = jwsHeaderFromSigner(signer)
 
-  if (header.kid !== undefined && signerHeader.kid !== undefined && header.kid !== signerHeader.kid) {
+  // `jwsSignerFromHeader` resolves a fragment kid against a DID in `iss`
+  const kid =
+    signer.method === 'did' && header.kid?.startsWith('#') && issuer?.startsWith('did:')
+      ? `${issuer}${header.kid}`
+      : header.kid
+  if (kid !== undefined && signerHeader.kid !== undefined && kid !== signerHeader.kid) {
     throw new JoseInvalidArgumentError(
       `Unable to sign the JWS, the kid in the header is '${header.kid}', but the signer is identified by kid '${signerHeader.kid}'.`
     )
