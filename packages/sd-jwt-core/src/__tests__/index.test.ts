@@ -1,19 +1,14 @@
 import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
 import { base64url, nowInSeconds } from '@owf/identity-common'
-import {
-  JoseClaimVerificationError,
-  JoseCriticalHeaderError,
-  type Jwk,
-  type SignJwsCallback,
-  type VerifyJwsCallback,
-} from '@owf/jose'
+import { JoseValidationError, type Jwk, type SignJwsCallback, type VerifyJwsCallback } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { SdJwtGeneralJsonInstance, SdJwtInstance, type SdJwtPayload } from '../index'
 import type { VerifierOptions } from '../jwt'
 import { KbJwt } from '../kbjwt'
 import { KB_JWT_TYP, type VerificationErrorCode } from '../types'
 import { Disclosure, JwtTimeClaimError } from '../utils'
+import { claimIssue, validationIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
 // Extract the major version as a number
@@ -806,7 +801,7 @@ describe('index', () => {
     }
   })
 
-  // Classified by the `reason` of the `JoseClaimVerificationError`, not by its wording
+  // Classified by the code of the issue, not by its wording
   test('safeVerify - not yet valid error', async () => {
     const { signJws, verifyJws } = createTestKey()
     const sdjwt = new SdJwtInstance({
@@ -989,15 +984,14 @@ describe('index', () => {
 
     // mismatch
     const mismatch = sdjwt.verify(credential, { expectedVct: 'https://other.example.com' })
-    await expect(mismatch).rejects.toThrow(JoseClaimVerificationError)
-    await expect(mismatch).rejects.toMatchObject({ claim: 'vct', reason: 'mismatch' })
+    await expect(mismatch).rejects.toThrow(JoseValidationError)
+    await expect(mismatch).rejects.toEqual(claimIssue('vct', 'claim_value_mismatch'))
 
     // missing vct claim
     const withoutVct = await sdjwt.issue({ foo: 'bar' })
-    await expect(sdjwt.verify(withoutVct, { expectedVct: 'https://other.example.com' })).rejects.toMatchObject({
-      claim: 'vct',
-      reason: 'missing',
-    })
+    await expect(sdjwt.verify(withoutVct, { expectedVct: 'https://other.example.com' })).rejects.toEqual(
+      claimIssue('vct', 'claim_missing')
+    )
   })
 
   describe('issuer options on key-bound presentations', () => {
@@ -1047,14 +1041,14 @@ describe('index', () => {
     const expectCredentialRejection = async (
       expected: VerifierOptions,
       code: VerificationErrorCode,
-      error: { claim: string; reason?: string; code?: VerificationErrorCode }
+      error: unknown
     ) => {
       const { sdjwt, presentation, options } = await createKeyBoundPresentation()
       const verificationOptions = { ...options, ...expected }
 
       const verification = sdjwt.verify(presentation, verificationOptions)
-      await expect(verification).rejects.toThrow(JoseClaimVerificationError)
-      await expect(verification).rejects.toMatchObject(error)
+      await expect(verification).rejects.toThrow(JoseValidationError)
+      await expect(verification).rejects.toEqual(error)
       const result = await sdjwt.safeVerify(presentation, verificationOptions)
       expect(result.success).toBe(false)
       if (!result.success) {
@@ -1064,25 +1058,35 @@ describe('index', () => {
     }
 
     test('rejects a mismatching credential issuer', async () => {
-      await expectCredentialRejection({ expectedIssuer: 'other' }, 'INVALID_ISSUER', {
-        claim: 'iss',
-        reason: 'mismatch',
-      })
+      await expectCredentialRejection(
+        { expectedIssuer: 'other' },
+        'INVALID_ISSUER',
+        claimIssue('iss', 'claim_value_mismatch')
+      )
     })
 
     test('rejects a mismatching credential subject', async () => {
-      await expectCredentialRejection({ expectedSubject: 'other' }, 'INVALID_SUBJECT', {
-        claim: 'sub',
-        reason: 'mismatch',
-      })
+      await expectCredentialRejection(
+        { expectedSubject: 'other' },
+        'INVALID_SUBJECT',
+        claimIssue('sub', 'claim_value_mismatch')
+      )
     })
 
     test('rejects a mismatching credential VCT', async () => {
-      await expectCredentialRejection({ expectedVct: 'other' }, 'INVALID_VCT', { claim: 'vct', reason: 'mismatch' })
+      await expectCredentialRejection(
+        { expectedVct: 'other' },
+        'INVALID_VCT',
+        claimIssue('vct', 'claim_value_mismatch')
+      )
     })
 
     test('rejects a credential older than maxAgeSeconds', async () => {
-      await expectCredentialRejection({ maxAgeSeconds: 5 }, 'JWT_TOO_OLD', { claim: 'iat', code: 'JWT_TOO_OLD' })
+      await expectCredentialRejection(
+        { maxAgeSeconds: 5 },
+        'JWT_TOO_OLD',
+        expect.objectContaining({ code: 'JWT_TOO_OLD', details: expect.objectContaining({ claim: 'iat' }) })
+      )
     })
 
     test('uses credential maxAgeSeconds independently of keyBindingMaxAgeSeconds', async () => {
@@ -1132,8 +1136,7 @@ describe('index', () => {
         })
       ).rejects.toMatchObject({
         message: expect.stringContaining('Verify Error: Invalid Key Binding JWT.'),
-        claim: 'aud',
-        reason: 'mismatch',
+        issues: [expect.objectContaining({ code: 'claim_value_mismatch', path: ['aud'] })],
       })
     })
 
@@ -1199,7 +1202,7 @@ describe('critical header parameters (RFC 7515 Section 4.1.11)', () => {
     await expect(sdjwt.verify(control)).resolves.toHaveProperty('payload')
 
     const credential = await sdjwt.issue(payload, { _sd: ['foo'] }, { header: crit })
-    await expect(sdjwt.verify(credential)).rejects.toBeInstanceOf(JoseCriticalHeaderError)
+    await expect(sdjwt.verify(credential)).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))
     const result = await sdjwt.safeVerify(credential)
     expect(result.success).toBe(false)
     expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_SIGNATURE'])
@@ -1230,8 +1233,8 @@ describe('critical header parameters (RFC 7515 Section 4.1.11)', () => {
     await expect(sdjwt.verify(await present({}), { keyBindingNonce: 'nonce' })).resolves.toHaveProperty('kb')
 
     const presentation = await present(crit)
-    await expect(sdjwt.verify(presentation, { keyBindingNonce: 'nonce' })).rejects.toBeInstanceOf(
-      JoseCriticalHeaderError
+    await expect(sdjwt.verify(presentation, { keyBindingNonce: 'nonce' })).rejects.toEqual(
+      validationIssue(['crit', 0], 'unsupported_crit')
     )
     const result = await sdjwt.safeVerify(presentation, { keyBindingNonce: 'nonce' })
     expect(result.success).toBe(false)
@@ -1251,6 +1254,6 @@ describe('critical header parameters (RFC 7515 Section 4.1.11)', () => {
       sdjwt.issue(payload, { _sd: ['foo'] }, { sigs: [{ signer, header }] })
 
     await expect(sdjwt.verify(await issue())).resolves.toHaveProperty('payload')
-    await expect(sdjwt.verify(await issue(crit))).rejects.toBeInstanceOf(JoseCriticalHeaderError)
+    await expect(sdjwt.verify(await issue(crit))).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))
   })
 })

@@ -1,5 +1,5 @@
-import { base64url } from '@owf/identity-common'
-import { jwsHeaderFromSigner, parseWithErrorHandling, signCompactJws } from '@owf/jose'
+import { base64url, parseWithErrorHandling } from '@owf/identity-common'
+import { JoseValidationError, jwsHeaderFromSigner, signCompactJws } from '@owf/jose'
 import { splitSdJwt } from './decode'
 import type { JwtSigning } from './jwt'
 import { SD_SEPARATOR } from './types'
@@ -164,7 +164,8 @@ export class GeneralJson {
     const header = parseWithErrorHandling(
       zSdJwtHeader,
       { ...jwsHeaderFromSigner(signer), ...protectedHeader, alg: signer.alg },
-      'Unable to add the signature, invalid protected header'
+      'Unable to add the signature, invalid protected header',
+      JoseValidationError
     )
 
     // The signature is computed over the payload as it is encoded again, which only is the payload

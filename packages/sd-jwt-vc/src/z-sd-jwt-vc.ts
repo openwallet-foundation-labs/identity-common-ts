@@ -1,5 +1,6 @@
-import { zJoseType, zJwtConfirmation, zJwtHeader } from '@owf/jose'
-import { zStatusListEntry } from '@owf/token-status-list'
+import { zNonEmptyString, zTyp } from '@owf/identity-common'
+import { zJwtConfirmation, zJwtHeader } from '@owf/jose'
+import { zStatusListReference } from '@owf/token-status-list'
 import { zSdJwtDecodedPayload, zSdJwtPayload } from '@sd-jwt/core'
 import z from 'zod'
 
@@ -34,7 +35,7 @@ export const SD_JWT_VC_NON_SELECTIVELY_DISCLOSABLE_CLAIMS = [
 export const zSdJwtVcHeader = z
   .object({
     ...zJwtHeader.shape,
-    typ: zJoseType([SD_JWT_VC_TYP, SD_JWT_VC_LEGACY_TYP]),
+    typ: zTyp(SD_JWT_VC_TYP, SD_JWT_VC_LEGACY_TYP),
   })
   .loose()
 
@@ -43,10 +44,10 @@ export type SdJwtVcHeader = z.infer<typeof zSdJwtVcHeader>
 /** The claims an SD-JWT VC defines, which the signed and the decoded payload share. */
 const sdJwtVcClaims = {
   /** The type of the credential. */
-  vct: z.string(),
+  vct: zNonEmptyString,
 
   /** Integrity metadata for the type metadata document `vct` resolves to. */
-  'vct#integrity': z.string().optional(),
+  'vct#integrity': zNonEmptyString.optional(),
 
   /** The key the credential is bound to. */
   cnf: zJwtConfirmation.optional(),
@@ -55,7 +56,7 @@ const sdJwtVcClaims = {
    * How to learn the status of the credential. Other status mechanisms than a status list may be
    * used, so only `status_list` is typed.
    */
-  status: z.object({ status_list: zStatusListEntry.optional() }).loose().optional(),
+  status: z.object({ status_list: zStatusListReference.optional() }).loose().optional(),
 }
 
 /**

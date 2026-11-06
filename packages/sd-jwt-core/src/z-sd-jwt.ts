@@ -1,4 +1,5 @@
-import { normalizeJoseType, zJwtHeader, zJwtPayload } from '@owf/jose'
+import { isJwtTyp, zNonEmptyString } from '@owf/identity-common'
+import { zJwtHeader, zJwtPayload } from '@owf/jose'
 import z from 'zod'
 import { KB_JWT_TYP, type OmitKeys } from './types'
 
@@ -17,7 +18,7 @@ export const zSdJwtHeader = z
     ...zJwtHeader.shape,
   })
   .loose()
-  .refine((header) => header.typ === undefined || normalizeJoseType(header.typ) !== KB_JWT_TYP, {
+  .refine((header) => !isJwtTyp(header.typ, KB_JWT_TYP), {
     message: `The issuer-signed JWT of an SD-JWT must not have typ '${KB_JWT_TYP}'`,
     path: ['typ'],
   })
@@ -41,10 +42,10 @@ export const zSdJwtPayload = z
      * The hash algorithm the digests are computed with. Which algorithms are acceptable is a policy
      * decision, checked against `allowedDisclosureHashAlgorithms` when the disclosures are processed.
      */
-    _sd_alg: z.string().optional(),
+    _sd_alg: zNonEmptyString.optional(),
 
     /** The digests of the selectively disclosable claims at the top level. */
-    _sd: z.array(z.string()).optional(),
+    _sd: z.array(zNonEmptyString).optional(),
   })
   .loose()
 

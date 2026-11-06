@@ -1,7 +1,7 @@
 import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
 import { base64url } from '@owf/identity-common'
-import { JoseClaimVerificationError, JoseValidationError } from '@owf/jose'
+import { JoseValidationError } from '@owf/jose'
 import { StatusList, StatusListError } from '@owf/token-status-list'
 import { type DisclosureFrame, JwtTimeClaimError, SdJwtError, SdJwtInstance } from '@sd-jwt/core'
 import { SignJWT } from 'jose'
@@ -142,6 +142,15 @@ describe('App', () => {
     const result = await sdjwt.safeVerify(credential)
     expect(result.success).toBe(false)
     expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_FORMAT'])
+  })
+
+  test('rejects an empty vct', async () => {
+    const { signJws, verifyJws } = createSignerVerifier()
+    const config = { signJws, signAlg: 'EdDSA', verifyJws, hasher: digest, saltGenerator: generateSalt }
+
+    await expect(new SdJwtVcInstance(config).issue({ iat, iss, vct: '' })).rejects.toThrow(
+      'vct: Expected a non-empty string (too_small)'
+    )
   })
 
   test('rejects a credential in which status was selectively disclosed', async () => {
@@ -566,6 +575,41 @@ describe('Revocation', () => {
     }
   })
 
+  test('safeVerify fetches neither the status list nor the type metadata of a credential that failed verification', async () => {
+    const statusListFetcher = vi.fn(async () => statusListJwt)
+    const vctFetcher = vi.fn(async () => ({ vct }))
+    const sdjwtWithFetchers = new SdJwtVcInstance({
+      verifyJws: createSignerVerifier().verifyJws,
+      hasher: digest,
+      statusListFetcher,
+      loadTypeMetadataFormat: true,
+      vctFetcher,
+    })
+    // Signed with a key the verifier does not trust, so the URIs in it are chosen by whoever signed it
+    const untrustedIssuer = new SdJwtVcInstance({
+      signJws: createTestKey().signJws,
+      signAlg: 'EdDSA',
+      hasher: digest,
+      hashAlg: 'sha-256',
+      saltGenerator: generateSalt,
+    })
+    const credential = await untrustedIssuer.issue({
+      iat,
+      iss,
+      vct: 'http://169.254.169.254/latest/meta-data/',
+      status: { status_list: { uri: 'http://10.0.0.1/admin', idx: 0 } },
+    })
+
+    const result = await sdjwtWithFetchers.safeVerify(credential)
+
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.errors.map((e) => e.code)).toEqual(['INVALID_JWT_SIGNATURE'])
+    }
+    expect(statusListFetcher).not.toHaveBeenCalled()
+    expect(vctFetcher).not.toHaveBeenCalled()
+  })
+
   test('Test with a revoked credential but status verification disabled', async () => {
     const claims = {
       firstname: 'John',
@@ -634,7 +678,7 @@ describe('Revocation', () => {
     const error = await sdjwtWithWrongTyp.verify(encodedSdjwt).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(StatusListError)
     expect((error as Error).message).toContain('Status List JWT verification failed')
-    expect((error as Error).message).toContain("'statuslist+jwt'")
+    expect((error as Error).message).toContain('typ: typ must be statuslist+jwt (invalid_typ)')
     expect((error as { cause?: unknown }).cause).toBeInstanceOf(JoseValidationError)
 
     // The token is rejected for its typ before its signature is verified
@@ -743,14 +787,14 @@ describe('Revocation', () => {
     const error = await sdjwtWithExpiredList.verify(encodedSdjwt, { currentDate: 5000 }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(StatusListError)
     expect(error).toMatchObject({
-      message: expect.stringMatching(/^Status List JWT verification failed: .*The 'exp' claim/),
+      message: expect.stringMatching(/^Status List JWT verification failed: [\s\S]*The 'exp' claim/),
       details: { uri: 'https://example.com/status-list' },
     })
 
     // the rejected claim is on the original exception
     const cause = (error as { cause?: unknown }).cause
     expect(cause).toBeInstanceOf(JwtTimeClaimError)
-    expect(cause).toBeInstanceOf(JoseClaimVerificationError)
+    expect(cause).toBeInstanceOf(JoseValidationError)
     expect(cause).toMatchObject({
       code: 'JWT_EXPIRED',
       details: { claim: 'exp', value: 2000, currentDate: 5000, skewSeconds: 0 },
@@ -823,20 +867,20 @@ describe('Decode & Claims', () => {
       sdjwt.verify(encoded, {
         expectedIssuer: 'https://other-issuer.example.com',
       })
-    ).rejects.toMatchObject({ claim: 'iss', reason: 'mismatch' })
+    ).rejects.toMatchObject({ issues: [expect.objectContaining({ code: 'claim_value_mismatch', path: ['iss'] })] })
 
     // Invalid audience
     await expect(
       sdjwt.verify(encoded, {
         expectedAudience: 'https://other-verifier.example.com',
       })
-    ).rejects.toMatchObject({ claim: 'aud', reason: 'mismatch' })
+    ).rejects.toMatchObject({ issues: [expect.objectContaining({ code: 'claim_value_mismatch', path: ['aud'] })] })
 
     // Invalid vct
     await expect(
       sdjwt.verify(encoded, {
         expectedVct: 'https://other-vct.example.com',
       })
-    ).rejects.toMatchObject({ claim: 'vct', reason: 'mismatch' })
+    ).rejects.toMatchObject({ issues: [expect.objectContaining({ code: 'claim_value_mismatch', path: ['vct'] })] })
   })
 })

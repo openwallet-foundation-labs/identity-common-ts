@@ -1,7 +1,5 @@
 import {
   JoseAlgorithmNotAllowedError,
-  JoseClaimVerificationError,
-  JoseCriticalHeaderError,
   JoseSignatureVerificationError,
   JoseValidationError,
   type VerifyJwsCallback,
@@ -11,6 +9,7 @@ import { Jwt } from '../jwt'
 import { KbJwt } from '../kbjwt'
 import { KB_JWT_TYP } from '../types'
 import { JwtTimeClaimError, SdJwtError } from '../utils'
+import { validationIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
 const kbPayload = {
@@ -21,9 +20,12 @@ const kbPayload = {
 }
 
 /** Signs a key binding JWT with a fresh key, and returns it decoded together with the key. */
-const createSignedKbJwt = async (payload: Record<string, unknown> = kbPayload) => {
+const createSignedKbJwt = async (
+  payload: Record<string, unknown> = kbPayload,
+  header: { typ: typeof KB_JWT_TYP } = { typ: KB_JWT_TYP }
+) => {
   const key = createTestKey()
-  const kbJwt = new KbJwt({ header: { typ: KB_JWT_TYP }, payload: payload as typeof kbPayload })
+  const kbJwt = new KbJwt({ header, payload: payload as typeof kbPayload })
   const encodedKbJwt = await kbJwt.sign({ signJws: key.signJws, signer: key.signer })
   return { key, encodedKbJwt, decoded: KbJwt.fromKbEncode(encodedKbJwt), sdJwtPayload: { cnf: { jwk: key.publicJwk } } }
 }
@@ -105,21 +107,29 @@ describe('KB JWT', () => {
     expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseValidationError)
   })
 
+  test.each(['application/kb+jwt', 'KB+JWT'])('verify accepts the typ %s (RFC 7515 Section 4.1.9)', async (typ) => {
+    const { key, decoded, sdJwtPayload } = await createSignedKbJwt(kbPayload, { typ: typ as typeof KB_JWT_TYP })
+
+    await expect(decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload, nonce: 'nonce' })).resolves.toMatchObject({
+      header: { typ },
+    })
+  })
+
   test('verify rejects critical header parameters', async () => {
     const key = createTestKey()
     const sdJwtPayload = { cnf: { jwk: key.publicJwk } }
 
     for (const { header, accepted } of [
-      { header: { typ: KB_JWT_TYP }, accepted: true },
-      { header: { typ: KB_JWT_TYP, crit: ['urn:example:ext'], 'urn:example:ext': true }, accepted: false },
+      { header: {}, accepted: true },
+      { header: { crit: ['urn:example:ext'], 'urn:example:ext': true }, accepted: false },
     ]) {
-      const kbJwt = new KbJwt({ header, payload: kbPayload })
+      const kbJwt = new KbJwt({ header: { typ: KB_JWT_TYP, ...header }, payload: kbPayload })
       const decoded = KbJwt.fromKbEncode(await kbJwt.sign({ signJws: key.signJws, signer: key.signer }))
       const verification = decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload, nonce: 'nonce' })
       if (accepted) {
         await expect(verification).resolves.toHaveProperty('payload')
       } else {
-        await expect(verification).rejects.toBeInstanceOf(JoseCriticalHeaderError)
+        await expect(verification).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))
       }
     }
   })
@@ -212,7 +222,7 @@ describe('KB JWT', () => {
         now: new Date(1000 * 1000),
       })
       .catch((e) => e)
-    expect(error).toBeInstanceOf(JoseClaimVerificationError)
+    expect(error).toBeInstanceOf(JoseValidationError)
     expect(error.message).toContain('is in the future')
     expect(error).toMatchObject({
       message: expect.stringContaining('Key Binding JWT'),

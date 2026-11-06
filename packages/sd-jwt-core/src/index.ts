@@ -1,7 +1,6 @@
-import type { BaseSchema } from '@owf/identity-common'
+import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
 import {
   decodeJwtHeader,
-  JoseClaimVerificationError,
   JoseError,
   JoseInvalidArgumentError,
   JoseParseError,
@@ -14,7 +13,6 @@ import {
   type JwsSignerWithJwk,
   jwsHeaderFromSigner,
   jwsSignerFromHeader,
-  parseWithErrorHandling,
   type SignJwsCallback,
   verifyJwtClaims,
   zJwtPayload,
@@ -302,16 +300,25 @@ function verifyExpectedVct(claims: Record<string, unknown>, expectedVct: string 
   const quoted = expectedValues.map((value) => `'${value}'`).join(', ')
 
   if (claims.vct === undefined) {
-    throw new JoseClaimVerificationError(
-      `Verify Error: The token has no 'vct' claim, which is required to match the expected value ${quoted}.`,
-      { claim: 'vct', reason: 'missing' }
-    )
+    throw new JoseValidationError('Verify Error:', [
+      {
+        severity: 'error',
+        code: 'claim_missing',
+        path: ['vct'],
+        message: `The token has no 'vct' claim, which is required to match the expected value ${quoted}`,
+      },
+    ])
   }
   if (typeof claims.vct !== 'string' || !expectedValues.includes(claims.vct)) {
-    throw new JoseClaimVerificationError(
-      `Verify Error: The 'vct' claim '${String(claims.vct)}' does not match the expected value ${quoted}.`,
-      { claim: 'vct', reason: 'mismatch' }
-    )
+    throw new JoseValidationError('Verify Error:', [
+      {
+        severity: 'error',
+        code: 'claim_value_mismatch',
+        path: ['vct'],
+        message: `The 'vct' claim '${String(claims.vct)}' does not match the expected value ${quoted}`,
+        context: { expected: expectedValues, actual: claims.vct },
+      },
+    ])
   }
 }
 
@@ -405,7 +412,8 @@ function verifyDisclosedClaims({
   const registeredClaims = parseWithErrorHandling(
     zJwtPayload,
     claims,
-    'Verify Error: the registered claims of the SD-JWT are not valid'
+    'Verify Error: the registered claims of the SD-JWT are not valid',
+    JoseValidationError
   )
   for (const signature of signatures) {
     assertSignerBoundToIssuer({
@@ -450,22 +458,35 @@ const codeOf = (error: Error): VerificationErrorCode | undefined =>
 /**
  * Maps a verification error onto an error code, without looking at its message: the code set where
  * the error was thrown wins, errors raised by `@owf/jose` are classified by their class, and a claim
- * failure by its `claim` and `reason`. An error that is none of these, such as an error thrown by a
+ * failure by the code and path of its first issue. An error that is none of these, such as an error thrown by a
  * verification callback, is an `UNKNOWN_ERROR`.
  */
 const exceptionToCode = (error: Error, depth = 0): VerificationErrorCode => {
   const code = codeOf(error)
   if (code) return code
 
-  if (error instanceof JoseClaimVerificationError) {
-    const expectedClaimCode = error.claim !== undefined ? EXPECTED_CLAIM_ERROR_CODES[error.claim] : undefined
-    if (expectedClaimCode) return expectedClaimCode
-    if (error.reason === 'not-yet-valid') return 'JWT_NOT_YET_VALID'
-    // `@owf/jose` reports a token that is older than the maximum age as an expired `iat`
-    if (error.reason === 'expired') return error.claim === 'iat' ? 'JWT_TOO_OLD' : 'JWT_EXPIRED'
-    if (error.reason === 'missing') return 'MISSING_REQUIRED_CLAIMS'
-    if (error.reason === 'invalid') return 'INVALID_JWT_FORMAT'
-    return 'UNKNOWN_ERROR'
+  // A claim or structure that does not validate is classified by its first error
+  if (error instanceof JoseValidationError) {
+    const issue = error.issues.find((candidate) => candidate.severity === 'error')
+    const claim = issue?.path[0]
+    const expectedClaimCode = typeof claim === 'string' ? EXPECTED_CLAIM_ERROR_CODES[claim] : undefined
+    switch (issue?.code) {
+      case 'claim_value_mismatch':
+        return expectedClaimCode ?? 'UNKNOWN_ERROR'
+      case 'claim_missing':
+        return expectedClaimCode ?? 'MISSING_REQUIRED_CLAIMS'
+      case 'not_yet_valid':
+        return 'JWT_NOT_YET_VALID'
+      case 'expired':
+        // `@owf/jose` reports a token that is older than the maximum age as an expired `iat`
+        return claim === 'iat' ? 'JWT_TOO_OLD' : 'JWT_EXPIRED'
+      // RFC 7515 Section 4.1.11: a JWS with a critical header parameter that is not understood is invalid
+      case 'invalid_crit':
+      case 'unsupported_crit':
+        return 'INVALID_JWT_SIGNATURE'
+      default:
+        return 'INVALID_JWT_FORMAT'
+    }
   }
 
   // `@owf/jose` reports an error thrown by the verification callback as a signature that did not
@@ -475,8 +496,7 @@ const exceptionToCode = (error: Error, depth = 0): VerificationErrorCode => {
     return exceptionToCode(ensureError(error.cause), depth + 1)
   }
 
-  // Any other way the issuer-signed JWT does not verify: the signature, the algorithm, the signer, or a
-  // critical header parameter that is not understood, which RFC 7515 makes the JWS invalid
+  // Any other way the issuer-signed JWT does not verify: the signature, the algorithm or the signer
   if (error instanceof JoseVerificationError) return 'INVALID_JWT_SIGNATURE'
   if (error instanceof JoseParseError) return 'INVALID_JWT_FORMAT'
 
@@ -489,7 +509,8 @@ const exceptionToCode = (error: Error, depth = 0): VerificationErrorCode => {
  * `INVALID_JWT_FORMAT`. Any other error is about the SD-JWT around them, such as its disclosures.
  */
 const decodeErrorToCode = (error: Error): VerificationErrorCode =>
-  codeOf(error) ?? (error instanceof JoseError ? 'INVALID_JWT_FORMAT' : 'INVALID_SD_JWT')
+  codeOf(error) ??
+  (error instanceof JoseError || error instanceof JoseValidationError ? 'INVALID_JWT_FORMAT' : 'INVALID_SD_JWT')
 
 /**
  * Issues, presents and verifies SD-JWTs in compact serialization.
@@ -547,10 +568,10 @@ export class SdJwtInstance<
     code?: VerificationErrorCode
   ): z.infer<DecodedPayloadSchema> {
     try {
-      return parseWithErrorHandling(this.decodedPayloadSchema, claims, errorMessage)
+      return parseWithErrorHandling(this.decodedPayloadSchema, claims, errorMessage, JoseValidationError)
     } catch (error) {
       if (!(error instanceof JoseValidationError)) throw error
-      throw new SdJwtError(error.message, { details: error.details, code, cause: error })
+      throw new SdJwtError(error.message, { details: error.issues, code, cause: error })
     }
   }
 
@@ -628,7 +649,7 @@ export class SdJwtInstance<
 
     // The claims are validated before they are packed, the same way they are once disclosed, so that an
     // SD-JWT this instance issues is one it would also accept. What is packed is the validated value.
-    parseWithErrorHandling(zJwtPayload, payload, 'Unable to issue the SD-JWT, invalid claims')
+    parseWithErrorHandling(zJwtPayload, payload, 'Unable to issue the SD-JWT, invalid claims', JoseValidationError)
     const claims = this.parseClaims(payload, 'Unable to issue the SD-JWT, invalid claims') as Extensible
 
     // A schema may fill in a claim, but not drop one: a schema that strips the claims it does not
@@ -668,7 +689,7 @@ export class SdJwtInstance<
       this.validateIssuerSignedJwtHeader(header)
     }
     if ((this.headerSchema as BaseSchema) !== zSdJwtHeader) {
-      parseWithErrorHandling(zSdJwtHeader, header, 'Unable to issue the SD-JWT, invalid header')
+      parseWithErrorHandling(zSdJwtHeader, header, 'Unable to issue the SD-JWT, invalid header', JoseValidationError)
     }
     const jwt = new Jwt<BaseSchema, BaseSchema>({
       header,

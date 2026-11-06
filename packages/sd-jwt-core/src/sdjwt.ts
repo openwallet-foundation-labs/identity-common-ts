@@ -1,5 +1,5 @@
-import type { BaseSchema } from '@owf/identity-common'
-import { parseWithErrorHandling } from '@owf/jose'
+import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
+import { JoseValidationError } from '@owf/jose'
 import type z from 'zod'
 import { createHashMapping, type DecodeJwtOptions, getSdAlgAndPayload, splitSdJwt, unpack } from './decode'
 import { createDecoy } from './decoy'
@@ -140,10 +140,10 @@ export class SdJwt<
     })
 
     if (options?.headerSchema && (options.headerSchema as BaseSchema) !== zSdJwtHeader) {
-      parseWithErrorHandling(zSdJwtHeader, jwt.header, 'Invalid SD-JWT header')
+      parseWithErrorHandling(zSdJwtHeader, jwt.header, 'Invalid SD-JWT header', JoseValidationError)
     }
     if (options?.payloadSchema && (options.payloadSchema as BaseSchema) !== zSdJwtPayload) {
-      parseWithErrorHandling(zSdJwtPayload, jwt.payload, 'Invalid SD-JWT payload')
+      parseWithErrorHandling(zSdJwtPayload, jwt.payload, 'Invalid SD-JWT payload', JoseValidationError)
     }
 
     return jwt

@@ -1,13 +1,12 @@
-import { type BaseSchema, bytesToString } from '@owf/identity-common'
+import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
 import {
   calculateJwkThumbprint,
-  HashAlgorithm,
   JoseSignatureVerificationError,
+  JoseValidationError,
   type Jwk,
   type JwsSigner,
   type JwsSignerWithJwk,
   type JwtConfirmation,
-  parseWithErrorHandling,
   type VerifyJwsCallback,
   zJwkThumbprintComponents,
   zJwtConfirmation,
@@ -46,12 +45,7 @@ const keyBindingSignerFromConfirmation = (cnf: JwtConfirmation, alg: string): Jw
 
 /** The RFC 7638 SHA-256 thumbprint of a key, which is what the `jkt` of a `cnf` claim holds. */
 const jwkSha256Thumbprint = (jwk: Jwk, hasher: Hasher) =>
-  calculateJwkThumbprint({
-    jwk,
-    hashAlgorithm: HashAlgorithm.Sha256,
-    // The thumbprint is computed over JSON, which the hasher of an SD-JWT takes as a string
-    hashCallback: (data, alg) => hasher(bytesToString(data), alg),
-  })
+  calculateJwkThumbprint({ jwk, hashAlgorithm: 'sha-256', hashCallback: hasher })
 
 /** Whether two JWKs are the same key: whether the members their thumbprint is computed over match. */
 const isSameKey = (a: unknown, b: unknown) => {
@@ -150,7 +144,12 @@ export class KbJwt<
         'Verify Error: the SD-JWT has no cnf claim, so there is no key the Key Binding JWT can be verified against'
       )
     }
-    const cnf = parseWithErrorHandling(zJwtConfirmation, options.sdJwtPayload.cnf, 'Verify Error: invalid cnf claim')
+    const cnf = parseWithErrorHandling(
+      zJwtConfirmation,
+      options.sdJwtPayload.cnf,
+      'Verify Error: invalid cnf claim',
+      JoseValidationError
+    )
     const signer = keyBindingSignerFromConfirmation(cnf, alg)
     const { hasher } = options
     if (cnf.jkt !== undefined && !hasher) {

@@ -1,5 +1,5 @@
 import { IdentityError } from '@owf/identity-common'
-import { JoseClaimVerificationError } from '@owf/jose'
+import { JoseValidationError, type JoseValidationIssue } from '@owf/jose'
 import type {
   JwtTimeClaimErrorCode,
   JwtTimeClaimErrorDetails,
@@ -55,30 +55,33 @@ export class SdJwtError extends IdentityError {
  * check compared: a token a few seconds past the allowed skew points to clock drift, one far past
  * it to an expired or stale token.
  *
- * It is the `JoseClaimVerificationError` that `@owf/jose` reports for the failed check — with the same
- * message, `claim` and `reason` — so it is caught and classified like every other claim that does not
- * verify. `code` tells the checks apart, and the issuer-signed JWT from the Key Binding JWT.
+ * It is the `JoseValidationError` that `@owf/jose` reports for the claims, with the same message and
+ * issues, so it is caught like every other claim that does not verify. `code` tells the checks apart,
+ * and the issuer-signed JWT from the Key Binding JWT.
  */
-export class JwtTimeClaimError extends JoseClaimVerificationError {
-  declare readonly claim: JwtTimeClaimErrorDetails['claim']
+export class JwtTimeClaimError extends JoseValidationError {
   declare details: JwtTimeClaimErrorDetails
 
   /** Which check failed, and on which JWT. */
   public readonly code: JwtTimeClaimErrorCode
 
+  public readonly cause?: unknown
+
   constructor(
     message: string,
-    options: { details: JwtTimeClaimErrorDetails; code: JwtTimeClaimErrorCode; cause?: unknown }
+    options: {
+      issues: JoseValidationIssue[]
+      details: JwtTimeClaimErrorDetails
+      code: JwtTimeClaimErrorCode
+      cause?: unknown
+    }
   ) {
-    super(message, {
-      claim: options.details.claim,
-      // A token older than the maximum age is reported as an expired `iat`, as `@owf/jose` does
-      reason: options.code.endsWith('NOT_YET_VALID') ? 'not-yet-valid' : 'expired',
-      details: options.details,
-      cause: options.cause,
-    })
-
+    super(message, options.issues)
+    // The message of the error it replaces already lists the issues
+    this.message = message
+    this.details = options.details
     this.code = options.code
+    this.cause = options.cause
   }
 }
 

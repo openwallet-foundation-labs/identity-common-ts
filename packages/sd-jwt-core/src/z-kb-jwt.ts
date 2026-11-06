@@ -1,5 +1,5 @@
-import { zNumericDate } from '@owf/identity-common'
-import { zJoseType, zJwtHeader, zJwtPayload } from '@owf/jose'
+import { zNonEmptyString, zNumericDate, zTyp } from '@owf/identity-common'
+import { zJwtHeader, zJwtPayload } from '@owf/jose'
 import z from 'zod'
 import { KB_JWT_TYP } from './types'
 
@@ -14,7 +14,7 @@ import { KB_JWT_TYP } from './types'
 export const zKbJwtHeader = z
   .object({
     ...zJwtHeader.shape,
-    typ: zJoseType(KB_JWT_TYP),
+    typ: zTyp(KB_JWT_TYP),
   })
   .loose()
 
@@ -35,11 +35,11 @@ export const zKbJwtPayload = z
     /** The time the key binding JWT was created. */
     iat: zNumericDate,
     /** The intended receiver, which is the verifier the presentation is for. */
-    aud: z.string(),
+    aud: zNonEmptyString,
     /** The nonce the verifier issued, which is what makes the presentation unreplayable. */
-    nonce: z.string(),
+    nonce: zNonEmptyString,
     /** The hash over the issuer-signed JWT and the disclosures being presented. */
-    sd_hash: z.string().min(1),
+    sd_hash: zNonEmptyString,
   })
   .loose()
 

@@ -1,10 +1,17 @@
-import { type BaseSchema, base64, isMediaType, parseWithZod } from '@owf/identity-common'
-import { parseWithErrorHandling } from '@owf/jose'
+import {
+  type BaseSchema,
+  base64,
+  isMediaType,
+  parseWithErrorHandling,
+  parseWithSchema,
+  validationErrorMessage,
+} from '@owf/identity-common'
+import { JoseValidationError } from '@owf/jose'
 import {
   type DecodeStatusListJwtResult,
   decodeStatusListJwt,
-  MediaTypes,
   StatusListError,
+  StatusListMediaTypes,
   StatusType,
   verifyStatusListJwt,
 } from '@owf/token-status-list'
@@ -124,7 +131,7 @@ export class SdJwtVcInstance<
    */
   protected validateIssuerSignedJwtHeader(header: unknown): void {
     if ((this.headerSchema as z.ZodType) !== zSdJwtVcHeader) {
-      parseWithErrorHandling(zSdJwtVcHeader, header, 'Invalid SD-JWT VC header')
+      parseWithErrorHandling(zSdJwtVcHeader, header, 'Invalid SD-JWT VC header', JoseValidationError)
     }
   }
 
@@ -225,7 +232,7 @@ export class SdJwtVcInstance<
     try {
       const response = await fetch(uri, {
         signal: controller.signal,
-        headers: { Accept: MediaTypes.StatusListJwt },
+        headers: { Accept: StatusListMediaTypes.StatusListJwt },
       })
       // Not with the body of the response: the error can reach whoever presented the credential, and the uri may be
       // an internal endpoint when the verifier accepts credentials of issuers it does not know
@@ -234,7 +241,7 @@ export class SdJwtVcInstance<
       }
 
       // according to the spec the content type should be application/statuslist+jwt
-      if (!isMediaType(response.headers.get('content-type'), MediaTypes.StatusListJwt)) {
+      if (!isMediaType(response.headers.get('content-type'), StatusListMediaTypes.StatusListJwt)) {
         throw new Error('Invalid content type')
       }
 
@@ -272,13 +279,12 @@ export class SdJwtVcInstance<
       return payload as SdJwtVcDecodedPayload
     }
 
-    const result = parseWithZod(
-      zSdJwtVcDecodedPayload,
-      await this.getClaims(encodedSdJwt),
-      'Verify Error: Invalid SD-JWT VC claims'
-    )
+    const result = parseWithSchema(zSdJwtVcDecodedPayload, await this.getClaims(encodedSdJwt))
     if (!result.success) {
-      throw new SdJwtError(result.failure.message, { details: result.failure.issues, code: 'INVALID_SD_JWT' })
+      throw new SdJwtError(validationErrorMessage('Verify Error: Invalid SD-JWT VC claims', result.issues), {
+        details: result.issues,
+        code: 'INVALID_SD_JWT',
+      })
     }
     return result.data
   }

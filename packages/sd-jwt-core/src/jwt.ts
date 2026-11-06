@@ -1,9 +1,8 @@
-import { type BaseSchema, secondsToDate } from '@owf/identity-common'
+import { type BaseSchema, type MarkOptional, secondsToDate } from '@owf/identity-common'
 import {
   type JwsSigner,
   type JwsSignerMethod,
   type JwsSignerWithJwk,
-  type MarkOptional,
   type SignJwsCallback,
   signJwt,
   type VerifyJwsCallback,

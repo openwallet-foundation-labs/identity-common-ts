@@ -1,5 +1,5 @@
 import { dateToSeconds } from '@owf/identity-common'
-import { JoseClaimVerificationError } from '@owf/jose'
+import { JoseValidationError, type JoseValidationIssue } from '@owf/jose'
 import type { JwtTimeClaimErrorCode, JwtTimeClaimErrorDetails } from './types'
 import { JwtTimeClaimError } from './utils'
 
@@ -39,11 +39,17 @@ export interface JwtTimeClaimContext {
   maxAgeSeconds?: number
 }
 
-const timeClaimFailure = ({ claim, reason }: JoseClaimVerificationError): TimeClaimFailure | undefined => {
-  if (reason === 'not-yet-valid' && (claim === 'iat' || claim === 'nbf')) return 'notYetValid'
-  if (reason === 'expired' && claim === 'exp') return 'expired'
-  // `@owf/jose` reports a token that is older than the maximum age as an expired `iat`
-  if (reason === 'expired' && claim === 'iat') return 'tooOld'
+/** The first failed time check of the claims, as `@owf/jose` reports it */
+const timeClaimFailure = (
+  issues: JoseValidationIssue[]
+): { claim: JwtTimeClaimErrorDetails['claim']; failure: TimeClaimFailure } | undefined => {
+  for (const { code, path } of issues) {
+    const claim = path[0]
+    if (code === 'not_yet_valid' && (claim === 'iat' || claim === 'nbf')) return { claim, failure: 'notYetValid' }
+    if (code === 'expired' && claim === 'exp') return { claim, failure: 'expired' }
+    // `@owf/jose` reports a token that is older than the maximum age as an expired `iat`
+    if (code === 'expired' && claim === 'iat') return { claim, failure: 'tooOld' }
+  }
   return undefined
 }
 
@@ -56,21 +62,21 @@ const timeClaimFailure = ({ claim, reason }: JoseClaimVerificationError): TimeCl
  * @param context - what the claims were verified against.
  */
 export function toJwtTimeClaimError(error: unknown, context: JwtTimeClaimContext): unknown {
-  if (!(error instanceof JoseClaimVerificationError) || error instanceof JwtTimeClaimError) return error
+  if (!(error instanceof JoseValidationError) || error instanceof JwtTimeClaimError) return error
 
-  const failure = timeClaimFailure(error)
-  const claim = error.claim as JwtTimeClaimErrorDetails['claim']
-  const value = context.payload?.[claim]
-  if (!failure || typeof value !== 'number') return error
+  const timeClaim = timeClaimFailure(error.issues)
+  const value = timeClaim && context.payload?.[timeClaim.claim]
+  if (!timeClaim || typeof value !== 'number') return error
 
   return new JwtTimeClaimError(error.message, {
-    code: TIME_CLAIM_ERROR_CODES[context.role ?? 'jwt'][failure],
+    issues: error.issues,
+    code: TIME_CLAIM_ERROR_CODES[context.role ?? 'jwt'][timeClaim.failure],
     details: {
-      claim,
+      claim: timeClaim.claim,
       value,
       currentDate: dateToSeconds(context.now),
       skewSeconds: context.skewSeconds,
-      ...(failure === 'tooOld' && { maxAgeSeconds: context.maxAgeSeconds }),
+      ...(timeClaim.failure === 'tooOld' && { maxAgeSeconds: context.maxAgeSeconds }),
     },
     cause: error,
   })

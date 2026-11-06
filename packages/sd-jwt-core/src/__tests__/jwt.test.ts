@@ -1,13 +1,9 @@
 import { nowInSeconds, secondsToDate } from '@owf/identity-common'
-import {
-  JoseClaimVerificationError,
-  JoseCriticalHeaderError,
-  JoseParseError,
-  JoseSignatureVerificationError,
-} from '@owf/jose'
+import { JoseParseError, JoseSignatureVerificationError, JoseValidationError } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { Jwt } from '../jwt'
 import { base64urlEncode, JwtTimeClaimError, SdJwtError } from '../utils'
+import { claimIssue, validationIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
 describe('JWT', () => {
@@ -24,12 +20,12 @@ describe('JWT', () => {
   test('returns decoded JWT when correct JWT string is provided', () => {
     const jwt = `${base64urlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${base64urlEncode(
       JSON.stringify({ sub: '1234567890', name: 'John Doe' })
-    )}.signature`
+    )}.sig`
     const result = Jwt.decodeJwt(jwt)
     expect(result).toEqual({
       header: { alg: 'HS256', typ: 'JWT' },
       payload: { sub: '1234567890', name: 'John Doe' },
-      signature: 'signature',
+      signature: 'sig',
     })
   })
 
@@ -111,7 +107,8 @@ describe('JWT', () => {
       payload: { foo: 'bar' },
     })
     const newJwt = Jwt.fromEncode(await jwt.sign({ signJws, signer }))
-    await expect(newJwt.verify({ verifyJws, signer })).rejects.toThrow(JoseCriticalHeaderError)
+    await expect(newJwt.verify({ verifyJws, signer })).rejects.toThrow(JoseValidationError)
+    await expect(newJwt.verify({ verifyJws, signer })).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))
   })
 
   test('encode', async () => {
@@ -173,7 +170,7 @@ describe('JWT', () => {
     await jwt.sign({ signJws, signer })
 
     const error = await jwt.verify({ verifyJws, signer }).catch((e) => e)
-    expect(error).toBeInstanceOf(JoseClaimVerificationError)
+    expect(error).toBeInstanceOf(JoseValidationError)
     expect(error.message).toContain(message)
     expect(error.message).toContain('is in the future')
   })
@@ -193,8 +190,7 @@ describe('JWT', () => {
     expect(error).toBeInstanceOf(JwtTimeClaimError)
     expect(error).toMatchObject({
       code: 'JWT_NOT_YET_VALID',
-      claim: 'iat',
-      reason: 'not-yet-valid',
+      issues: [expect.objectContaining({ code: 'not_yet_valid', path: ['iat'] })],
       details: { claim: 'iat', value: 1100, currentDate: 1000, skewSeconds: 0 },
     })
   })
@@ -214,8 +210,7 @@ describe('JWT', () => {
     expect(error).toBeInstanceOf(JwtTimeClaimError)
     expect(error).toMatchObject({
       code: 'JWT_NOT_YET_VALID',
-      claim: 'nbf',
-      reason: 'not-yet-valid',
+      issues: [expect.objectContaining({ code: 'not_yet_valid', path: ['nbf'] })],
       details: { claim: 'nbf', value: 1100, currentDate: 1000, skewSeconds: 0 },
     })
   })
@@ -245,13 +240,12 @@ describe('JWT', () => {
       .catch((e: unknown) => e)
     expect(error).toBeInstanceOf(JwtTimeClaimError)
     // A claim that does not verify is a `@owf/jose` claim error, whichever claim it is
-    expect(error).toBeInstanceOf(JoseClaimVerificationError)
+    expect(error).toBeInstanceOf(JoseValidationError)
     expect(error).toMatchObject({
       name: 'JwtTimeClaimError',
       message: expect.stringContaining(`The 'exp' claim`),
       code: 'JWT_EXPIRED',
-      claim: 'exp',
-      reason: 'expired',
+      issues: [expect.objectContaining({ code: 'expired', path: ['exp'] })],
       details: { claim: 'exp', value: 1000, currentDate: 1100, skewSeconds: 0 },
     })
   })
@@ -340,8 +334,8 @@ describe('JWT', () => {
 
     // mismatching string
     const mismatch = jwt.verify({ verifyJws, signer }, { expectedIssuer: 'https://other.example.com' })
-    await expect(mismatch).rejects.toThrow(JoseClaimVerificationError)
-    await expect(mismatch).rejects.toMatchObject({ claim: 'iss', reason: 'mismatch' })
+    await expect(mismatch).rejects.toThrow(JoseValidationError)
+    await expect(mismatch).rejects.toEqual(claimIssue('iss', 'claim_value_mismatch'))
 
     // missing iss claim
     const jwtNoIss = new Jwt({
@@ -350,8 +344,8 @@ describe('JWT', () => {
     })
     await jwtNoIss.sign({ signJws, signer })
     const missing = jwtNoIss.verify({ verifyJws, signer }, { expectedIssuer: 'https://issuer.example.com' })
-    await expect(missing).rejects.toThrow(JoseClaimVerificationError)
-    await expect(missing).rejects.toMatchObject({ claim: 'iss', reason: 'missing' })
+    await expect(missing).rejects.toThrow(JoseValidationError)
+    await expect(missing).rejects.toEqual(claimIssue('iss', 'claim_missing'))
   })
 
   test('verify with expectedSubject', async () => {
@@ -373,8 +367,8 @@ describe('JWT', () => {
 
     // mismatching string
     const mismatch = jwt.verify({ verifyJws, signer }, { expectedSubject: 'user-456' })
-    await expect(mismatch).rejects.toThrow(JoseClaimVerificationError)
-    await expect(mismatch).rejects.toMatchObject({ claim: 'sub', reason: 'mismatch' })
+    await expect(mismatch).rejects.toThrow(JoseValidationError)
+    await expect(mismatch).rejects.toEqual(claimIssue('sub', 'claim_value_mismatch'))
 
     // missing sub claim
     const jwtNoSub = new Jwt({
@@ -383,8 +377,8 @@ describe('JWT', () => {
     })
     await jwtNoSub.sign({ signJws, signer })
     const missing = jwtNoSub.verify({ verifyJws, signer }, { expectedSubject: 'user-123' })
-    await expect(missing).rejects.toThrow(JoseClaimVerificationError)
-    await expect(missing).rejects.toMatchObject({ claim: 'sub', reason: 'missing' })
+    await expect(missing).rejects.toThrow(JoseValidationError)
+    await expect(missing).rejects.toEqual(claimIssue('sub', 'claim_missing'))
   })
 
   test('verify with maxAgeSeconds', async () => {
@@ -430,7 +424,7 @@ describe('JWT', () => {
       { verifyJws, signer },
       { now: secondsToDate(1000), maxAgeSeconds: 60, skewSeconds: 0 }
     )
-    await expect(missing).rejects.toThrow(JoseClaimVerificationError)
-    await expect(missing).rejects.toMatchObject({ claim: 'iat', reason: 'missing' })
+    await expect(missing).rejects.toThrow(JoseValidationError)
+    await expect(missing).rejects.toEqual(claimIssue('iat', 'claim_missing'))
   })
 })
