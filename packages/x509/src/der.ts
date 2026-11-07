@@ -25,7 +25,7 @@ export function parseDer(bytes: Uint8Array | ArrayBuffer): asn1js.AsnType {
   const buffer = bytes instanceof Uint8Array ? toArrayBuffer(bytes) : bytes
   const result = asn1js.fromBER(buffer)
   if (result.offset === -1 || result.offset !== buffer.byteLength) {
-    throw new X509Error('Invalid DER encoding')
+    throw new X509Error('Invalid DER encoding', { code: 'invalid_format', context: { format: 'der' } })
   }
   return result.result
 }
@@ -62,7 +62,10 @@ function integer(bytes: Uint8Array): asn1js.Integer {
 function leftPad(bytes: Uint8Array, length: number): Uint8Array {
   const stripped = stripLeadingZeros(bytes)
   if (stripped.length > length) {
-    throw new X509Error('Integer does not fit the expected length')
+    throw new X509Error('Integer does not fit the expected length', {
+      code: 'too_big',
+      context: { maximum: length, inclusive: true, origin: 'bytes' },
+    })
   }
   const out = new Uint8Array(length)
   out.set(stripped, length - stripped.length)
@@ -73,7 +76,8 @@ function leftPad(bytes: Uint8Array, length: number): Uint8Array {
 export function ecdsaP1363ToDer(signature: Uint8Array, coordinateLength: number): Uint8Array {
   if (signature.length !== coordinateLength * 2) {
     throw new X509Error(
-      `Expected a ${coordinateLength * 2} byte IEEE P1363 ECDSA signature, got ${signature.length} bytes`
+      `Expected a ${coordinateLength * 2} byte IEEE P1363 ECDSA signature, got ${signature.length} bytes`,
+      { code: 'invalid_argument', context: { argument: 'signature' } }
     )
   }
   const seq = new asn1js.Sequence({
@@ -85,12 +89,9 @@ export function ecdsaP1363ToDer(signature: Uint8Array, coordinateLength: number)
 /** Convert a DER ECDSA signature to IEEE P1363 (r || s). */
 export function ecdsaDerToP1363(signature: Uint8Array, coordinateLength: number): Uint8Array {
   const seq = parseDer(signature)
-  if (!(seq instanceof asn1js.Sequence) || seq.valueBlock.value.length !== 2) {
-    throw new X509Error('Invalid DER ECDSA signature')
-  }
-  const [r, s] = seq.valueBlock.value
+  const [r, s] = seq instanceof asn1js.Sequence && seq.valueBlock.value.length === 2 ? seq.valueBlock.value : []
   if (!(r instanceof asn1js.Integer) || !(s instanceof asn1js.Integer)) {
-    throw new X509Error('Invalid DER ECDSA signature')
+    throw new X509Error('Invalid DER ECDSA signature', { code: 'invalid_format', context: { format: 'der' } })
   }
   return concatBytes(
     leftPad(new Uint8Array(r.valueBlock.valueHexView), coordinateLength),
@@ -104,12 +105,21 @@ export function ecdsaDerToP1363(signature: Uint8Array, coordinateLength: number)
  */
 export function publicJwkToSpki(jwk: JsonWebKey): Uint8Array {
   if (jwk.d !== undefined || jwk.p !== undefined || jwk.q !== undefined) {
-    throw new X509Error('The subject public key must not contain private key material')
+    throw new X509Error('The subject public key must not contain private key material', {
+      code: 'invalid_argument',
+      context: { argument: 'jwk' },
+    })
   }
   if (jwk.kty === 'EC') {
-    const curve = CURVES[jwk.crv as CurveName]
-    if (!curve || !jwk.x || !jwk.y) {
-      throw new X509Error(`Unsupported EC public key (crv: ${jwk.crv})`)
+    // Own keys only, so a `crv` such as `constructor` is not a curve
+    const curve = Object.keys(CURVES).includes(jwk.crv ?? '') ? CURVES[jwk.crv as CurveName] : undefined
+    if (!curve) {
+      throw new X509Error(`Unsupported EC public key (crv: ${jwk.crv})`, {
+        code: 'unsupported',
+      })
+    }
+    if (!jwk.x || !jwk.y) {
+      throw new X509Error('EC public key requires x and y', { code: 'invalid_argument', context: { argument: 'jwk' } })
     }
     const point = concatBytes(
       new Uint8Array([4]),
@@ -126,7 +136,9 @@ export function publicJwkToSpki(jwk: JsonWebKey): Uint8Array {
     return new Uint8Array(AsnConvert.serialize(spki))
   }
   if (jwk.kty === 'RSA') {
-    if (!jwk.n || !jwk.e) throw new X509Error('RSA public key requires n and e')
+    if (!jwk.n || !jwk.e) {
+      throw new X509Error('RSA public key requires n and e', { code: 'invalid_argument', context: { argument: 'jwk' } })
+    }
     const rsaPublicKey = new asn1js.Sequence({
       value: [integer(base64url.decode(jwk.n)), integer(base64url.decode(jwk.e))],
     })
@@ -136,7 +148,7 @@ export function publicJwkToSpki(jwk: JsonWebKey): Uint8Array {
     })
     return new Uint8Array(AsnConvert.serialize(spki))
   }
-  throw new X509Error(`Unsupported key type: ${jwk.kty}`)
+  throw new X509Error(`Unsupported key type: ${jwk.kty}`, { code: 'unsupported' })
 }
 
 /** Describe a SubjectPublicKeyInfo, including a JWK for EC and RSA keys. */

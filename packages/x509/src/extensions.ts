@@ -16,7 +16,10 @@ export function toExtensions(extensions: Extension[] | undefined): X509Extension
   }))
   const seen = new Set<string>()
   for (const { oid } of result) {
-    if (seen.has(oid)) throw new X509Error(`Duplicate extension ${oid}`)
+    // RFC 5280 clause 4.2: at most one instance of a particular extension
+    if (seen.has(oid)) {
+      throw new X509Error(`Duplicate extension ${oid}`, { code: 'not_allowed', path: ['extensions', oid] })
+    }
     seen.add(oid)
   }
   return result
@@ -34,7 +37,12 @@ export function decodeExtension<T>(
   try {
     return AsnConvert.parse(toArrayBuffer(extension.value), type)
   } catch (error) {
-    throw new X509Error(`Invalid ${name} extension`, { cause: error })
+    throw new X509Error(`Invalid ${name} extension`, {
+      code: 'invalid_format',
+      path: ['extensions', name],
+      context: { format: 'der' },
+      cause: error,
+    })
   }
 }
 
