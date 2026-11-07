@@ -7,9 +7,6 @@ import z from 'zod'
 /** The media type of an SD-JWT VC. */
 export const SD_JWT_VC_TYP = 'dc+sd-jwt'
 
-/** The media type SD-JWT VC used before draft 06, still accepted when verifying. */
-export const SD_JWT_VC_LEGACY_TYP = 'vc+sd-jwt'
-
 /**
  * The claims of an SD-JWT VC that must not be selectively disclosed. The verifier relies on them to
  * decide whether to accept the credential at all, so a holder must not be able to leave them out.
@@ -35,7 +32,7 @@ export const SD_JWT_VC_NON_SELECTIVELY_DISCLOSABLE_CLAIMS = [
 export const zSdJwtVcHeader = z
   .object({
     ...zJwtHeader.shape,
-    typ: zTyp(SD_JWT_VC_TYP, SD_JWT_VC_LEGACY_TYP),
+    typ: zTyp(SD_JWT_VC_TYP),
   })
   .loose()
 

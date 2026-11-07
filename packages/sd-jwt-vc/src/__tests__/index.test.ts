@@ -241,12 +241,13 @@ describe('App', () => {
   test.each([['statuslist+jwt'], ['vc+sd-jwt'], ['JWT'], [undefined]])(
     'rejects a JWT of the issuer with the typ %s, as it is no SD-JWT VC',
     async (typ) => {
-      const { signer, verifier } = createSignerVerifier()
-      const issuer = new SdJwtVcInstance({ signer, signAlg: 'EdDSA', hasher: digest, saltGenerator: generateSalt })
-      const statusListFetcher = vi.fn(async () => statusListJWT)
+      const { signJws, verifyJws } = createSignerVerifier()
+      // An SD-JWT VC issuer refuses these headers, a plain SD-JWT issuer does not
+      const issuer = new SdJwtVcIssuer({ signJws, signAlg: 'EdDSA', hasher: digest, saltGenerator: generateSalt })
+      const statusListFetcher = vi.fn(async () => statusListJwt)
       const vctFetcher = vi.fn(async () => undefined)
       const sdjwt = new SdJwtVcInstance({
-        verifier,
+        verifyJws,
         hasher: digest,
         statusListFetcher,
         loadTypeMetadataFormat: true,
@@ -258,13 +259,11 @@ describe('App', () => {
         { header: { typ } }
       )
 
-      await expect(sdjwt.verify(credential)).rejects.toMatchObject({
-        code: 'INVALID_SD_JWT',
-        message: `Invalid typ header '${typ}': it must be 'dc+sd-jwt'`,
-      })
+      const invalidTyp = { issues: [expect.objectContaining({ code: 'invalid_typ', path: ['typ'] })] }
+      await expect(sdjwt.verify(credential)).rejects.toMatchObject(invalidTyp)
       const result = await sdjwt.safeVerify(credential)
-      expect(result.success ? [] : result.errors.map((e) => e.code)).toEqual(['INVALID_SD_JWT'])
-      await expect(sdjwt.getVct(credential)).rejects.toThrowError('Invalid typ header')
+      expect(result.success ? [] : result.errors.map((e) => e.code)).toEqual(['INVALID_JWT_FORMAT'])
+      await expect(sdjwt.getVct(credential)).rejects.toMatchObject(invalidTyp)
       expect(statusListFetcher).not.toHaveBeenCalled()
       expect(vctFetcher).not.toHaveBeenCalled()
     }
@@ -272,9 +271,9 @@ describe('App', () => {
 
   // SD-JWT VC draft 23, Section 2.2.1: the issuer MUST include the typ header
   test('refuses to issue without the typ header', async () => {
-    const { signer } = createSignerVerifier()
+    const { signJws } = createSignerVerifier()
     const issuer = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
       hasher: digest,
       saltGenerator: generateSalt,
@@ -288,10 +287,11 @@ describe('App', () => {
 
   // RFC 7515 Section 4.1.9: the typ may carry the application/ prefix, and media types are case-insensitive
   test.each([['application/dc+sd-jwt'], ['DC+SD-JWT']])('accepts the typ %s', async (typ) => {
-    const { signer, verifier } = createSignerVerifier()
-    const issuer = new SdJwtVcInstance({ signer, signAlg: 'EdDSA', hasher: digest, saltGenerator: generateSalt })
-    const sdjwt = new SdJwtVcInstance({ verifier, hasher: digest })
-    const credential = await issuer.issue({ iat, iss, vct }, undefined, { header: { typ } })
+    const { signJws, verifyJws } = createSignerVerifier()
+    const issuer = new SdJwtVcInstance({ signJws, signAlg: 'EdDSA', hasher: digest, saltGenerator: generateSalt })
+    const sdjwt = new SdJwtVcInstance({ verifyJws, hasher: digest })
+    // The header is typed with the typ as the schema expects it, not in the other forms it accepts
+    const credential = await issuer.issue({ iat, iss, vct }, undefined, { header: { typ: typ as 'dc+sd-jwt' } })
 
     await expect(sdjwt.verify(credential)).resolves.toMatchObject({ header: { typ } })
     await expect(sdjwt.safeVerify(credential)).resolves.toMatchObject({ success: true })

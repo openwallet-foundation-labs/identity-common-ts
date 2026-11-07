@@ -749,7 +749,7 @@ export class SdJwtInstance<
   }
 
   /** Verifies the signature over the issuer-signed JWT. The claims are verified once disclosed. */
-  private async verifyIssuerSignedJwt(sdjwt: SdJwt<HeaderSchema, BaseSchema>, options?: VerifierOptions) {
+  protected async verifyIssuerSignedJwt(sdjwt: SdJwt<HeaderSchema, BaseSchema>, options?: VerifierOptions) {
     if (!sdjwt.jwt) {
       throw new SdJwtError('Invalid SD JWT', { code: 'INVALID_SD_JWT' })
     }

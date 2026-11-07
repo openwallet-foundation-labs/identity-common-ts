@@ -30,6 +30,7 @@ import {
   type SdJwtCompact,
   SdJwtError,
   SdJwtInstance,
+  type SdJwtIssuePayload,
   toJwtTimeClaimError,
   unpackObj,
   type VerificationError,
@@ -139,10 +140,10 @@ export class SdJwtVcInstance<
    * Issues the SD-JWT-VC like `SdJwtInstance.issue`, but refuses the `omitTyp` option: the issuer MUST include the
    * `typ` header (SD-JWT VC draft 23, Section 2.2.1), and an SD-JWT-VC without it does not verify.
    */
-  async issue<Payload extends SdJwtVcPayload>(
+  async issue<Payload extends SdJwtIssuePayload<DecodedPayloadSchema>>(
     payload: Payload,
     disclosureFrame?: DisclosureFrame<Payload>,
-    options?: { header?: object }
+    options?: Parameters<SdJwtInstance<HeaderSchema, DecodedPayloadSchema>['issue']>[2]
   ): Promise<SdJwtCompact> {
     if (this.userConfig.omitTyp) {
       throw new SdJwtError(`An SD-JWT-VC must have the typ header '${this.type}', so omitTyp is not allowed`)
@@ -447,7 +448,7 @@ export class SdJwtVcInstance<
   async verifyTypeMetadata(
     encodedSdJwt: string,
     typeMetadata?: ResolvedTypeMetadata | TypeMetadataFormat,
-    options?: T & VerifierOptions
+    options?: VerifierOptions
   ): Promise<TypeMetadataVerificationResult> {
     const sdjwt = await this.decodeForTypeMetadata(encodedSdJwt)
 
@@ -517,17 +518,13 @@ export class SdJwtVcInstance<
    * @param options - Verification options for the signature check, e.g. `allowedIssuerAlgorithms`
    * @returns
    */
-  async getVct(encodedSdJwt: string): Promise<ResolvedTypeMetadata | undefined> {
-    const { payload, header } = await SdJwt.extractJwt(encodedSdJwt, {
-      headerSchema: zSdJwtVcHeader,
-      payloadSchema: zSdJwtVcPayload,
-    })
+  async getVct(encodedSdJwt: string, options?: VerifierOptions): Promise<ResolvedTypeMetadata | undefined> {
+    const sdjwt = await this.decodeForTypeMetadata(encodedSdJwt)
+    // The vct is fetched, so it has to be the issuer's (RFC 9901 Section 7.1 step 2): otherwise anyone could make the
+    // verifier send requests to a URL of their choice.
+    await this.verifyIssuerSignedJwt(sdjwt, options)
 
-    if (!payload || !header) {
-      throw new SdJwtError('JWT payload is missing')
-    }
-
-    return this.resolveTypeMetadata(payload)
+    return this.resolveTypeMetadata(sdjwt.jwt?.payload as SdJwtVcDecodedPayload)
   }
 
   /**

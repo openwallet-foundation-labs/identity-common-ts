@@ -554,11 +554,10 @@ describe('App', () => {
 
   test('getVct and verifyTypeMetadata fetch no type metadata of an SD-JWT VC with an invalid signature', async () => {
     const vctFetcher = vitest.fn(async () => undefined)
-    const sdjwtWithFetcher = new SdJwtVcInstance({ verifier, hasher: digest, vctFetcher })
+    const sdjwtWithFetcher = new SdJwtVcInstance({ verifyJws, hasher: digest, vctFetcher })
     // Signed with a key the verifier does not trust, so the vct in it is chosen by whoever signed it
-    const { privateKey: untrustedKey } = Crypto.generateKeyPairSync('ed25519')
     const untrustedIssuer = new SdJwtVcInstance({
-      signer: async (data: string) => Crypto.sign(null, Buffer.from(data), untrustedKey).toString('base64url'),
+      signJws: createTestKey().signJws,
       signAlg: 'EdDSA',
       hasher: digest,
       saltGenerator: generateSalt,
@@ -577,7 +576,7 @@ describe('App', () => {
     const encodedSdjwt = await sdjwt.issue({ iat, iss, vct, ...claims })
 
     await expect(sdjwt.getVct(encodedSdjwt, { allowedIssuerAlgorithms: ['ES256'] })).rejects.toThrowError(
-      'Disallowed alg EdDSA'
+      "The JWS uses alg 'EdDSA', but the allowed algorithms are 'ES256'."
     )
   })
 
