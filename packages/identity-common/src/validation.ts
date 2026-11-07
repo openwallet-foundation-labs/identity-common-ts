@@ -145,8 +145,13 @@ export interface ValidationIssueContexts {
   /** The signer, e.g. the subject of its certificate */
   untrusted_signer: { subject?: string }
   invalid_typ: { expected: string[]; actual: unknown }
-  expired: { expiredAt: Date }
-  not_yet_valid: { validFrom: Date }
+  /**
+   * When the value expired. A time check may add what it compared: the time it checked at (`now`), the
+   * clock skew it allowed, and the maximum age when the value is too old rather than past its expiry
+   */
+  expired: { expiredAt: Date; now?: Date; skewSeconds?: number; maxAgeSeconds?: number }
+  /** When the value becomes valid, and what a time check compared, as for `expired` */
+  not_yet_valid: { validFrom: Date; now?: Date; skewSeconds?: number }
   expires_before_issued: { issuedAt: Date; expiresAt: Date }
   claim_value_mismatch: { expected: unknown[]; actual: unknown }
   /** The header parameter that `crit` lists, when the issue is about one */

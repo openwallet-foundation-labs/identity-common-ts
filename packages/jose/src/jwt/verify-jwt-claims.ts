@@ -99,8 +99,9 @@ type ClaimIssues = ValidationIssues<JoseValidationIssue['code']>
  *
  * @throws JoseError with an issue for each claim that does not verify: `claim_missing` for a
  *   required claim that is absent, `claim_value_mismatch` for one that is not the expected value,
- *   `expired` or `not_yet_valid` for a token outside its validity window, and `invalid_type` for a
- *   time claim that is not a NumericDate.
+ *   `expired` or `not_yet_valid` for a token outside its validity window, with the `now` and
+ *   `skewSeconds` (and `maxAgeSeconds`) it was verified with, and `invalid_type` for a time claim that
+ *   is not a NumericDate.
  * @throws JoseError with an `invalid_argument` issue if `now` is not a valid date, or `skewSeconds` or
  *   `maxAgeSeconds` is not a finite number of at least 0, with the option as the `argument`.
  */
@@ -170,7 +171,7 @@ export function verifyJwtClaims(
       code: 'expired',
       path: ['exp'],
       message: `The 'exp' claim '${formatNumericDate(expirationTime)}' is in the past (compared to '${now.toISOString()}')`,
-      context: { expiredAt: secondsToDate(expirationTime) },
+      context: { expiredAt: secondsToDate(expirationTime), now, skewSeconds },
     })
   }
 
@@ -189,7 +190,7 @@ export function verifyJwtClaims(
         code: 'expired',
         path: ['iat'],
         message: `The 'iat' claim '${formatNumericDate(issuedAt)}' is more than ${maxAgeSeconds} seconds in the past (compared to '${now.toISOString()}')`,
-        context: { expiredAt: secondsToDate(issuedAt + maxAgeSeconds) },
+        context: { expiredAt: secondsToDate(issuedAt + maxAgeSeconds), now, skewSeconds, maxAgeSeconds },
       })
     }
   }
@@ -316,7 +317,7 @@ function verifyClaimNotInFuture(
       code: 'not_yet_valid',
       path: [claim],
       message: `The '${claim}' claim '${formatNumericDate(seconds)}' is in the future (compared to '${now.toISOString()}')`,
-      context: { validFrom: secondsToDate(seconds) },
+      context: { validFrom: secondsToDate(seconds), now, skewSeconds },
     })
   }
 }

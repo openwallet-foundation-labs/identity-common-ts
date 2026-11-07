@@ -34,7 +34,7 @@ describe('claims that do not verify', () => {
     )
 
     expect(error).toBeInstanceOf(JoseError)
-    expect((error as JoseError).issues).toMatchObject([
+    expect((error as JoseError).issues.slice(0, 3)).toMatchObject([
       {
         code: 'claim_value_mismatch',
         path: ['iss'],
@@ -46,8 +46,11 @@ describe('claims that do not verify', () => {
         path: ['aud'],
         context: { expected: ['https://b.example'], actual: ['https://a.example'] },
       },
-      { code: 'expired', path: ['exp'], context: { expiredAt: new Date(exp * 1000) } },
-      { code: 'not_yet_valid', path: ['nbf'], context: { validFrom: new Date(nbf * 1000) } },
+    ])
+    // The time checks report what they compared, with the default skew of 30 seconds
+    expect((error as JoseError).issues.slice(3).map(({ code, path, context }) => ({ code, path, context }))).toEqual([
+      { code: 'expired', path: ['exp'], context: { expiredAt: new Date(exp * 1000), now, skewSeconds: 30 } },
+      { code: 'not_yet_valid', path: ['nbf'], context: { validFrom: new Date(nbf * 1000), now, skewSeconds: 30 } },
     ])
   })
 
@@ -74,7 +77,10 @@ describe('claims that do not verify', () => {
     const iat = dateToSeconds(now) - 3600
     const error = errorOf(() => verifyJwtClaims({ iat }, { now, skewSeconds: 0, maxAgeSeconds: 60 }))
 
-    expect((error as JoseError).findIssue('expired')?.context.expiredAt).toEqual(new Date((iat + 60) * 1000))
+    expect((error as JoseError).findIssue('expired')).toMatchObject({
+      path: ['iat'],
+      context: { expiredAt: new Date((iat + 60) * 1000), now, skewSeconds: 0, maxAgeSeconds: 60 },
+    })
   })
 })
 

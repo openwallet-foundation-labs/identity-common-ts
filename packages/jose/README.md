@@ -167,7 +167,8 @@ Every error of this package is a `JoseError`, which extends `IdentityError` from
 | `invalid_format` | the token is not well-formed: not a compact JWS or JWT, or a part that is not valid base64url, UTF-8 or JSON | the part: `[]`, `protected`, `payload`, `signature` | `format`: `jws`, `jwt`, `json` or `base64url` |
 | a schema code, e.g. `invalid_typ`, `invalid_type`, `missing_value` | the header or payload does not match its schema | the member | see `@owf/identity-common` |
 | `invalid_crit`, `unsupported_crit` | `crit` does not verify | `crit` | `parameter` |
-| `expired`, `not_yet_valid`, `claim_missing`, `claim_value_mismatch`, … | a claim does not verify | the claim | e.g. `expiredAt` |
+| `expired`, `not_yet_valid` | a time claim does not verify, or the token is older than `maxAgeSeconds` (`expired` at `iat`) | the claim | `expiredAt` or `validFrom`, with the `now`, `skewSeconds` and `maxAgeSeconds` it was verified with |
+| `claim_missing`, `claim_value_mismatch` | a claim is missing or is not the expected value | the claim | `expected`, `actual` for a mismatch |
 | `invalid_signature` | the signature does not verify, or the verification callback throws, with what it threw as `cause` | `[]` | `alg` |
 | `invalid_value` | the `alg` is not allowed, or the key it was verified with does not fit it | `alg`, or the member of the key, e.g. `jwk.crv` | `allowed` |
 | `key_not_found` | the header does not identify exactly one signer, or a JWK Set has no single key for the `kid` | `[]` or `kid` | `kid` |
