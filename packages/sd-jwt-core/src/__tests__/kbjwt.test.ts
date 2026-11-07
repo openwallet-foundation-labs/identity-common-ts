@@ -2,6 +2,8 @@ import {
   JoseAlgorithmNotAllowedError,
   JoseSignatureVerificationError,
   JoseValidationError,
+  type Jwk,
+  type SignJwsCallback,
   type VerifyJwsCallback,
 } from '@owf/jose'
 import { describe, expect, test, vi } from 'vitest'
@@ -9,7 +11,7 @@ import { Jwt } from '../jwt'
 import { KbJwt } from '../kbjwt'
 import { KB_JWT_TYP } from '../types'
 import { JwtTimeClaimError, SdJwtError } from '../utils'
-import { validationIssue } from './helpers/issues'
+import { claimIssue, validationIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
 const kbPayload = {
@@ -183,6 +185,19 @@ describe('KB JWT', () => {
     ).rejects.toThrow('was not verified with the key in the cnf claim')
   })
 
+  test('verify compares a cnf key of a type RFC 7638 has no thumbprint members for by all its members', async () => {
+    const akpJwk = { kty: 'AKP', alg: 'ML-DSA-44', pub: 'bWwtZHNhLXB1YmxpYy1rZXk' }
+    // The callbacks stand in for ML-DSA, which only the callback implements
+    const signJws: SignJwsCallback = () => ({ signature: 'c2lnbmF0dXJl', signerJwk: akpJwk })
+    const verifyJws: VerifyJwsCallback = () => ({ verified: true, signerJwk: akpJwk })
+    const kbJwt = new KbJwt({ header: { typ: KB_JWT_TYP }, payload: kbPayload })
+    const decoded = KbJwt.fromKbEncode(await kbJwt.sign({ signJws, signer: { method: 'custom', alg: 'ML-DSA-44' } }))
+    const verify = (jwk: Jwk) => decoded.verifyKb({ verifyJws, sdJwtPayload: { cnf: { jwk } }, nonce: 'nonce' })
+
+    await expect(verify(akpJwk)).resolves.toHaveProperty('payload')
+    await expect(verify({ ...akpJwk, pub: 'b3RoZXIta2V5' })).rejects.toThrow(JoseSignatureVerificationError)
+  })
+
   test('verify fails with a different nonce', async () => {
     const { key, decoded, sdJwtPayload } = await createSignedKbJwt()
 
@@ -254,7 +269,7 @@ describe('KB JWT', () => {
     // exp (1000) is only one second before the current date (1001)
     await expect(
       decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload, nonce: 'nonce', now: new Date(1001 * 1000) })
-    ).rejects.toThrow(`The 'exp' claim`)
+    ).rejects.toEqual(claimIssue('exp', 'expired'))
   })
 
   test('verify succeeds for expired exp within the allowed skew', async () => {

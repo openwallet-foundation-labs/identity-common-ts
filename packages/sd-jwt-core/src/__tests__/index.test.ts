@@ -1,13 +1,19 @@
 import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
 import { base64url, nowInSeconds } from '@owf/identity-common'
-import { JoseValidationError, type Jwk, type SignJwsCallback, type VerifyJwsCallback } from '@owf/jose'
+import {
+  calculateJwkThumbprint,
+  JoseValidationError,
+  type Jwk,
+  type SignJwsCallback,
+  type VerifyJwsCallback,
+} from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { SdJwtGeneralJsonInstance, SdJwtInstance, type SdJwtPayload } from '../index'
-import type { VerifierOptions } from '../jwt'
+import { Jwt, type VerifierOptions } from '../jwt'
 import { KbJwt } from '../kbjwt'
 import { KB_JWT_TYP, type VerificationErrorCode } from '../types'
-import { Disclosure, JwtTimeClaimError } from '../utils'
+import { Disclosure, JwtTimeClaimError, SdJwtError } from '../utils'
 import { claimIssue, validationIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
@@ -751,6 +757,156 @@ describe('index', () => {
     }
   })
 
+  test('safeVerify - an error thrown by a verify callback keeps only the code it carries', async () => {
+    const { presentation, options, verifyJws } = await createKeyBoundPresentation()
+    // e.g. a trust chain the callback verified has expired, while the credential has not
+    const throwingVerifyJws: VerifyJwsCallback = () => {
+      throw new JoseValidationError('Invalid trust chain', [
+        {
+          severity: 'error',
+          code: 'expired',
+          path: ['exp'],
+          message: 'The entity statement has expired',
+          context: { expiredAt: new Date() },
+        },
+      ])
+    }
+
+    const issuerResult = await new SdJwtInstance({ hasher: digest, verifyJws: throwingVerifyJws }).safeVerify(
+      presentation,
+      options
+    )
+    expect(issuerResult.errors?.map((e) => e.code)).toEqual(['UNKNOWN_ERROR'])
+
+    const keyBindingResult = await new SdJwtInstance({
+      hasher: digest,
+      verifyJws,
+      verifyKbJws: throwingVerifyJws,
+    }).safeVerify(presentation, options)
+    expect(keyBindingResult.errors?.map((e) => e.code)).toEqual(['UNKNOWN_ERROR'])
+
+    const codedVerifyJws: VerifyJwsCallback = () => {
+      throw new SdJwtError('The issuer is not trusted', { code: 'INVALID_ISSUER' })
+    }
+    const codedResult = await new SdJwtInstance({ hasher: digest, verifyJws: codedVerifyJws }).safeVerify(
+      presentation,
+      options
+    )
+    expect(codedResult.errors?.map((e) => e.code)).toEqual(['INVALID_ISSUER'])
+  })
+
+  test('safeVerify - reports a key binding JWT that does not decode as an invalid key binding', async () => {
+    const issuer = createTestKey()
+    const holder = createTestKey()
+    const sdjwt = new SdJwtInstance({
+      signJws: issuer.signJws,
+      signAlg: 'EdDSA',
+      verifyJws: issuer.verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      verifyKbJws: holder.verifyJws,
+    })
+    const now = nowInSeconds()
+    const credential = await sdjwt.issue({ foo: 'bar', iat: now, cnf: { jwk: holder.publicJwk } }, { _sd: ['foo'] })
+    const sdHash = base64url.encode(await digest(credential, 'sha-256'))
+    const kbJwt = await new Jwt({
+      header: { typ: 'JWT' },
+      payload: { iat: now, aud: 'aud', nonce: 'nonce', sd_hash: sdHash },
+    }).sign({ signJws: holder.signJws, signer: { method: 'custom', alg: 'EdDSA' } })
+    const presentation = `${credential}${kbJwt}`
+
+    await expect(sdjwt.verify(presentation, { keyBindingNonce: 'nonce' })).rejects.toEqual(
+      validationIssue(['kbJwt', 'typ'], 'invalid_typ')
+    )
+    const result = await sdjwt.safeVerify(presentation, { keyBindingNonce: 'nonce' })
+    expect(result.errors?.map((e) => e.code)).toEqual(['KEY_BINDING_SIGNATURE_INVALID'])
+  })
+
+  test('safeVerify - reports a disclosure that no digest references as an invalid SD-JWT', async () => {
+    const { signJws, verifyJws } = createTestKey()
+    const sdjwt = new SdJwtInstance({
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+    })
+    const credential = await sdjwt.issue({ foo: 'bar', iat: nowInSeconds() }, { _sd: ['foo'] })
+    const unreferenced = new Disclosure(['salt', 'baz', 'qux']).encode()
+
+    const result = await sdjwt.safeVerify(`${credential}${unreferenced}~`)
+    expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_SD_JWT'])
+  })
+
+  test('safeVerify - rejects a key-bound presentation from which a disclosure was dropped', async () => {
+    const issuer = createTestKey()
+    const holder = createTestKey()
+    const sdjwt = new SdJwtInstance({
+      signJws: issuer.signJws,
+      signAlg: 'EdDSA',
+      verifyJws: issuer.verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      signKbJws: holder.signJws,
+      verifyKbJws: holder.verifyJws,
+      kbSignAlg: 'EdDSA',
+    })
+    const now = nowInSeconds()
+    const credential = await sdjwt.issue({ a: 1, b: 2, iat: now, cnf: { jwk: holder.publicJwk } }, { _sd: ['a', 'b'] })
+    const presentation = await sdjwt.present(
+      credential,
+      { a: true, b: true },
+      { kb: { payload: { iat: now, aud: 'aud', nonce: 'nonce' } } }
+    )
+    // The sd_hash of the key binding JWT covers the disclosures the holder presented
+    const [jwt, first, , kbJwt] = presentation.split('~')
+    const dropped = [jwt, first, kbJwt].join('~')
+
+    await expect(sdjwt.safeVerify(presentation, { keyBindingNonce: 'nonce' })).resolves.toMatchObject({ success: true })
+    const result = await sdjwt.safeVerify(dropped, { keyBindingNonce: 'nonce' })
+    expect(result.errors?.map((e) => e.code)).toEqual(['KEY_BINDING_SD_HASH_INVALID'])
+  })
+
+  test('safeVerify - verifies a key binding JWT against the jkt of the cnf claim', async () => {
+    const issuer = createTestKey()
+    const holder = createTestKey()
+    const sdjwt = new SdJwtInstance({
+      signJws: issuer.signJws,
+      signAlg: 'EdDSA',
+      verifyJws: issuer.verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      signKbJws: holder.signJws,
+      verifyKbJws: holder.verifyJws,
+      kbSignAlg: 'EdDSA',
+    })
+    const now = nowInSeconds()
+    const present = async (jwk: Jwk) => {
+      const jkt = await calculateJwkThumbprint({ jwk, hashAlgorithm: 'sha-256', hashCallback: digest })
+      const credential = await sdjwt.issue({ foo: 'bar', iat: now, cnf: { jkt } }, { _sd: ['foo'] })
+      return sdjwt.present(credential, { foo: true }, { kb: { payload: { iat: now, aud: 'aud', nonce: 'nonce' } } })
+    }
+
+    const bound = await sdjwt.safeVerify(await present(holder.publicJwk), { keyBindingNonce: 'nonce' })
+    expect(bound.success).toBe(true)
+
+    const otherKey = await sdjwt.safeVerify(await present(createTestKey().publicJwk), { keyBindingNonce: 'nonce' })
+    expect(otherKey.errors?.map((e) => e.code)).toEqual(['KEY_BINDING_SIGNATURE_INVALID'])
+  })
+
+  test('safeVerify - rejects a DID kid that is not of the selectively disclosed iss', async () => {
+    const { signJws, verifyJws } = createTestKey()
+    const sdjwt = new SdJwtInstance({ signJws, verifyJws, hasher: digest, saltGenerator: generateSalt })
+    const credential = await sdjwt.issue(
+      { iss: 'did:example:victim', iat: nowInSeconds() },
+      { _sd: ['iss'] },
+      { signer: { method: 'did', alg: 'EdDSA', didUrl: 'did:example:attacker#k' } }
+    )
+
+    const result = await sdjwt.safeVerify(credential)
+    expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_SIGNATURE'])
+  })
+
   test('safeVerify - disallowed algorithm error', async () => {
     const { signJws, verifyJws } = createTestKey()
     const sdjwt = new SdJwtInstance({
@@ -1205,6 +1361,17 @@ describe('critical header parameters (RFC 7515 Section 4.1.11)', () => {
     await expect(sdjwt.verify(credential)).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))
     const result = await sdjwt.safeVerify(credential)
     expect(result.success).toBe(false)
+    expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_SIGNATURE'])
+  })
+
+  test('safeVerify reports an invalid crit found when decoding with the code of a crit that is not understood', async () => {
+    const { verifyJws } = createTestKey()
+    const sdjwt = new SdJwtInstance({ verifyJws, hasher: digest })
+    const encode = (value: unknown) => base64url.encode(new TextEncoder().encode(JSON.stringify(value)))
+    // A registered header parameter must not be listed in crit
+    const credential = `${encode({ alg: 'EdDSA', crit: ['alg'] })}.${encode({ iat: nowInSeconds() })}.c2lnbmF0dXJl~`
+
+    const result = await sdjwt.safeVerify(credential)
     expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_SIGNATURE'])
   })
 

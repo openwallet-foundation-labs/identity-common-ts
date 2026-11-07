@@ -310,7 +310,7 @@ describe('JWT', () => {
 
     await jwt.sign({ signJws, signer })
     await expect(jwt.verify({ verifyJws, signer }, { skewSeconds: 2 })).resolves.toBeDefined()
-    await expect(jwt.verify({ verifyJws, signer }, { skewSeconds: 0 })).rejects.toThrow('is in the past')
+    await expect(jwt.verify({ verifyJws, signer }, { skewSeconds: 0 })).rejects.toEqual(claimIssue('exp', 'expired'))
   })
 
   test('verify with expectedIssuer', async () => {

@@ -8,7 +8,7 @@ const isSameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean
   a.length === b.length && a.every((value, index) => value === b[index])
 
 /** Same key when the RFC 7638 thumbprint members match, or all members for key types RFC 7638 doesn't cover. */
-const isSameKey = (a: Jwk, b: Jwk): boolean => {
+export const isSameJwk = (a: Jwk, b: Jwk): boolean => {
   const componentsA = zJwkThumbprintComponents.safeParse(a)
   const componentsB = zJwkThumbprintComponents.safeParse(b)
   if (componentsA.success && componentsB.success) {
@@ -69,7 +69,7 @@ export function assertHeaderIdentifiesSigner(
     )
   }
 
-  if (header.jwk !== undefined && signerHeader.jwk !== undefined && !isSameKey(header.jwk, signerHeader.jwk)) {
+  if (header.jwk !== undefined && signerHeader.jwk !== undefined && !isSameJwk(header.jwk, signerHeader.jwk)) {
     throw new JoseInvalidArgumentError(
       'Unable to sign the JWS, the jwk in the header is not the public key of the signer.'
     )

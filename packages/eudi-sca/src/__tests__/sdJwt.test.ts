@@ -51,6 +51,7 @@ suite('createKbJwt', () => {
 
     await createKbJwt(options, mockCtx)
 
+    expect(signSpy).toHaveBeenCalledWith(mockCtx.signing)
     expect(kbJwt.payload).toEqual({
       iat: expect.any(Number),
       aud: 'test-audience',

@@ -459,6 +459,8 @@ export class SdJwtVcInstance<
   /**
    * Verifies the claims of an SD-JWT VC against its type metadata.
    *
+   * Verify the SD-JWT VC first, as without `typeMetadata` this fetches the `vct` URL of the token it is given.
+   *
    * @param encodedSdJwt The encoded SD-JWT VC or presentation.
    * @param typeMetadata The type metadata to verify against. Type metadata that extends other type metadata is
    * resolved first. When not provided, the type metadata of the SD-JWT VC is fetched with `getVct`, which verifies
@@ -536,6 +538,8 @@ export class SdJwtVcInstance<
    * are not validated.
    *
    * It may return `undefined` if the fetcher returned an undefined value (instead of throwing an error).
+   *
+   * Verify the SD-JWT VC first, as this fetches the `vct` URL of the token it is given.
    *
    * @param encodedSdJwt
    * @param options - Verification options for the signature check, e.g. `allowedIssuerAlgorithms`
@@ -890,6 +894,10 @@ export class SdJwtVcInstance<
         // options apply to the claims: the other options, such as the expected audience, are about the
         // credential.
         const timeOptions = getJwtTimeValidationOptions(options)
+        // An option the call leaves undefined does not remove the one of the instance
+        const statusListJwtVerification = Object.fromEntries(
+          Object.entries(options?.statusListJwtVerification ?? {}).filter(([, value]) => value !== undefined)
+        )
         let statusListJwt: DecodeStatusListJwtResult | undefined
         let verified: StatusValidatorContext['statusListJwt']
         let status: number
@@ -902,7 +910,7 @@ export class SdJwtVcInstance<
           const { statusList, header, payload } = await verifyStatusListJwt({
             maxDecompressedBytes,
             ...this.userConfig.statusListJwtVerification,
-            ...options?.statusListJwtVerification,
+            ...statusListJwtVerification,
             jwt: encodedStatusListJwt,
             uri,
             verifyJwsCallback,
@@ -928,7 +936,6 @@ export class SdJwtVcInstance<
   }
 
   public config(newConfig: SdJwtVcConfig) {
-    this.userConfig = { ...this.userConfig, ...newConfig }
     super.config(newConfig)
   }
 }

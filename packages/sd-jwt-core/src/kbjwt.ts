@@ -1,6 +1,7 @@
 import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
 import {
   calculateJwkThumbprint,
+  isSameJwk,
   JoseSignatureVerificationError,
   JoseValidationError,
   type Jwk,
@@ -8,7 +9,6 @@ import {
   type JwsSignerWithJwk,
   type JwtConfirmation,
   type VerifyJwsCallback,
-  zJwkThumbprintComponents,
   zJwtConfirmation,
 } from '@owf/jose'
 import type z from 'zod'
@@ -46,15 +46,6 @@ const keyBindingSignerFromConfirmation = (cnf: JwtConfirmation, alg: string): Jw
 /** The RFC 7638 SHA-256 thumbprint of a key, which is what the `jkt` of a `cnf` claim holds. */
 const jwkSha256Thumbprint = (jwk: Jwk, hasher: Hasher) =>
   calculateJwkThumbprint({ jwk, hashAlgorithm: 'sha-256', hashCallback: hasher })
-
-/** Whether two JWKs are the same key: whether the members their thumbprint is computed over match. */
-const isSameKey = (a: unknown, b: unknown) => {
-  const componentsA = zJwkThumbprintComponents.safeParse(a)
-  const componentsB = zJwkThumbprintComponents.safeParse(b)
-  return (
-    componentsA.success && componentsB.success && JSON.stringify(componentsA.data) === JSON.stringify(componentsB.data)
-  )
-}
 
 export interface VerifyKbJwtOptions {
   /** Verifies the signature of the key binding JWT. */
@@ -173,7 +164,7 @@ export class KbJwt<
 
     // The callback is told which key to verify against, but whether it did is only known from the key
     // it reports. A key binding JWT signed by any other key does not show possession of the bound key.
-    if (cnf.jwk && !isSameKey(result.signer.publicJwk, cnf.jwk)) {
+    if (cnf.jwk && !isSameJwk(result.signer.publicJwk, cnf.jwk)) {
       throw new JoseSignatureVerificationError(
         'Verify Error: the Key Binding JWT was not verified with the key in the cnf claim of the SD-JWT.'
       )

@@ -1,4 +1,4 @@
-import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
+import { type BaseSchema, parseWithErrorHandling, prefixIssuePaths } from '@owf/identity-common'
 import { JoseValidationError } from '@owf/jose'
 import type z from 'zod'
 import { createHashMapping, type DecodeJwtOptions, getSdAlgAndPayload, splitSdJwt, unpack } from './decode'
@@ -110,7 +110,7 @@ export class SdJwt<
     const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
 
     const jwt = SdJwt.extractJwtFromParts(encodedJwt, options)
-    const kbJwt = encodedKeyBindingJwt ? KbJwt.fromKbEncode(encodedKeyBindingJwt) : undefined
+    const kbJwt = encodedKeyBindingJwt ? SdJwt.decodeKbJwt(encodedKeyBindingJwt) : undefined
 
     const { _sd_alg } = getSdAlgAndPayload(jwt.payload as Record<string, unknown>, options?.allowedHashAlgorithms)
 
@@ -122,6 +122,16 @@ export class SdJwt<
       jwt,
       disclosures,
       kbJwt,
+    }
+  }
+
+  /** Decodes the key binding JWT, with its issues under `kbJwt` to tell them from those of the issuer-signed JWT. */
+  private static decodeKbJwt(encodedKbJwt: string): KbJwt {
+    try {
+      return KbJwt.fromKbEncode(encodedKbJwt)
+    } catch (error) {
+      if (!(error instanceof JoseValidationError)) throw error
+      throw new JoseValidationError('Invalid Key Binding JWT', prefixIssuePaths('kbJwt', error.issues))
     }
   }
 

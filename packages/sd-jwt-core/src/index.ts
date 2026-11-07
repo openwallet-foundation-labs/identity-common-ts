@@ -460,16 +460,28 @@ const codeOf = (error: Error): VerificationErrorCode | undefined =>
   error instanceof SdJwtError || error instanceof JwtTimeClaimError ? error.code : undefined
 
 /**
+ * The code of an error the verification callback threw, which `@owf/jose` reports as a signature that
+ * did not verify with the thrown error as its cause. Only a code the callback set is kept: the issues of
+ * its error are about what the callback verified, such as a trust chain, not about this JWT.
+ */
+const callbackErrorCode = (error: Error): VerificationErrorCode | undefined =>
+  error instanceof JoseSignatureVerificationError && error.cause !== undefined
+    ? (codeOf(ensureError(error.cause)) ?? 'UNKNOWN_ERROR')
+    : undefined
+
+/**
  * Maps a verification error onto an error code, without looking at its message: the code set where
  * the error was thrown wins, errors raised by `@owf/jose` are classified by their class, and a claim
- * failure by the code and path of its first issue. An error that is none of these, such as an error thrown by a
- * verification callback, is an `UNKNOWN_ERROR`.
+ * failure by the code and path of its first issue. An error thrown by a verification callback is an
+ * `UNKNOWN_ERROR`, unless it carries a code.
  */
-const exceptionToCode = (error: Error, depth = 0): VerificationErrorCode => {
-  const code = codeOf(error)
+const exceptionToCode = (error: Error): VerificationErrorCode => {
+  const code = codeOf(error) ?? callbackErrorCode(error)
   if (code) return code
+  if (error instanceof SdJwtError) return 'INVALID_SD_JWT'
 
-  // A claim or structure that does not validate is classified by its first error
+  // A claim or structure that does not validate is classified by its first error. A failed time check
+  // is a JwtTimeClaimError, which carries its code.
   if (error instanceof JoseValidationError) {
     const issue = error.issues.find((candidate) => candidate.severity === 'error')
     const claim = issue?.path[0]
@@ -479,11 +491,6 @@ const exceptionToCode = (error: Error, depth = 0): VerificationErrorCode => {
         return expectedClaimCode ?? 'UNKNOWN_ERROR'
       case 'claim_missing':
         return expectedClaimCode ?? 'MISSING_REQUIRED_CLAIMS'
-      case 'not_yet_valid':
-        return 'JWT_NOT_YET_VALID'
-      case 'expired':
-        // `@owf/jose` reports a token that is older than the maximum age as an expired `iat`
-        return claim === 'iat' ? 'JWT_TOO_OLD' : 'JWT_EXPIRED'
       // RFC 7515 Section 4.1.11: a JWS with a critical header parameter that is not understood is invalid
       case 'invalid_crit':
       case 'unsupported_crit':
@@ -491,13 +498,6 @@ const exceptionToCode = (error: Error, depth = 0): VerificationErrorCode => {
       default:
         return 'INVALID_JWT_FORMAT'
     }
-  }
-
-  // `@owf/jose` reports an error thrown by the verification callback as a signature that did not
-  // verify, with the thrown error as the cause. The code is that of what the callback threw. Bounded,
-  // so a cause chain that loops back on itself cannot hang the classification.
-  if (error instanceof JoseSignatureVerificationError && error.cause !== undefined && depth < 10) {
-    return exceptionToCode(ensureError(error.cause), depth + 1)
   }
 
   // Any other way the issuer-signed JWT does not verify: the signature, the algorithm or the signer
@@ -510,11 +510,22 @@ const exceptionToCode = (error: Error, depth = 0): VerificationErrorCode => {
 /**
  * Maps an error decoding an SD-JWT onto an error code. The JWTs in it are decoded by `@owf/jose`, so an
  * error it raises is a JWT that is not well-formed, or not the JWT it has to be: an
- * `INVALID_JWT_FORMAT`. Any other error is about the SD-JWT around them, such as its disclosures.
+ * `INVALID_JWT_FORMAT`, or an invalid key binding for the key binding JWT. An invalid `crit` has the
+ * code it has when the JWT is verified. Any other error is about the SD-JWT around them, such as its
+ * disclosures.
  */
-const decodeErrorToCode = (error: Error): VerificationErrorCode =>
-  codeOf(error) ??
-  (error instanceof JoseError || error instanceof JoseValidationError ? 'INVALID_JWT_FORMAT' : 'INVALID_SD_JWT')
+const decodeErrorToCode = (error: Error): VerificationErrorCode => {
+  const code = codeOf(error)
+  if (code) return code
+
+  if (error instanceof JoseValidationError) {
+    const issue = error.issues.find((candidate) => candidate.severity === 'error')
+    if (issue?.path[0] === 'kbJwt') return 'KEY_BINDING_SIGNATURE_INVALID'
+    if (issue?.code === 'invalid_crit') return 'INVALID_JWT_SIGNATURE'
+  }
+
+  return error instanceof JoseError || error instanceof JoseValidationError ? 'INVALID_JWT_FORMAT' : 'INVALID_SD_JWT'
+}
 
 /**
  * Issues, presents and verifies SD-JWTs in compact serialization.
@@ -922,11 +933,14 @@ export class SdJwtInstance<
         } catch (e) {
           const error = ensureError(e)
           // A failure that carries its own code keeps it: the sd_hash, and the time checks (iat, nbf,
-          // exp, maximum age) with their KEY_BINDING_JWT_* codes. An option the key binding JWT cannot
-          // be verified with, such as a maximum age of NaN, is a mistake of the caller rather than of
-          // the key binding JWT: an UNKNOWN_ERROR, as it is for the credential. Any other failure is
-          // reported as an invalid key binding.
-          const code = codeOf(error) ?? (error instanceof JoseInvalidArgumentError ? 'UNKNOWN_ERROR' : undefined)
+          // exp, maximum age) with their KEY_BINDING_JWT_* codes. An error thrown by the verification
+          // callback, and an option the key binding JWT cannot be verified with, such as a maximum age
+          // of NaN, are classified as they are for the credential. Any other failure is reported as an
+          // invalid key binding.
+          const code =
+            codeOf(error) ??
+            callbackErrorCode(error) ??
+            (error instanceof JoseInvalidArgumentError ? 'UNKNOWN_ERROR' : undefined)
           if (code === 'KEY_BINDING_SD_HASH_INVALID') {
             addError(code, error.message, (error as SdJwtError).details)
           } else {

@@ -28,3 +28,5 @@ Verification is stricter:
 - A key binding JWT without `iat`, `aud`, `nonce` or `sd_hash`, or with an empty one, can no longer be decoded. An empty `_sd_alg` or digest in `_sd` is rejected too.
 - A DID signer of the issuer-signed JWT must match `iss`, also when `iss` is selectively disclosed, and the issuer-signed JWT must not have `typ` `kb+jwt`.
 - `allowedDisclosureHashAlgorithms` also applies when verifying, and `safeVerify` rejects reserved claim names like `verify` does.
+
+`safeVerify` classifies an error thrown by a verification callback by the code the callback set, or as `UNKNOWN_ERROR`, for the issuer-signed JWT and the Key Binding JWT alike. It no longer reads the issues of a token the callback verified itself. A Key Binding JWT that doesn't decode has its issues under `kbJwt`, with the code `KEY_BINDING_SIGNATURE_INVALID`. A disclosure that isn't referenced gives `INVALID_SD_JWT`.

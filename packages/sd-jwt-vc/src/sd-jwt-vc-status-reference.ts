@@ -1,9 +1,4 @@
-export interface SdJwtVcStatusReference {
-  // REQUIRED. implementation according to https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-02.html
-  status_list: {
-    // REQUIRED. index in the list of statuses
-    idx: number
-    // REQUIRED. the reference to fetch the status list
-    uri: string
-  }
-}
+import type { StatusClaim } from '@owf/token-status-list'
+
+/** The `status` claim of an SD-JWT VC, which references its entry in a Status List Token. */
+export type SdJwtVcStatusReference = StatusClaim

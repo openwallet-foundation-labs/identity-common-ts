@@ -2,10 +2,17 @@ import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
 import { base64url } from '@owf/identity-common'
 import { JoseValidationError } from '@owf/jose'
-import { decodeStatusListJwt, StatusList, StatusListError } from '@owf/token-status-list'
+import {
+  decodeStatusListJwt,
+  StatusList,
+  StatusListError,
+  StatusListValidationError,
+  signStatusListJwt,
+} from '@owf/token-status-list'
 import { type DisclosureFrame, JwtTimeClaimError, SdJwtError, SdJwtInstance } from '@sd-jwt/core'
 import { SignJWT } from 'jose'
 import { describe, expect, test, vi } from 'vitest'
+import z from 'zod'
 import { SdJwtVcInstance } from '..'
 import type { SdJwtVcPayload } from '../sd-jwt-vc-payload'
 import { createTestKey } from './helpers/keys'
@@ -148,9 +155,28 @@ describe('App', () => {
     const { signJws, verifyJws } = createSignerVerifier()
     const config = { signJws, signAlg: 'EdDSA', verifyJws, hasher: digest, saltGenerator: generateSalt }
 
-    await expect(new SdJwtVcInstance(config).issue({ iat, iss, vct: '' })).rejects.toThrow(
-      'vct: Expected a non-empty string (too_small)'
+    await expect(new SdJwtVcInstance(config).issue({ iat, iss, vct: '' })).rejects.toMatchObject({
+      details: [expect.objectContaining({ code: 'too_small', path: ['vct'] })],
+    })
+  })
+
+  test('a narrower header schema does not accept a credential whose typ is not that of an SD-JWT VC', async () => {
+    const { signJws, verifyJws } = createSignerVerifier()
+    const config = { signJws, signAlg: 'EdDSA', verifyJws, hasher: digest, saltGenerator: generateSalt }
+    class JwtIssuer extends SdJwtInstance {
+      protected type = 'JWT'
+    }
+    const credential = await new JwtIssuer(config).issue({ iat, iss, vct })
+    const sdjwt = new SdJwtVcInstance({
+      ...config,
+      headerSchema: z.object({ alg: z.string(), typ: z.string() }).loose(),
+    })
+
+    await expect(sdjwt.verify(credential)).rejects.toEqual(
+      expect.objectContaining({ issues: expect.arrayContaining([expect.objectContaining({ code: 'invalid_typ' })]) })
     )
+    const result = await sdjwt.safeVerify(credential)
+    expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_FORMAT'])
   })
 
   test('rejects a credential in which status was selectively disclosed', async () => {
@@ -639,10 +665,11 @@ describe('Revocation', () => {
     }
     const expectedPayload: SdJwtVcPayload = { iat, iss, vct, ...claims }
     const encodedSdjwt = await sdjwt.issue(expectedPayload)
-    const result = sdjwt.verify(encodedSdjwt)
-    await expect(result).rejects.toThrowError(
-      "The 'sub' claim 'https://example.com/status-list' does not match the expected value 'https://example.com/other-status-list'"
-    )
+    const error = await sdjwt.verify(encodedSdjwt).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(StatusListError)
+    const cause = (error as { cause?: unknown }).cause
+    expect(cause).toBeInstanceOf(StatusListValidationError)
+    expect((cause as StatusListValidationError).findIssue('claim_value_mismatch')).toMatchObject({ path: ['sub'] })
   })
 
   test('Test with a status list token whose typ header is not statuslist+jwt', async () => {
@@ -676,9 +703,9 @@ describe('Revocation', () => {
 
     const error = await sdjwtWithWrongTyp.verify(encodedSdjwt).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(StatusListError)
-    expect((error as Error).message).toContain('Status List JWT verification failed')
-    expect((error as Error).message).toContain('typ: typ must be statuslist+jwt (invalid_typ)')
-    expect((error as { cause?: unknown }).cause).toBeInstanceOf(JoseValidationError)
+    const cause = (error as { cause?: unknown }).cause
+    expect(cause).toBeInstanceOf(JoseValidationError)
+    expect((cause as JoseValidationError).findIssue('invalid_typ')).toBeDefined()
 
     // The token is rejected for its typ before its signature is verified
     expect(verifyStatusJws).not.toHaveBeenCalled()
@@ -714,7 +741,7 @@ describe('Revocation', () => {
     expect(result).toBeDefined()
   })
 
-  test('Test with the verification options passed to the status verifier', async () => {
+  test('verifies the status list token with the signer given in statusListJwtVerification of verify', async () => {
     const { signJws, verifyJws } = createSignerVerifier()
     // the key of the status list issuer is passed with the verification options, as the signer of the token
     const sdjwtWithKeyFromOptions = new SdJwtVcInstance({
@@ -749,10 +776,6 @@ describe('Revocation', () => {
         statusListJwtVerification: { signer: createTestKey(statusListKeyPair).signer },
       })
     ).resolves.toBeDefined()
-  })
-
-  test('test to fetch the statuslist', async () => {
-    //TODO: not implemented yet since we need to either mock the fetcher or use a real fetcher
   })
 
   test('test with an expired status list', async () => {
@@ -802,6 +825,91 @@ describe('Revocation', () => {
     // safeVerify reports the status list token, not the credential, as what did not verify
     const result = await sdjwtWithExpiredList.safeVerify(encodedSdjwt, { currentDate: 5000 })
     expect(result.errors?.map((e) => e.code)).toEqual(['STATUS_VERIFICATION_FAILED'])
+  })
+
+  test('a status list that cannot be fetched fails with the uri of the status list', async () => {
+    const fetchError = new Error('Error fetching status list: 404')
+    const sdjwtWithFailingFetch = new SdJwtVcInstance({
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      statusListFetcher: async () => {
+        throw fetchError
+      },
+    })
+    const encodedSdjwt = await sdjwtWithFailingFetch.issue({
+      iat,
+      iss,
+      vct,
+      status: { status_list: { uri: 'https://example.com/status-list', idx: 0 } },
+    })
+
+    const error = await sdjwtWithFailingFetch.verify(encodedSdjwt).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(StatusListError)
+    expect(error).toMatchObject({ details: { uri: 'https://example.com/status-list' }, cause: fetchError })
+
+    const result = await sdjwtWithFailingFetch.safeVerify(encodedSdjwt)
+    expect(result.errors?.map((e) => e.code)).toEqual(['STATUS_VERIFICATION_FAILED'])
+  })
+
+  test('statusListJwtVerification of the instance rejects a status list token signed with the key in its jwk header', async () => {
+    const statusListKey = createTestKey(statusListKeyPair)
+    const { jwt: jwkHeaderStatusListJwt } = await signStatusListJwt({
+      statusList: new StatusList([0, 0], 1),
+      payload: { iss: 'https://example.com', sub: 'https://example.com/status-list', iat },
+      signer: statusListKey.signer,
+      signJwsCallback: statusListKey.signJws,
+    })
+    const sdjwtWithX5cOnly = new SdJwtVcInstance({
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      statusListFetcher: async () => jwkHeaderStatusListJwt,
+      verifyStatusJws: statusListKey.verifyJws,
+      statusListJwtVerification: { allowedSignerMethods: ['x5c'] },
+    })
+    const encodedSdjwt = await sdjwtWithX5cOnly.issue({
+      iat,
+      iss,
+      vct,
+      status: { status_list: { uri: 'https://example.com/status-list', idx: 0 } },
+    })
+
+    await expect(sdjwtWithX5cOnly.verify(encodedSdjwt)).rejects.toThrow(StatusListError)
+    // An option the call leaves undefined keeps the one of the instance
+    await expect(
+      sdjwtWithX5cOnly.verify(encodedSdjwt, { statusListJwtVerification: { allowedSignerMethods: undefined } })
+    ).rejects.toThrow(StatusListError)
+    await expect(
+      sdjwtWithX5cOnly.verify(encodedSdjwt, { statusListJwtVerification: { allowedSignerMethods: ['jwk'] } })
+    ).resolves.toBeDefined()
+  })
+
+  test('a decoded payload schema that strips status does not skip the status check', async () => {
+    const strictSdjwt = new SdJwtVcInstance({
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      statusListFetcher: () => Promise.resolve(statusListJwt),
+      verifyStatusJws: createTestKey(statusListKeyPair).verifyJws,
+      decodedPayloadSchema: z.object({ vct: z.string() }),
+    })
+    const revoked = await sdjwt.issue({
+      iat,
+      iss,
+      vct,
+      status: { status_list: { uri: 'https://example.com/status-list', idx: 1 } },
+    })
+
+    await expect(strictSdjwt.verify(revoked)).rejects.toMatchObject({ code: 'STATUS_INVALID' })
+    const result = await strictSdjwt.safeVerify(revoked)
+    expect(result.errors?.map((e) => e.code)).toEqual(['STATUS_INVALID'])
   })
 })
 

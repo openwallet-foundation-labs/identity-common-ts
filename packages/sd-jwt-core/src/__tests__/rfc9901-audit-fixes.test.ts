@@ -5,6 +5,7 @@ import { unpackObj } from '../decode'
 import { GeneralJson, Jwt, KbJwt, SdJwtInstance } from '../index'
 import { selectDisclosures, transformPresentationFrame } from '../present'
 import { Disclosure } from '../utils'
+import { claimIssue, validationIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
 describe('RFC 9901 audit fixes', () => {
@@ -69,7 +70,7 @@ describe('RFC 9901 audit fixes', () => {
       sdjwt.validate(`${jwt}~${disclosure.encode()}~`, {
         currentDate: 1,
       })
-    ).rejects.toThrow(`The 'exp' claim`)
+    ).rejects.toEqual(claimIssue('exp', 'expired'))
   })
 
   test('rejects unsafe JWT algorithm and invalid validity claims', async () => {
@@ -92,7 +93,7 @@ describe('RFC 9901 audit fixes', () => {
 
     await expect(
       new Jwt({ header: {}, payload: { exp: '100' } as unknown as { exp: number } }).sign({ signJws, signer })
-    ).rejects.toThrow('invalid claims set')
+    ).rejects.toEqual(claimIssue('exp', 'invalid_type'))
   })
 
   test('rejects a critical header parameter that is not understood', async () => {
@@ -100,7 +101,7 @@ describe('RFC 9901 audit fixes', () => {
     const jwt = new Jwt({ header: { crit: ['ext'], ext: 1 }, payload: {} })
     await jwt.sign({ signJws, signer })
 
-    await expect(jwt.verify({ verifyJws, signer })).rejects.toThrow(`lists 'ext', which is not understood`)
+    await expect(jwt.verify({ verifyJws, signer })).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))
     await expect(jwt.verify({ verifyJws, signer }, { understoodCriticalParameters: ['ext'] })).resolves.toBeDefined()
   })
 
@@ -133,7 +134,7 @@ describe('RFC 9901 audit fixes', () => {
         nonce: 'nonce',
         expectedAudience: 'verifier-b',
       })
-    ).rejects.toThrow(`The 'aud' claim 'verifier-a' does not match`)
+    ).rejects.toEqual(claimIssue('aud', 'claim_value_mismatch'))
 
     const tooOld = kbJwt.verifyKb({
       verifyJws,
