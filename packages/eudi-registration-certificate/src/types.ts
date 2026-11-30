@@ -120,11 +120,31 @@ export interface SignedRegistrationCertificateCwt {
   payload: RegistrationCertificatePayload
 }
 
+/** The access certificate a registration certificate is validated against */
+export interface AccessCertificateBinding {
+  /**
+   * Subject of the access certificate. `intermediary.sub` of the registration certificate must match it, or `sub` when it
+   * has no intermediary (ETSI TS 119 475 v1.2.1 clause 4.5).
+   */
+  accessCertificateSub: string
+  skipAccessCertificateBinding?: never
+}
+
+/**
+ * Given in place of an {@link AccessCertificateBinding} to validate a registration certificate on its own, e.g. before the
+ * access certificate is known. The registration certificate is then not linked to an access certificate, so it does not say
+ * who presented it.
+ */
+export interface SkipAccessCertificateBinding {
+  skipAccessCertificateBinding: true
+  accessCertificateSub?: never
+}
+
 /** Options for signing a registration certificate as a JWT */
 export interface SignJwtOptions {
   /** The registration certificate payload to sign */
   payload: RegistrationCertificatePayload
-  /** Required subject of the access certificate the registration certificate is intended to authorize */
+  /** Subject of the access certificate the registration certificate is issued for, see {@link AccessCertificateBinding} */
   accessCertificateSub: string
   /** Algorithm (default: ES256) */
   algorithm?: RegistrationCertificateJwtHeader['alg']

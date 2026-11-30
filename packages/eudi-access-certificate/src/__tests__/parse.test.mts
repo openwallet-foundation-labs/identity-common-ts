@@ -182,10 +182,28 @@ describe('validateAccessCertificate', () => {
   it('checks natural person names', () => {
     const natural: AccessCertificate = { ...ac, subjectType: 'natural', qualified: false }
     const result = validateAccessCertificate(natural, { now: NOW })
-    expect(codes(result, 'error')).toEqual([CODES.MISSING_NATURAL_PERSON_NAME])
-    expect(codes(result, 'warning')).toEqual([CODES.MISSING_SERIAL_NUMBER])
+    expect(codes(result, 'error')).toEqual([CODES.MISSING_NATURAL_PERSON_NAME, CODES.MISSING_SERIAL_NUMBER])
     const named = withSubject(natural, { givenName: 'Erika', serialNumber: 'PNODE-1234' })
     expect(validateAccessCertificate(named, { now: NOW })).toEqual({ valid: true, issues: [] })
+    const unstructured = withSubject(named, { serialNumber: '1234' })
+    expect(codes(validateAccessCertificate(unstructured, { now: NOW }), 'error')).toEqual([CODES.INVALID_SERIAL_NUMBER])
+  })
+
+  it('throws from getAccessCertificateSubjectIdentifier without a subject identifier', () => {
+    const subjectIdentifierCode = (accessCertificate: AccessCertificate) => {
+      try {
+        getAccessCertificateSubjectIdentifier(accessCertificate)
+      } catch (error) {
+        return (error as AccessCertificateValidationError).issues.map((issue) => issue.code)
+      }
+    }
+    expect(subjectIdentifierCode(withSubject(ac, { organizationIdentifier: undefined }))).toEqual([
+      CODES.MISSING_ORGANIZATION_IDENTIFIER,
+    ])
+    expect(subjectIdentifierCode({ ...ac, subjectType: 'natural' })).toEqual([CODES.MISSING_SERIAL_NUMBER])
+    expect(subjectIdentifierCode({ ...ac, subjectType: undefined })).toEqual([CODES.UNKNOWN_SUBJECT_TYPE])
+    const natural = withSubject({ ...ac, subjectType: 'natural' }, { serialNumber: 'PNODE-1234' })
+    expect(getAccessCertificateSubjectIdentifier(natural)).toBe('PNODE-1234')
   })
 
   it('checks QC statements of qualified certificates', () => {

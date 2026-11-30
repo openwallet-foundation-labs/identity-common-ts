@@ -31,34 +31,49 @@ const requestInfo = (entries: Record<string, unknown>) => ({ getExtension: (key:
 
 describe('decodeMdocRegistrationCertificate', () => {
   it('decodes a CWT registration certificate', () => {
-    const decoded = decodeMdocRegistrationCertificate(
-      requestInfo({ ...mdocRegistrationCertificateExtension(cwt) }),
-      SUB
-    )
+    const decoded = decodeMdocRegistrationCertificate(requestInfo({ ...mdocRegistrationCertificateExtension(cwt) }), {
+      accessCertificateSub: SUB,
+    })
 
     expect(decoded && 'cwt' in decoded && decoded.cwt).toStrictEqual(cwt)
     expect(decoded?.payload).toStrictEqual(payload)
   })
 
   it('decodes a JWT registration certificate too', () => {
-    const decoded = decodeMdocRegistrationCertificate(requestInfo({ euWrprc: stringToBytes(jws) }), SUB)
+    const decoded = decodeMdocRegistrationCertificate(requestInfo({ euWrprc: stringToBytes(jws) }), {
+      accessCertificateSub: SUB,
+    })
 
     expect(decoded && 'jws' in decoded && decoded.jws).toBe(jws)
   })
 
   it('reads the eUWrprc spelling of the ETSI TS 119 472-2 CDDL', () => {
-    expect(decodeMdocRegistrationCertificate(requestInfo({ eUWrprc: cwt }), SUB)?.payload).toStrictEqual(payload)
+    expect(
+      decodeMdocRegistrationCertificate(requestInfo({ eUWrprc: cwt }), { accessCertificateSub: SUB })?.payload
+    ).toStrictEqual(payload)
   })
 
   it('returns undefined without a registration certificate', () => {
-    expect(decodeMdocRegistrationCertificate(requestInfo({}), SUB)).toBeUndefined()
-    expect(decodeMdocRegistrationCertificate(undefined, SUB)).toBeUndefined()
+    expect(decodeMdocRegistrationCertificate(requestInfo({}), { accessCertificateSub: SUB })).toBeUndefined()
+    expect(decodeMdocRegistrationCertificate(undefined, { accessCertificateSub: SUB })).toBeUndefined()
+  })
+
+  it('does not skip the access certificate check', () => {
+    const skip = { skipAccessCertificateBinding: true } as never
+    const mismatch = expect.objectContaining({
+      issues: expect.arrayContaining([expect.objectContaining({ code: 'access_certificate_identity_mismatch' })]),
+    })
+
+    expect(() => decodeMdocRegistrationCertificate(requestInfo({ euWrprc: cwt }), skip)).toThrow(mismatch)
+    expect(() => decodeOpenid4vpRegistrationCertificate([{ format: 'registration_cert', data: jws }], skip)).toThrow(
+      mismatch
+    )
   })
 
   it('rejects a registration certificate that is not a byte string', () => {
-    expect(() => decodeMdocRegistrationCertificate(requestInfo({ euWrprc: 'ey...' }), SUB)).toThrow(
-      RegistrationCertificateValidationError
-    )
+    expect(() =>
+      decodeMdocRegistrationCertificate(requestInfo({ euWrprc: 'ey...' }), { accessCertificateSub: SUB })
+    ).toThrow(RegistrationCertificateValidationError)
   })
 })
 
@@ -69,7 +84,9 @@ describe('decodeOpenid4vpRegistrationCertificate', () => {
     ['a CWT in base64url', openid4vpRegistrationCertificateVerifierInfo(cwt), base64url.encode(cwt)],
   ])('creates and decodes %s', (_, element, data) => {
     expect(element).toEqual({ format: 'registration_cert', data })
-    expect(decodeOpenid4vpRegistrationCertificate([element], SUB)?.payload).toStrictEqual(payload)
+    expect(decodeOpenid4vpRegistrationCertificate([element], { accessCertificateSub: SUB })?.payload).toStrictEqual(
+      payload
+    )
   })
 
   const verifierInfo = (data: unknown, element: Record<string, unknown> = {}) => [
@@ -78,7 +95,9 @@ describe('decodeOpenid4vpRegistrationCertificate', () => {
   ]
 
   it('decodes a CWT registration certificate in base64url', () => {
-    const decoded = decodeOpenid4vpRegistrationCertificate(verifierInfo(base64url.encode(cwt)), SUB)
+    const decoded = decodeOpenid4vpRegistrationCertificate(verifierInfo(base64url.encode(cwt)), {
+      accessCertificateSub: SUB,
+    })
 
     expect(decoded && 'cwt' in decoded && decoded.cwt).toStrictEqual(cwt)
     expect(decoded?.payload).toStrictEqual(payload)
@@ -88,14 +107,16 @@ describe('decodeOpenid4vpRegistrationCertificate', () => {
     ['as its compact serialization', jws],
     ['in base64url', base64url.encode(stringToBytes(jws))],
   ])('decodes a JWT registration certificate %s', (_, data) => {
-    const decoded = decodeOpenid4vpRegistrationCertificate(verifierInfo(data), SUB)
+    const decoded = decodeOpenid4vpRegistrationCertificate(verifierInfo(data), { accessCertificateSub: SUB })
 
     expect(decoded && 'jws' in decoded && decoded.jws).toBe(jws)
   })
 
   it('returns undefined without a registration certificate', () => {
-    expect(decodeOpenid4vpRegistrationCertificate([{ format: 'other', data: 'x' }], SUB)).toBeUndefined()
-    expect(decodeOpenid4vpRegistrationCertificate(undefined, SUB)).toBeUndefined()
+    expect(
+      decodeOpenid4vpRegistrationCertificate([{ format: 'other', data: 'x' }], { accessCertificateSub: SUB })
+    ).toBeUndefined()
+    expect(decodeOpenid4vpRegistrationCertificate(undefined, { accessCertificateSub: SUB })).toBeUndefined()
   })
 
   it.each([
@@ -104,6 +125,6 @@ describe('decodeOpenid4vpRegistrationCertificate', () => {
     ['data is an object', verifierInfo({ jws }), 'must be a string'],
     ['data is not base64url', verifierInfo('not base64url!'), 'not base64url'],
   ])('rejects a registration certificate when %s', (_, info, message) => {
-    expect(() => decodeOpenid4vpRegistrationCertificate(info, SUB)).toThrow(message)
+    expect(() => decodeOpenid4vpRegistrationCertificate(info, { accessCertificateSub: SUB })).toThrow(message)
   })
 })
