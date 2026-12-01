@@ -1,5 +1,8 @@
+import Crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { hasher as digest, ES256 } from '@owf/crypto'
+import { hasher as digest } from '@owf/crypto'
+import { base64url } from '@owf/identity-common'
+import type { Jwk, VerifyJwsCallback } from '@owf/jose'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -27,31 +30,42 @@ const refused = vectors.filter((vector) => vector.expected === 'reject')
 
 // The first line of the error each vector is refused with
 const reasons: Record<string, string> = {
-  'issuer-crit': 'Verify Error: unsupported critical header parameters',
-  'kb-crit': 'Verify Error: unsupported critical header parameters in Key Binding JWT',
-  'kb-aud-array': 'Invalid Key Binding Jwt',
-  'kb-aud-no-prefix': 'Verify Error: Invalid Key Binding audience',
+  'issuer-crit': 'Invalid JWS crit header parameter',
+  'kb-crit': 'Invalid JWS crit header parameter',
+  'kb-aud-array': 'Invalid JWT payload',
+  'kb-aud-no-prefix': 'Verify Error: Invalid Key Binding JWT.',
   'digest-twice': 'Duplicate digest found in SD-JWT payload',
   'claim-overwrite': 'Disclosed claim name "given_name" conflicts with existing payload key',
   'disclosed-exp': 'Protected claims must not be selectively disclosed: exp',
   'disclosed-iss': 'Protected claims must not be selectively disclosed: iss',
   'disclosure-four-elements': 'Invalid disclosure data',
   'disclosure-named-sd': 'Reserved disclosure claim name "_sd" is not allowed',
-  'kb-typ-jwt': 'Invalid Key Binding Jwt',
-  'kb-alg-none': 'Verify Error: Invalid JWT',
-  'kb-alg-hs256': 'Verify Error: Invalid JWT Signature',
-  'kb-iat-nan': 'Invalid JWT as input',
-  'kb-exp-string': 'Verify Error: JWT exp must be a number',
-  'issuer-sig-der': 'Verify Error: Invalid JWT Signature',
-  'kb-aud-missing': 'Invalid Key Binding Jwt',
-  'kb-nonce-missing': 'Invalid Key Binding Jwt',
-  'status-list-unreachable': 'The status list could not be fetched: fetch failed',
-  'status-list-not-a-token': 'Unable to parse the JWS, a compact JWS must consist of exactly three parts',
-  'status-list-lst-truncated': 'The status list cannot be decompressed',
-  'status-list-wrong-key': 'Status List JWT verification failed: Verify Error: Invalid JWT Signature',
-  'status-list-no-authority': 'Status List JWT verification failed: Verify Error: Invalid JWT Signature',
-  'status-list-expired': 'Status List JWT verification failed: Verify Error: JWT is expired',
-  'status-list-index-past-end': 'Index out of bounds: 16 is not an index of a list of 16 statuses',
+  'kb-typ-jwt': 'Invalid JWS protected header',
+  'kb-alg-none': 'Invalid header',
+  'kb-alg-hs256':
+    "Verify Error: Invalid Key Binding JWT. The JWS uses the symmetric algorithm 'HS256'. Set 'allowSymmetricAlgorithms' if a MAC is expected here.",
+  'kb-iat-nan': 'Unable to decode the JWT payload, it is not valid base64url encoded JSON',
+  'kb-exp-string': 'Invalid JWT payload',
+  'issuer-sig-der': 'Verify Error: Invalid JWT Signature.',
+  'kb-aud-missing': 'Invalid JWT payload',
+  'kb-nonce-missing': 'Invalid JWT payload',
+  'status-list-unreachable': 'Could not fetch either a JWT or CWT as status list. fetch failed',
+  'status-list-not-a-token':
+    'Status List JWT verification failed: Unable to parse the JWS, a compact JWS must consist of exactly three parts',
+  'status-list-lst-truncated': 'Status List JWT verification failed: The status list cannot be decompressed',
+  'status-list-wrong-key': 'Status List JWT verification failed: Error during verification of the Status List Token.',
+  'status-list-no-authority':
+    'Status List JWT verification failed: Error during verification of the Status List Token.',
+  'status-list-expired': 'Status List JWT verification failed: Error during verification of the Status List Token.',
+  'status-list-index-past-end':
+    'Status List JWT verification failed: Index out of bounds: 16 is not an index of a list of 16 statuses',
+}
+
+// These share their first line, what failed is in the rest of the message or in the cause
+const details: Record<string, string> = {
+  'status-list-wrong-key': 'JoseSignatureVerificationError',
+  'status-list-no-authority': 'JoseSignatureVerificationError',
+  'status-list-expired': '(expired)',
 }
 
 // Each status list vector states what its uri answers: a Status List Token, another body, or nothing
@@ -59,6 +73,14 @@ const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
+
+/** Verifies an ES256 signature with `jwk`, and reports it as the key that signed */
+const verifyEs256 = (jwk: Jwk, { signingInputBytes, signature }: Parameters<VerifyJwsCallback>[1]) => {
+  const key = Crypto.createPublicKey({ key: jwk as Crypto.webcrypto.JsonWebKey, format: 'jwk' })
+  return Crypto.verify('sha256', signingInputBytes, { key, dsaEncoding: 'ieee-p1363' }, base64url.decode(signature))
+    ? { verified: true as const, signerJwk: jwk }
+    : { verified: false as const }
+}
 
 const verify = async (vector: Vector) => {
   const statusList = vector.status_list
@@ -72,11 +94,14 @@ const verify = async (vector: Vector) => {
     )
   }
   const { kty, crv, x, y } = settings.issuer_jwks[0]
+  const issuerJwk: Jwk = { kty, crv, x, y }
   const sdJwtVc = new SdJwtVcInstance({
     hasher: digest,
-    verifier: await ES256.getVerifier({ kty, crv, x, y }),
-    kbVerifier: async (data, signature, payload) =>
-      payload.cnf !== undefined && (await ES256.getVerifier(payload.cnf.jwk))(data, signature),
+    // The issuer key of the settings, whatever the header names
+    verifyJws: (_signer, input) => verifyEs256(issuerJwk, input),
+    // The key of the `cnf` claim
+    verifyKbJws: (signer, input) =>
+      signer.method === 'jwk' ? verifyEs256(signer.publicJwk, input) : { verified: false },
   })
   return sdJwtVc.verify(vector.presentation, {
     keyBindingNonce: settings.nonce,
@@ -105,5 +130,9 @@ describe('Polaris negative vectors for SD-JWT VC presentations', () => {
     )
     expect(error).toBeInstanceOf(Error)
     expect((error as Error).message.split('\n')[0]).toBe(reasons[vector.id])
+    if (details[vector.id]) {
+      const { message, cause } = error as Error & { cause?: Error }
+      expect(`${message} ${cause?.name}`).toContain(details[vector.id])
+    }
   })
 })

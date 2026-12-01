@@ -38,15 +38,10 @@ export class SdJwtError extends IdentityError {
    */
   public readonly code?: VerificationErrorCode
 
-  // NOTE: declared explicitly rather than passing `{ cause }` to `super`, as the project targets
-  // ES2020 and `Error.cause` was only added in ES2022.
-  public readonly cause?: unknown
-
   constructor(message: string, options: SdJwtErrorOptions = {}) {
-    super(message, options.details)
+    super(message, { details: options.details, cause: options.cause })
 
     this.code = options.code
-    this.cause = options.cause
   }
 }
 
@@ -65,8 +60,6 @@ export class JwtTimeClaimError extends JoseValidationError {
   /** Which check failed, and on which JWT. */
   public readonly code: JwtTimeClaimErrorCode
 
-  public readonly cause?: unknown
-
   constructor(
     message: string,
     options: {
@@ -76,12 +69,10 @@ export class JwtTimeClaimError extends JoseValidationError {
       cause?: unknown
     }
   ) {
-    super(message, options.issues)
+    super(message, { issues: options.issues, details: options.details, cause: options.cause })
     // The message of the error it replaces already lists the issues
     this.message = message
-    this.details = options.details
     this.code = options.code
-    this.cause = options.cause
   }
 }
 

@@ -20,6 +20,7 @@ export const SD_JWT_VC_NON_SELECTIVELY_DISCLOSABLE_CLAIMS = [
   'cnf',
   'vct',
   'vct#integrity',
+  'aka_vcts',
   'status',
 ] as const
 

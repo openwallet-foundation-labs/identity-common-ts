@@ -455,9 +455,9 @@ describe('App', () => {
     )
     const sdjwtWithLimit = (typeMetadata: number) =>
       new SdJwtVcInstance({
-        signer,
+        signJws,
         signAlg: 'EdDSA',
-        verifier,
+        verifyJws,
         hasher: digest,
         hashAlg: 'sha-256',
         saltGenerator: generateSalt,
@@ -481,9 +481,9 @@ describe('App', () => {
       )
     )
     const sdjwtWithLimit = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
@@ -505,9 +505,9 @@ describe('App', () => {
   test('fetches with the fetch of the configuration, which is told what it fetches', async () => {
     const fetched: Array<{ url: string; type: string; signal: unknown }> = []
     const sdjwtWithFetch = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,

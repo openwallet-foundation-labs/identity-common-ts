@@ -2,7 +2,7 @@ import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
 import { base64url } from '@owf/identity-common'
 import { JoseValidationError } from '@owf/jose'
-import { StatusList, StatusListError } from '@owf/token-status-list'
+import { decodeStatusListJwt, StatusList, StatusListError } from '@owf/token-status-list'
 import { type DisclosureFrame, JwtTimeClaimError, SdJwtError, SdJwtInstance } from '@sd-jwt/core'
 import { SignJWT } from 'jose'
 import { describe, expect, test, vi } from 'vitest'
@@ -327,9 +327,9 @@ describe('Revocation', () => {
       cause: new Error('getaddrinfo ENOTFOUND example.com'),
     })
     const unavailable = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
@@ -430,23 +430,22 @@ describe('Revocation', () => {
   })
 
   test('Test with a status list larger than maxStatusListDecompressedBytes', async () => {
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createSignerVerifier()
     // 1024 statuses of 1 bit inflate to 128 bytes
-    const largeStatusListJWT = await signStatusList(statusListPrivateKey, new StatusList(new Array(1024).fill(0), 1), {
+    const largeStatusListJwt = await signStatusList(statusListPrivateKey, new StatusList(new Array(1024).fill(0), 1), {
       sub: 'https://example.com/status-list',
       iat,
     })
     const createInstance = (maxStatusListDecompressedBytes: number) =>
       new SdJwtVcInstance({
-        signer,
+        signJws,
         signAlg: 'EdDSA',
-        verifier,
+        verifyJws,
         hasher: digest,
         hashAlg: 'sha-256',
         saltGenerator: generateSalt,
-        statusListFetcher: () => Promise.resolve(largeStatusListJWT),
-        statusVerifier: async (data: string, sig: string) =>
-          Crypto.verify(null, Buffer.from(data), statusListPublicKey, Buffer.from(sig, 'base64url')),
+        statusListFetcher: () => Promise.resolve(largeStatusListJwt),
+        verifyStatusJws: createTestKey(statusListKeyPair).verifyJws,
         maxStatusListDecompressedBytes,
       })
     const encodedSdjwt = await createInstance(127).issue({
@@ -490,9 +489,9 @@ describe('Revocation', () => {
       uri: 'https://example.com/status-list',
       idx: 6,
       statusListJwt: {
-        compact: statusListJWT,
-        header: decodeStatusListJwt(statusListJWT).header,
-        payload: decodeStatusListJwt(statusListJWT).payload,
+        compact: statusListJwt,
+        header: decodeStatusListJwt(statusListJwt).header,
+        payload: decodeStatusListJwt(statusListJwt).payload,
       },
     })
   })

@@ -300,25 +300,29 @@ function verifyExpectedVct(claims: Record<string, unknown>, expectedVct: string 
   const quoted = expectedValues.map((value) => `'${value}'`).join(', ')
 
   if (claims.vct === undefined) {
-    throw new JoseValidationError('Verify Error:', [
-      {
-        severity: 'error',
-        code: 'claim_missing',
-        path: ['vct'],
-        message: `The token has no 'vct' claim, which is required to match the expected value ${quoted}`,
-      },
-    ])
+    throw new JoseValidationError('Verify Error:', {
+      issues: [
+        {
+          severity: 'error',
+          code: 'claim_missing',
+          path: ['vct'],
+          message: `The token has no 'vct' claim, which is required to match the expected value ${quoted}`,
+        },
+      ],
+    })
   }
   if (typeof claims.vct !== 'string' || !expectedValues.includes(claims.vct)) {
-    throw new JoseValidationError('Verify Error:', [
-      {
-        severity: 'error',
-        code: 'claim_value_mismatch',
-        path: ['vct'],
-        message: `The 'vct' claim '${String(claims.vct)}' does not match the expected value ${quoted}`,
-        context: { expected: expectedValues, actual: claims.vct },
-      },
-    ])
+    throw new JoseValidationError('Verify Error:', {
+      issues: [
+        {
+          severity: 'error',
+          code: 'claim_value_mismatch',
+          path: ['vct'],
+          message: `The 'vct' claim '${String(claims.vct)}' does not match the expected value ${quoted}`,
+          context: { expected: expectedValues, actual: claims.vct },
+        },
+      ],
+    })
   }
 }
 
