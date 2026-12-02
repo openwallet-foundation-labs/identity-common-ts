@@ -32,9 +32,7 @@ describe('StatusList', () => {
       expect(list.getStatus(i)).toBe(status[i])
     }
 
-    for (let i = 0; i < list.statusList.length; i++) {
-      expect(list.statusList[i]).toBe(status[i])
-    }
+    expect(list.statusList).toEqual(status)
   })
 
   it('test from the example with 2 bit status', () => {

@@ -147,8 +147,9 @@ export class StatusList {
   }
 
   /**
-   * A copy of the status list, which takes about 8 bytes per status: to read the status of a Referenced Token, use
-   * `getStatus`. Changing the copy does not change the list, which `setStatus` does.
+   * A copy of the status list, which takes about 8 bytes per status and is made on every read, so read it once and
+   * not inside a loop. To read the status of a Referenced Token, use `getStatus`. Changing the copy does not change
+   * the list, which `setStatus` does.
    */
   get statusList(): readonly number[] {
     return Array.from({ length: this.#totalStatuses }, (_, index) =>
