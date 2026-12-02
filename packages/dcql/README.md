@@ -110,13 +110,13 @@ console.log(credentialMatch.success) // True if the query is fulfillable
 
 ## Issues
 
-`DcqlQuery.parse` throws a `DcqlParseError` when the input is not a DCQL query. Its `issues` are `ValidationIssue`s of `@owf/identity-common`, with the `path` into the query. The failed claims, claim sets, meta and trusted authorities of a result carry their `issues` the same way, with the `path` into the credential and a code of `DCQL_VALIDATION_CODES`, such as `claims_path_not_found` or `doctype_mismatch`. A mismatch has the `expected` and the `actual` value as `context`.
+`DcqlQuery.parse` throws a `DcqlValidationError` when the input is not a DCQL query. Its `issues` are `ValidationIssue`s of `@owf/identity-common`, with the `path` into the query. The failed claims, claim sets, meta and trusted authorities of a result carry their `issues` the same way, with the `path` into the credential and a code of `DCQL_VALIDATION_CODES`, such as `claims_path_not_found` or `doctype_mismatch`. A mismatch has the `expected` and the `actual` value as `context`.
 
 ```ts
 try {
   DcqlQuery.parse(input)
 } catch (error) {
-  if (error instanceof DcqlParseError) console.log(error.issues)
+  if (error instanceof DcqlValidationError) console.log(error.issues)
 }
 ```
 
@@ -143,14 +143,14 @@ const presentationQueryResult = DcqlPresentationResult.fromDcqlPresentation(
 )
 ```
 
-A verifier can check the `vp_token` of a response against the query before it verifies the presentations. With the `dcqlQuery`, `DcqlPresentation.parse` throws a `DcqlParseError` with an issue for each rule of OpenID4VP 1.0 that the `vp_token` breaks:
+A verifier can check the `vp_token` of a response against the query before it verifies the presentations. With the `dcqlQuery`, `DcqlPresentation.parse` throws a `DcqlValidationError` with an issue for each rule of OpenID4VP 1.0 that the `vp_token` breaks:
 
 - a key that is not the id of a credential query (`unknown_credential_query_id`, Section 8.1)
 - more than one presentation for a credential query without `multiple` (`multiple_presentations_not_allowed`, Section 8.1)
 - a presentation that is not the JSON type of its format, a string or for `ldp_vc` an object (`invalid_type`, Section 8.1 and Appendix B)
 - a required credential query without a presentation (`missing_value`), or, with `credential_sets`, a required credential set without an option that has a presentation for each of its credential queries (`unsatisfied_credential_set`, Section 6.4.2)
 
-`DcqlPresentationResult.fromDcqlPresentation` also rejects the first two, and reports whether the verified presentations satisfy the query.
+`DcqlPresentationResult.fromDcqlPresentation` also rejects the first two, and reports whether the verified presentations satisfy the query. `DcqlPresentationResult.validate` throws the issues of a result that does not. Where the query offers a choice, one issue has the issues of each option as `branches` in its `context`: `unsatisfied_credential_set` for the options of a credential set, `unsatisfied_claim_sets` for claim sets and `unsatisfied_trusted_authorities` for trusted authorities. A choice with one option has the issues of that option instead.
 
 ```ts
 const presentations = DcqlPresentation.parse(vpToken, { dcqlQuery: parsedQuery })

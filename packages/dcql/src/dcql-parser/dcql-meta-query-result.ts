@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { DcqlError } from '../dcql-error/e-base.js'
-import type { DcqlCredentialQuery } from '../dcql-query/m-dcql-credential-query.js'
+import { DcqlValidationError } from '../dcql-error/e-dcql.js'
+import { type DcqlCredentialQuery, unsupportedFormatIssue } from '../dcql-query/m-dcql-credential-query.js'
 import type { DcqlMetaResult } from '../dcql-query-result/m-meta-result.js'
 import { DCQL_VALIDATION_CODES, parseDcql, zMatch, zNonEmptyArray } from '../u-dcql.js'
 import type { DcqlCredential } from '../u-dcql-credential.js'
@@ -108,9 +108,8 @@ export const getMetaParser = (credentialQuery: DcqlCredentialQuery) => {
     return getW3cVcMetaParser(credentialQuery)
   }
 
-  throw new DcqlError({
-    code: 'NOT_IMPLEMENTED',
-    message: `Unsupported format '${credentialQuery.format}'`,
+  throw new DcqlValidationError(`Invalid DCQL credential query '${credentialQuery.id}'`, {
+    issues: [{ severity: 'error', ...unsupportedFormatIssue((credentialQuery as { format: unknown }).format) }],
   })
 }
 

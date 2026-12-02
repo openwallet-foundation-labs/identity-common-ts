@@ -1,5 +1,5 @@
 import { assert, describe, expect, test } from 'vitest'
-import { DcqlPresentationResultError } from '../../dcql-error'
+import { DcqlValidationError } from '../../dcql-error'
 import { DcqlPresentation } from '../../dcql-presentation/m-dcql-presentation'
 import { DcqlPresentationResult } from '../../dcql-presentation/m-dcql-presentation-result'
 import { DcqlQuery } from '../../dcql-query'
@@ -1030,7 +1030,7 @@ describe('DCQL presentation with a DCQL query', () => {
     expect(DcqlPresentation.parse(presentation, { dcqlQuery })).toEqual(presentation)
   })
 
-  test('fromDcqlPresentation reports a credential query id that is not in the query with the message of parse', () => {
+  test('fromDcqlPresentation reports a credential query id that is not in the query with the issue of parse', () => {
     const pidPresentation = {
       credential_format: 'dc+sd-jwt' as const,
       vct: 'https://example.com/pid',
@@ -1038,9 +1038,235 @@ describe('DCQL presentation with a DCQL query', () => {
       cryptographic_holder_binding: true,
     }
 
-    expect(() => DcqlPresentationResult.fromDcqlPresentation({ photo_id: [pidPresentation] }, { dcqlQuery })).toThrow(
-      new DcqlPresentationResultError({
-        message: "The presentation refers to the credential query id 'photo_id', which is not in 'credentials'",
+    const fromDcqlPresentation = () =>
+      DcqlPresentationResult.fromDcqlPresentation({ photo_id: [pidPresentation] }, { dcqlQuery })
+
+    expect(fromDcqlPresentation).toThrow(DcqlValidationError)
+    expect(fromDcqlPresentation).toThrow(
+      expect.objectContaining({
+        issues: [
+          {
+            severity: 'error',
+            code: 'unknown_credential_query_id',
+            path: ['photo_id'],
+            message: "The presentation refers to the credential query id 'photo_id', which is not in 'credentials'",
+          },
+        ],
+      })
+    )
+  })
+
+  test('fromDcqlPresentation reports an empty array, and more than one presentation without multiple', () => {
+    const pidPresentation = {
+      credential_format: 'dc+sd-jwt' as const,
+      vct: 'https://example.com/pid',
+      claims: {},
+      cryptographic_holder_binding: true,
+    }
+
+    expect(() => DcqlPresentationResult.fromDcqlPresentation({ pid: [] }, { dcqlQuery })).toThrow(
+      expect.objectContaining({ issues: [expect.objectContaining({ code: 'empty_array', path: ['pid'] })] })
+    )
+    expect(() =>
+      DcqlPresentationResult.fromDcqlPresentation({ pid: [pidPresentation, pidPresentation] }, { dcqlQuery })
+    ).toThrow(
+      expect.objectContaining({
+        issues: [expect.objectContaining({ code: 'multiple_presentations_not_allowed', path: ['pid'] })],
+      })
+    )
+  })
+
+  test('validate throws the issues of a presentation that does not match, and of a missing presentation', () => {
+    const pidPresentation = {
+      credential_format: 'dc+sd-jwt' as const,
+      vct: 'https://example.com/pid',
+      claims: {},
+      cryptographic_holder_binding: true,
+    }
+    const validate =
+      (presentation: Parameters<typeof DcqlPresentationResult.fromDcqlPresentation>[0], query = dcqlQuery) =>
+      () =>
+        DcqlPresentationResult.validate(
+          DcqlPresentationResult.fromDcqlPresentation(presentation, { dcqlQuery: query }),
+          { dcqlQuery: query }
+        )
+
+    expect(validate({ pid: [{ ...pidPresentation, vct: 'https://example.com/other' }] })).toThrow(
+      expect.objectContaining({
+        issues: [
+          expect.objectContaining({ code: 'vct_mismatch', path: ['pid', 0, 'vct'] }),
+          expect.objectContaining({ code: 'missing_value', path: ['mdl'] }),
+        ],
+      })
+    )
+    expect(validate({ pid: [pidPresentation] })).toThrow(DcqlValidationError)
+    expect(validate({ pid: [pidPresentation] })).toThrow(
+      expect.objectContaining({ issues: [expect.objectContaining({ code: 'missing_value', path: ['mdl'] })] })
+    )
+
+    // A credential set with one option is not a choice, so it has the issues of its credential queries
+    const queryWithPairedOption = DcqlQuery.parse({
+      credentials: dcqlQuery.credentials,
+      credential_sets: [{ options: [['pid', 'mdl']] }],
+    })
+    expect(validate({ pid: [pidPresentation] }, queryWithPairedOption)).toThrow(
+      expect.objectContaining({ issues: [expect.objectContaining({ code: 'missing_value', path: ['mdl'] })] })
+    )
+  })
+
+  test('validate groups the issues of a required credential set by option', () => {
+    const query = DcqlQuery.parse({
+      credentials: dcqlQuery.credentials,
+      credential_sets: [{ options: [['pid'], ['mdl']] }],
+    })
+    const presentation = {
+      credential_format: 'dc+sd-jwt' as const,
+      vct: 'https://example.com/other',
+      claims: {},
+      cryptographic_holder_binding: true,
+    }
+
+    expect(() =>
+      DcqlPresentationResult.validate(
+        DcqlPresentationResult.fromDcqlPresentation({ pid: [presentation] }, { dcqlQuery: query }),
+        { dcqlQuery: query }
+      )
+    ).toThrow(
+      expect.objectContaining({
+        message: [
+          'Invalid DCQL presentation',
+          '  - Credential set 0 is required, none of the 2 options matches:',
+          "    - Option 1: pid.0.vct: Expected vct to be 'https://example.com/pid' but received 'https://example.com/other' (vct_mismatch)",
+          "    - Option 2: mdl: Expected a presentation for the credential query 'mdl' (missing_value)",
+        ].join('\n'),
+        issues: [
+          expect.objectContaining({
+            code: 'unsatisfied_credential_set',
+            path: [],
+            context: {
+              credentialSetIndex: 0,
+              branches: [
+                [expect.objectContaining({ code: 'vct_mismatch', path: ['pid', 0, 'vct'] })],
+                [expect.objectContaining({ code: 'missing_value', path: ['mdl'] })],
+              ],
+            },
+          }),
+        ],
+      })
+    )
+  })
+
+  test('validate groups the issues of the claim sets and trusted authorities of a presentation, with the result as sensitive', () => {
+    const query = DcqlQuery.parse({
+      credentials: [
+        {
+          id: 'pid',
+          format: 'dc+sd-jwt',
+          meta: { vct_values: ['https://example.com/pid'] },
+          claims: [
+            { id: 'age', path: ['age'], values: [18] },
+            { id: 'birthdate', path: ['birthdate'] },
+          ],
+          claim_sets: [['age'], ['birthdate']],
+          trusted_authorities: [
+            { type: 'aki', values: ['issuer-key'] },
+            { type: 'etsi_tl', values: ['https://tl.example.com'] },
+          ],
+        },
+      ],
+    })
+    const result = DcqlPresentationResult.fromDcqlPresentation(
+      {
+        pid: {
+          credential_format: 'dc+sd-jwt',
+          vct: 'https://example.com/pid',
+          claims: { age: 17 },
+          cryptographic_holder_binding: true,
+          authority: { type: 'aki', values: ['other-key'] },
+        },
+      },
+      { dcqlQuery: query }
+    )
+
+    expect(() => DcqlPresentationResult.validate(result, { dcqlQuery: query })).toThrow(
+      expect.objectContaining({
+        message: [
+          'Invalid DCQL presentation',
+          '  - pid.0: Expected the claims of one of the claim sets, none of the 2 options matches:',
+          "    - Option 1: pid.0.age: Expected claim 'age' to be 18 (claim_values_mismatch)",
+          "    - Option 2: pid.0.birthdate: Expected claim 'birthdate' to be defined (claims_path_not_found)",
+          '  - pid.0.authority: Expected the authority to match one of the trusted authorities, none of the 2 options matches:',
+          "    - Option 1: pid.0.authority.values: Expected one of the trusted authority values to be 'issuer-key' but received 'other-key' (trusted_authority_mismatch)",
+          "    - Option 2: pid.0.authority.type: Expected trusted authority type to be 'etsi_tl' but received 'aki' (trusted_authority_mismatch)",
+        ].join('\n'),
+        issues: [
+          expect.objectContaining({
+            code: 'unsatisfied_claim_sets',
+            path: ['pid', 0],
+            context: {
+              branches: [
+                [
+                  expect.objectContaining({
+                    code: 'claim_values_mismatch',
+                    path: ['pid', 0, 'age'],
+                    context: { expected: [18], actual: 17 },
+                  }),
+                ],
+                [expect.objectContaining({ code: 'claims_path_not_found', path: ['pid', 0, 'birthdate'] })],
+              ],
+            },
+          }),
+          expect.objectContaining({ code: 'unsatisfied_trusted_authorities', path: ['pid', 0, 'authority'] }),
+        ],
+        sensitive: { dcqlPresentationResult: result },
+      })
+    )
+
+    // A single claims query or trusted authority is not a choice, so it has the issues of its checks
+    const queryWithoutChoices = DcqlQuery.parse({
+      credentials: [
+        {
+          id: 'pid',
+          format: 'dc+sd-jwt',
+          meta: { vct_values: ['https://example.com/pid'] },
+          claims: [{ path: ['age'], values: [18] }],
+          trusted_authorities: [{ type: 'aki', values: ['issuer-key'] }],
+        },
+      ],
+    })
+    expect(() =>
+      DcqlPresentationResult.validate(
+        DcqlPresentationResult.fromDcqlPresentation(
+          {
+            pid: {
+              credential_format: 'dc+sd-jwt',
+              vct: 'https://example.com/pid',
+              claims: { age: 17 },
+              cryptographic_holder_binding: true,
+              authority: { type: 'aki', values: ['other-key'] },
+            },
+          },
+          { dcqlQuery: queryWithoutChoices }
+        ),
+        { dcqlQuery: queryWithoutChoices }
+      )
+    ).toThrow(
+      expect.objectContaining({
+        issues: [
+          expect.objectContaining({ code: 'claim_values_mismatch', path: ['pid', 0, 'age'] }),
+          expect.objectContaining({ code: 'trusted_authority_mismatch', path: ['pid', 0, 'authority', 'values'] }),
+        ],
+      })
+    )
+  })
+
+  test('parse reports a vp_token that is not JSON', () => {
+    const parse = () => DcqlPresentation.parse('{', { dcqlQuery })
+
+    expect(parse).toThrow(DcqlValidationError)
+    expect(parse).toThrow(
+      expect.objectContaining({
+        issues: [expect.objectContaining({ code: 'invalid_format', path: [], context: { format: 'json' } })],
       })
     )
   })
@@ -1210,8 +1436,14 @@ describe('DCQL presentation with a DCQL query', () => {
             severity: 'error',
             code: 'unsatisfied_credential_set',
             path: [],
-            message:
-              'Credential set 0 is required, but none of its options has a presentation for each of its credential queries',
+            message: 'Credential set 0 is required',
+            context: {
+              credentialSetIndex: 0,
+              branches: [
+                [expect.objectContaining({ code: 'missing_value', path: ['pid'] })],
+                [expect.objectContaining({ code: 'missing_value', path: ['mdl'] })],
+              ],
+            },
           },
         ],
       })
@@ -1227,10 +1459,10 @@ describe('DCQL presentation with a DCQL query', () => {
         issues: [
           {
             severity: 'error',
-            code: 'unsatisfied_credential_set',
-            path: [],
-            message:
-              'Credential set 0 is required, but none of its options has a presentation for each of its credential queries',
+            code: 'missing_value',
+            path: ['mdl'],
+            message: "Expected a presentation for the credential query 'mdl'",
+            context: { expected: 'array' },
           },
         ],
       })

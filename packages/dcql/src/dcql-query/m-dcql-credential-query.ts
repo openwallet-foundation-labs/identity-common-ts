@@ -11,6 +11,16 @@ import {
 import { DcqlClaimsQuery } from './m-dcql-claims-query.js'
 import { DcqlTrustedAuthoritiesQuery } from './m-dcql-trusted-authorities.js'
 
+const supportedFormats = ['mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc']
+
+/** The issue of a credential query `format` this library does not implement */
+export const unsupportedFormatIssue = (format: unknown) => ({
+  code: DCQL_VALIDATION_CODES.UNSUPPORTED,
+  path: ['format'],
+  message: `Format '${format}' is not supported, expected one of ${supportedFormats.map((supported) => `'${supported}'`).join(', ')}`,
+  context: { supported: supportedFormats },
+})
+
 const formatDescription = 'REQUIRED. A string that specifies the format of the requested Verifiable Credential.'
 const claimsDescription = 'OPTIONAL. A non-empty array of objects as that specifies claims in the requested Credential.'
 const metaDescription =
@@ -136,7 +146,7 @@ export namespace DcqlCredentialQuery {
   })
   export type W3cVc = z.output<typeof zW3cVc>
 
-  export const zModel = z
+  const zSupportedFormats = z
     .discriminatedUnion(
       'format',
       [
@@ -156,12 +166,23 @@ export namespace DcqlCredentialQuery {
       { error: `Expected format to be one of 'mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json' or 'ldp_vc'` }
     )
     .superRefine(checkClaimIds)
+
+  // A format string outside the union may be valid, but this library does not implement it
+  export const zModel = z
+    .custom<z.input<typeof zSupportedFormats>>()
+    .superRefine((credentialQuery, ctx) => {
+      const format = isObject(credentialQuery) ? credentialQuery.format : undefined
+      if (typeof format === 'string' && !supportedFormats.includes(format)) {
+        addDcqlIssue(ctx, unsupportedFormatIssue(format))
+      }
+    })
+    .pipe(zSupportedFormats)
   export type Input = z.input<typeof zModel>
   export type Output = z.output<typeof zModel>
 
   /**
    * @deprecated `zModel` checks that the claim sets only refer to claims of the query.
-   * @throws {DcqlParseError} with the `issues` of the credential query
+   * @throws {DcqlValidationError} with the `issues` of the credential query
    */
   export const validate = (credentialQuery: Output) => {
     parseWithIssues(zModel, credentialQuery, 'DCQL credential query')

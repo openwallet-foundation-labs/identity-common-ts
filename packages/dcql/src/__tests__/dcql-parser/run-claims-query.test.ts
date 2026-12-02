@@ -71,7 +71,7 @@ describe('Run Claims Query', () => {
             severity: 'error',
             code: 'claim_values_mismatch',
             path: ['name'],
-            message: "Expected claim 'name' to be 'Ford Prefect' but received 'Arthur Dent'",
+            message: "Expected claim 'name' to be 'Ford Prefect'",
             context: { actual: 'Arthur Dent', expected: ['Ford Prefect'] },
           },
         ],
@@ -89,6 +89,55 @@ describe('Run Claims Query', () => {
             message: "Expected claim 'birthdate' to be defined",
           },
         ],
+      },
+    ])
+  })
+
+  it('reports one issue for an array of which no element matches, and for an empty array', () => {
+    const run = (path: [string, ...(string | null)[]], values?: string[], claims = claimsExample) =>
+      runClaimsQuery(
+        {
+          format: 'dc+sd-jwt',
+          id: 'sd_jwt',
+          multiple: false,
+          require_cryptographic_holder_binding: true,
+          claims: [{ path, values }],
+        },
+        {
+          credential: {
+            credential_format: 'dc+sd-jwt',
+            vct: 'https://example.com/pid',
+            claims,
+            cryptographic_holder_binding: true,
+          },
+          presentation: false,
+        }
+      ).failed_claims?.flatMap((claim) => claim.issues)
+
+    expect(run(['nationalities', null], ['Dutch'])).toStrictEqual([
+      {
+        severity: 'error',
+        code: 'claim_values_mismatch',
+        path: ['nationalities'],
+        message: "Expected claim 'nationalities'.null to be 'Dutch'",
+        context: { actual: ['British', 'Betelgeusian'], expected: ['Dutch'] },
+      },
+    ])
+    expect(run(['degrees', null, 'grade'])).toStrictEqual([
+      {
+        severity: 'error',
+        code: 'claims_path_not_found',
+        path: ['degrees'],
+        message: "Expected claim 'degrees'.null.'grade' to be defined",
+      },
+    ])
+    // OpenID4VP 1.0 Section 7.1.1: selecting no element is an error
+    expect(run(['nationalities', null], undefined, { ...claimsExample, nationalities: [] })).toStrictEqual([
+      {
+        severity: 'error',
+        code: 'claims_path_not_found',
+        path: ['nationalities'],
+        message: "Expected any element in array 'nationalities'.null to match, but the array is empty",
       },
     ])
   })
@@ -221,7 +270,7 @@ describe('Run Claims Query', () => {
               severity: 'error',
               code: 'claim_values_mismatch',
               path: ['org.iso.18013.5.1', 'family_name'],
-              message: "Expected claim 'org.iso.18013.5.1'.'family_name' to be 'Shakira' but received 'Dent'",
+              message: "Expected claim 'org.iso.18013.5.1'.'family_name' to be 'Shakira'",
               context: { actual: 'Dent', expected: ['Shakira'] },
             },
           ],
@@ -247,7 +296,7 @@ describe('Run Claims Query', () => {
               severity: 'error',
               code: 'claim_values_mismatch',
               path: ['org.iso.18013.5.1', 'family_name'],
-              message: "Expected claim 'org.iso.18013.5.1'.'family_name' to be 'Shakira' but received 'Dent'",
+              message: "Expected claim 'org.iso.18013.5.1'.'family_name' to be 'Shakira'",
               context: { actual: 'Dent', expected: ['Shakira'] },
             },
           ],
@@ -476,7 +525,7 @@ describe('Run Claims Query', () => {
               severity: 'error',
               code: 'claim_values_mismatch',
               path: ['degrees', 1, 'type'],
-              message: "Expected claim 'degrees'.1.'type' to be 'RandomType' but received 'Master of Science'",
+              message: "Expected claim 'degrees'.1.'type' to be 'RandomType'",
               context: { actual: 'Master of Science', expected: ['RandomType'] },
             },
           ],
@@ -567,7 +616,7 @@ describe('Run Claims Query', () => {
               severity: 'error',
               code: 'claim_values_mismatch',
               path: ['degrees', 1, 'type'],
-              message: "Expected claim 'degrees'.1.'type' to be 'RandomType' but received 'Master of Science'",
+              message: "Expected claim 'degrees'.1.'type' to be 'RandomType'",
               context: { actual: 'Master of Science', expected: ['RandomType'] },
             },
           ],
