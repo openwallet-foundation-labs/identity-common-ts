@@ -1,8 +1,8 @@
 import type { SchemaValidationCode, ValidationIssueInput } from '@owf/identity-common'
 import { z } from 'zod'
-import { DcqlParseError } from '../dcql-error/e-dcql.js'
+import { DcqlValidationError } from '../dcql-error/e-dcql.js'
 import { type DcqlCredentialQuery, getCredentialQueryById } from '../dcql-query/m-dcql-credential-query.js'
-import { matchCredentialSets } from '../dcql-query/m-dcql-credential-set-query.js'
+import { missingPresentation, unmatchedCredentialQueryIssues } from '../dcql-query/m-dcql-credential-set-query.js'
 import type { DcqlQuery } from '../dcql-query/m-dcql-query.js'
 import {
   addDcqlIssue,
@@ -70,27 +70,13 @@ function findVpTokenViolations(vpToken: Record<string, unknown>, dcqlQuery: Dcql
     }
   }
 
-  const { credentialSets } = matchCredentialSets(dcqlQuery, (credentialQueryId) => hasOwn(vpToken, credentialQueryId))
-  if (credentialSets) {
-    credentialSets.forEach((credentialSet, index) => {
-      if (!credentialSet.required || credentialSet.matching_options) return
-      violations.push({
-        code: DCQL_VALIDATION_CODES.UNSATISFIED_CREDENTIAL_SET,
-        path: [],
-        message: `Credential set ${index} is required, but none of its options has a presentation for each of its credential queries`,
-      })
-    })
-  } else {
-    for (const { id } of dcqlQuery.credentials) {
-      if (hasOwn(vpToken, id)) continue
-      violations.push({
-        code: 'missing_value',
-        path: [id],
-        message: `Expected a presentation for the credential query '${id}'`,
-        context: { expected: 'array' },
-      })
-    }
-  }
+  violations.push(
+    ...unmatchedCredentialQueryIssues(
+      dcqlQuery,
+      (credentialQueryId) => hasOwn(vpToken, credentialQueryId),
+      (credentialQueryId) => [missingPresentation(credentialQueryId)]
+    )
+  )
 
   return violations
 }
@@ -128,15 +114,25 @@ export namespace DcqlPresentation {
    * without `multiple` has one presentation, each presentation is the JSON type of its format (Section 8.1), and each
    * required credential query has a presentation (Section 6.4.2).
    *
-   * @throws {DcqlParseError} with the `issues` of the input when it is not a DCQL presentation
+   * @throws {DcqlValidationError} with the `issues` of the input when it is not JSON or not a DCQL presentation
    */
   export const parse = (input: Input | string, ctx?: { dcqlQuery: DcqlQuery }): Output => {
     let json: unknown = input
     if (typeof input === 'string') {
       try {
         json = JSON.parse(input)
-      } catch (error) {
-        throw new DcqlParseError({ message: 'Invalid JSON', cause: error })
+      } catch {
+        throw new DcqlValidationError('Invalid DCQL presentation', {
+          issues: [
+            {
+              severity: 'error',
+              code: 'invalid_format',
+              path: [],
+              message: 'Expected JSON',
+              context: { format: 'json' },
+            },
+          ],
+        })
       }
     }
 

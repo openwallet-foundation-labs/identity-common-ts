@@ -57,7 +57,7 @@ describe('Mdoc Claim Parser', () => {
     const res = parser.safeParse(claimsPathPointerExample)
 
     expect(res.error?.issues[0].message).toEqual(
-      "Expected claim 'org.iso.18013.5.1'.'family_name' to be 'NotDent' | 'WhyDent' but received 'Dent'"
+      "Expected claim 'org.iso.18013.5.1'.'family_name' to be 'NotDent' | 'WhyDent'"
     )
   })
 })

@@ -1,7 +1,7 @@
 import assert from 'node:assert'
 import { IdentityError } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { DcqlParseError } from '../../dcql-error/e-dcql.js'
+import { DcqlValidationError } from '../../dcql-error/e-dcql.js'
 import { DcqlPresentationResult } from '../../dcql-presentation/m-dcql-presentation-result.js'
 import { DcqlQuery } from '../../dcql-query/m-dcql-query.js'
 import type { DcqlMdocCredential, DcqlSdJwtVcCredential, DcqlW3cVcCredential } from '../../u-dcql-credential.js'
@@ -362,20 +362,6 @@ describe('dcql-query', () => {
                       code: 'trusted_authority_mismatch',
                       path: ['type'],
                       message: "Expected trusted authority type to be 'openid_federation' but received 'aki'",
-                      context: {
-                        actual: { type: 'aki', values: ['something'] },
-                        expected: {
-                          type: 'openid_federation',
-                          values: ['https://federation.com', 'https://agent.com'],
-                        },
-                      },
-                    },
-                    {
-                      severity: 'error',
-                      code: 'trusted_authority_mismatch',
-                      path: ['values'],
-                      message:
-                        "Expected one of the trusted authority values to be 'https://federation.com' | 'https://agent.com' but received 'something'",
                       context: {
                         actual: { type: 'aki', values: ['something'] },
                         expected: {
@@ -1174,7 +1160,7 @@ describe('dcql-query', () => {
     expect(presentationQueryResult.can_be_satisfied).toBe(false)
   })
 
-  it('throws a DcqlParseError with the issues of an invalid query', (_t) => {
+  it('throws a DcqlValidationError with the issues of an invalid query', (_t) => {
     const parse = () =>
       DcqlQuery.parse({
         credentials: [
@@ -1189,7 +1175,7 @@ describe('dcql-query', () => {
         ],
       } as never)
 
-    expect(parse).toThrow(DcqlParseError)
+    expect(parse).toThrow(DcqlValidationError)
     expect(parse).toThrow(IdentityError)
     expect(parse).toThrow(
       expect.objectContaining({
@@ -1231,10 +1217,11 @@ describe('dcql-query', () => {
           },
           {
             severity: 'error',
-            code: 'invalid_value',
+            code: 'unsupported',
             path: ['credentials', 2, 'format'],
-            message: "Expected format to be one of 'mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json' or 'ldp_vc'",
-            context: { allowed: ['mso_mdoc', 'jwt_vc_json', 'ldp_vc', 'dc+sd-jwt', 'vc+sd-jwt'] },
+            message:
+              "Format 'mso_vc' is not supported, expected one of 'mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc'",
+            context: { supported: ['mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc'] },
           },
         ],
       })

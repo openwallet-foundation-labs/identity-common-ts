@@ -26,6 +26,8 @@ export const getTrustedAuthorityParser = (trustedAuthority: DcqlTrustedAuthoriti
           `Expected trusted authority type to be '${trustedAuthority.type}' but received ${formatInput(authority.type)}`,
           ['type']
         )
+        // The values of another type cannot match
+        return
       }
       // Some trusted authorities support an array as input type
       const values: unknown[] = Array.isArray(authority.values) ? authority.values : []

@@ -323,8 +323,7 @@ describe('DCQL Query With Json Transform', () => {
                       severity: 'error',
                       code: 'claim_values_mismatch',
                       path: ['org.iso.7367.1', 'vehicle_holder'],
-                      message:
-                        "Expected claim 'org.iso.7367.1'.'vehicle_holder' to be 'Timo Glastra' but received 'Martin Auer'",
+                      message: "Expected claim 'org.iso.7367.1'.'vehicle_holder' to be 'Timo Glastra'",
                       context: { actual: 'Martin Auer', expected: ['Timo Glastra'] },
                     },
                   ],
@@ -380,8 +379,7 @@ describe('DCQL Query With Json Transform', () => {
                       severity: 'error',
                       code: 'claim_values_mismatch',
                       path: ['org.iso.7367.1', 'vehicle_holder'],
-                      message:
-                        "Expected claim 'org.iso.7367.1'.'vehicle_holder' to be 'Timo Glastra' but received 'Martin Auer'",
+                      message: "Expected claim 'org.iso.7367.1'.'vehicle_holder' to be 'Timo Glastra'",
                       context: { actual: 'Martin Auer', expected: ['Timo Glastra'] },
                     },
                   ],

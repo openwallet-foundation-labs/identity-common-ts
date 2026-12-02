@@ -1,11 +1,15 @@
 import type { z } from 'zod'
-import { DcqlInvalidPresentationRecordError, DcqlPresentationResultError } from '../dcql-error/e-dcql.js'
+import { DcqlValidationError } from '../dcql-error/e-dcql.js'
 import { runCredentialQuery } from '../dcql-parser/dcql-credential-query-result.js'
 import { getCredentialQueryById } from '../dcql-query/m-dcql-credential-query.js'
-import { matchCredentialSets } from '../dcql-query/m-dcql-credential-set-query.js'
+import {
+  matchCredentialSets,
+  missingPresentation,
+  unmatchedCredentialQueryIssues,
+} from '../dcql-query/m-dcql-credential-set-query.js'
 import type { DcqlQuery } from '../dcql-query/m-dcql-query.js'
 import { DcqlQueryResult } from '../dcql-query-result/m-dcql-query-result.js'
-import { parseWithIssues } from '../u-dcql.js'
+import { choiceIssues, DCQL_VALIDATION_CODES, type DcqlValidationIssue, hasOwn, parseWithIssues } from '../u-dcql.js'
 import type { DcqlCredentialPresentation } from './m-dcql-credential-presentation.js'
 
 export namespace DcqlPresentationResult {
@@ -15,7 +19,7 @@ export namespace DcqlPresentationResult {
   export type Output = z.output<typeof zModel>
 
   /**
-   * @throws {DcqlParseError} with the `issues` of the input when it is not a presentation result
+   * @throws {DcqlValidationError} with the `issues` of the input when it is not a presentation result
    */
   export const parse = (input: Input | DcqlQueryResult): Output => {
     return parseWithIssues(zModel, input, 'DCQL presentation result')
@@ -25,8 +29,7 @@ export namespace DcqlPresentationResult {
    * Query if the presentation record can be satisfied by the provided presentations
    * considering the dcql query
    *
-   * @param dcqlQuery
-   * @param dcqlPresentation
+   * @throws {DcqlValidationError} with the issue of a presentation that the query does not allow
    */
   export const fromDcqlPresentation = (
     dcqlPresentation: Record<string, DcqlCredentialPresentation | DcqlCredentialPresentation[]>,
@@ -36,18 +39,22 @@ export namespace DcqlPresentationResult {
 
     const queriesResults = Object.entries(dcqlPresentation).map(([credentialQueryId, presentations]) => {
       const { credentialQuery, issue } = getCredentialQueryById(dcqlQuery, credentialQueryId)
-      if (!credentialQuery) throw new DcqlPresentationResultError({ message: issue.message })
+      if (!credentialQuery) throw invalidPresentation(issue)
 
       if (Array.isArray(presentations)) {
         if (presentations.length === 0) {
-          throw new DcqlPresentationResultError({
-            message: `Query credential '${credentialQueryId}' is present in the presentations but the value is an empty array. Each entry must at least provide one presentation.`,
+          throw invalidPresentation({
+            code: DCQL_VALIDATION_CODES.EMPTY_ARRAY,
+            path: [credentialQueryId],
+            message: `Credential query '${credentialQueryId}' has an empty array of presentations`,
           })
         }
 
         if (!credentialQuery.multiple && presentations.length > 1) {
-          throw new DcqlPresentationResultError({
-            message: `Query credential '${credentialQueryId}' has not enabled 'multiple', but multiple presentations were provided. Only a single presentation is allowed for each query credential when 'multiple' is not enabled on the query.`,
+          throw invalidPresentation({
+            code: DCQL_VALIDATION_CODES.MULTIPLE_PRESENTATIONS_NOT_ALLOWED,
+            path: [credentialQueryId],
+            message: `Credential query '${credentialQueryId}' has ${presentations.length} presentations, but allows only one without 'multiple'`,
           })
         }
       }
@@ -78,11 +85,17 @@ export namespace DcqlPresentationResult {
     }
   }
 
-  export const validate = (dcqlQueryResult: DcqlPresentationResult) => {
+  /**
+   * @throws {DcqlValidationError} with the issues of the presentations that do not match their credential query, of the
+   * required credential queries without a presentation, and of the required credential sets without a matching option.
+   * A choice of the query, as credential sets, claim sets and trusted authorities, has the issues of each of its options
+   * as `branches`. The paths point into the presentation the result was made from.
+   */
+  export const validate = (dcqlQueryResult: DcqlPresentationResult, ctx: { dcqlQuery: DcqlQuery }) => {
     if (!dcqlQueryResult.can_be_satisfied) {
-      throw new DcqlInvalidPresentationRecordError({
-        message: 'Invalid Presentation record',
-        cause: dcqlQueryResult,
+      throw new DcqlValidationError('Invalid DCQL presentation', {
+        issues: unsatisfiedIssues(dcqlQueryResult, ctx.dcqlQuery),
+        sensitive: { dcqlPresentationResult: dcqlQueryResult },
       })
     }
 
@@ -90,3 +103,69 @@ export namespace DcqlPresentationResult {
   }
 }
 export type DcqlPresentationResult = DcqlPresentationResult.Output
+
+const withPath = (path: (string | number)[], issues: DcqlValidationIssue[]) =>
+  issues.map((issue) => ({ ...issue, path: [...path, ...issue.path] }))
+
+// The issues of the presentations of a credential query that do not match it, with their path in the presentation
+const failedPresentationIssues = (match: DcqlPresentationResult['credential_matches'][string]) =>
+  (match.failed_credentials ?? []).flatMap(({ input_credential_index, meta, claims, trusted_authorities }) => {
+    const path = [match.credential_query_id, input_credential_index]
+    const authorityPath = [...path, 'authority']
+
+    return [
+      ...(meta.success ? [] : withPath(path, meta.issues)),
+      ...(claims.success
+        ? []
+        : choiceIssues(
+            claims.failed_claim_sets.map((claimSet) => withPath(path, claimSet.issues)),
+            (branches): DcqlValidationIssue => ({
+              severity: 'error',
+              code: DCQL_VALIDATION_CODES.UNSATISFIED_CLAIM_SETS,
+              path,
+              message: 'Expected the claims of one of the claim sets',
+              context: { branches },
+            })
+          )),
+      ...(trusted_authorities.success
+        ? []
+        : choiceIssues(
+            trusted_authorities.failed_trusted_authorities.map((authority) =>
+              withPath(authorityPath, authority.issues)
+            ),
+            (branches): DcqlValidationIssue => ({
+              severity: 'error',
+              code: DCQL_VALIDATION_CODES.UNSATISFIED_TRUSTED_AUTHORITIES,
+              path: authorityPath,
+              message: 'Expected the authority to match one of the trusted authorities',
+              context: { branches },
+            })
+          )),
+    ]
+  })
+
+const unsatisfiedIssues = (result: DcqlPresentationResult, dcqlQuery: DcqlQuery) => {
+  const matches = result.credential_matches
+  const reported = new Set<string>()
+
+  const issues = unmatchedCredentialQueryIssues(
+    dcqlQuery,
+    (id) => hasOwn(matches, id) && matches[id].success,
+    (id) => {
+      reported.add(id)
+      return hasOwn(matches, id) ? failedPresentationIssues(matches[id]) : [missingPresentation(id)]
+    }
+  )
+
+  // A presentation that does not match fails the whole presentation, also when its credential query is matched
+  for (const match of Object.values(matches)) {
+    if (!reported.has(match.credential_query_id)) issues.push(...failedPresentationIssues(match))
+  }
+
+  return issues
+}
+
+const invalidPresentation = (issue: Omit<DcqlValidationIssue, 'severity'>) =>
+  new DcqlValidationError('Invalid DCQL presentation', {
+    issues: [{ severity: 'error', ...issue } as DcqlValidationIssue],
+  })
