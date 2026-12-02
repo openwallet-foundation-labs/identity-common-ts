@@ -1,6 +1,9 @@
 import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
 import { getCredentialConfigurationsMatchingRequestFormat } from './credential-request/credential-request-configurations'
 import type { CredentialRequestFormatSpecific } from './credential-request/z-credential-request'
+import { zJwtVcJsonCredentialRequestDraft11To14 } from './formats/credential/w3c-vc/z-w3c-jwt-vc-json'
+import { zJwtVcJsonLdCredentialRequestDraft11To14 } from './formats/credential/w3c-vc/z-w3c-jwt-vc-json-ld'
+import { zLdpVcCredentialRequestDraft11To14 } from './formats/credential/w3c-vc/z-w3c-ldp-vc'
 import type { CredentialConfigurationsSupportedWithFormats } from './metadata/credential-issuer/z-credential-issuer-metadata'
 import type { IssuerMetadataResult } from './metadata/fetch-issuer-metadata'
 
@@ -48,6 +51,27 @@ const isCredentialRequestFormat = (value: Record<string, unknown>): value is Cre
   }
 }
 
+const hasOwn = (object: object, key: string) => Object.getOwnPropertyDescriptor(object, key) !== undefined
+
+const draft11CredentialRequestFormatTransforms = {
+  jwt_vc_json: zJwtVcJsonCredentialRequestDraft11To14,
+  'jwt_vc_json-ld': zJwtVcJsonLdCredentialRequestDraft11To14,
+  ldp_vc: zLdpVcCredentialRequestDraft11To14,
+} as const
+
+const getCredentialRequestFormat = (value: Record<string, unknown>): CredentialRequestFormatSpecific | undefined => {
+  if (isCredentialRequestFormat(value)) return value
+  if (typeof value.format !== 'string' || !hasOwn(draft11CredentialRequestFormatTransforms, value.format)) {
+    return undefined
+  }
+
+  const result =
+    draft11CredentialRequestFormatTransforms[
+      value.format as keyof typeof draft11CredentialRequestFormatTransforms
+    ].safeParse(value)
+  return result.success ? (result.data as CredentialRequestFormatSpecific) : undefined
+}
+
 /**
  * Parse `openid_credential` authorization details from an Authorization or Token Request.
  *
@@ -89,37 +113,46 @@ export function parseOpenid4vciAuthorizationDetails<
     }
 
     const authorizationDetail = detail as Record<string, unknown>
-    const credentialConfigurationIdsForDetail =
-      typeof authorizationDetail.credential_configuration_id === 'string' &&
-      authorizationDetail.credential_configuration_id.length > 0
-        ? [authorizationDetail.credential_configuration_id]
-        : isCredentialRequestFormat(authorizationDetail)
-          ? [
-              Object.keys(
-                getCredentialConfigurationsMatchingRequestFormat({
-                  issuerMetadata,
-                  requestFormat: authorizationDetail,
-                })
-              ).find((credentialConfigurationId) => credentialConfigurationId in credentialConfigurationsSupported),
-            ].filter((credentialConfigurationId): credentialConfigurationId is string => !!credentialConfigurationId)
-          : []
+    let credentialConfigurationId: string | undefined
+    if (authorizationDetail.credential_configuration_id !== undefined) {
+      credentialConfigurationId =
+        typeof authorizationDetail.credential_configuration_id === 'string' &&
+        authorizationDetail.credential_configuration_id.length > 0
+          ? authorizationDetail.credential_configuration_id
+          : undefined
+    } else {
+      const requestFormat = getCredentialRequestFormat(authorizationDetail)
+      const matchingCredentialConfigurationIds = requestFormat
+        ? Object.keys(
+            getCredentialConfigurationsMatchingRequestFormat({
+              issuerMetadata,
+              requestFormat,
+            })
+          ).filter((id) => hasOwn(credentialConfigurationsSupported, id))
+        : []
 
-    if (credentialConfigurationIdsForDetail.length === 0) {
+      if (matchingCredentialConfigurationIds.length > 1) {
+        throw invalidAuthorizationDetails(
+          "Each format-based 'authorization_details' entry must match exactly one credential configuration"
+        )
+      }
+      credentialConfigurationId = matchingCredentialConfigurationIds[0]
+    }
+
+    if (!credentialConfigurationId) {
       throw invalidAuthorizationDetails(
         "Each 'authorization_details' entry must have a 'credential_configuration_id' or match a credential request format"
       )
     }
 
-    return credentialConfigurationIdsForDetail.map((credentialConfigurationId) => {
-      if (credentialConfigurationIds.has(credentialConfigurationId)) {
-        throw invalidAuthorizationDetails(
-          `Credential configuration '${credentialConfigurationId}' is requested more than once in 'authorization_details'`
-        )
-      }
-      credentialConfigurationIds.add(credentialConfigurationId)
+    if (credentialConfigurationIds.has(credentialConfigurationId)) {
+      throw invalidAuthorizationDetails(
+        `Credential configuration '${credentialConfigurationId}' is requested more than once in 'authorization_details'`
+      )
+    }
+    credentialConfigurationIds.add(credentialConfigurationId)
 
-      return { type: 'openid_credential', credentialConfigurationId }
-    })
+    return { type: 'openid_credential', credentialConfigurationId }
   })
 }
 
@@ -138,7 +171,9 @@ export function getCredentialConfigurationsForAuthorizationDetails<
 
   return Object.fromEntries(
     authorizationDetails.map(({ credentialConfigurationId }) => {
-      const configuration = credentialConfigurationsSupported[credentialConfigurationId]
+      const configuration = hasOwn(credentialConfigurationsSupported, credentialConfigurationId)
+        ? credentialConfigurationsSupported[credentialConfigurationId]
+        : undefined
       if (!configuration) {
         throw invalidAuthorizationDetails(
           `Credential configuration '${credentialConfigurationId}' is not available for issuance`

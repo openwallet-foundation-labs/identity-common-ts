@@ -45,7 +45,7 @@ describe('OpenID4VCI authorization details', () => {
     ).toEqual([{ type: 'openid_credential', credentialConfigurationId: 'universityDegree' }])
   })
 
-  test('resolves a draft 11–14 format-based authorization detail', () => {
+  test('resolves a draft 12–14 format-based authorization detail', () => {
     expect(
       parseAuthorizationDetails([
         {
@@ -57,6 +57,49 @@ describe('OpenID4VCI authorization details', () => {
         },
       ])
     ).toEqual([{ type: 'openid_credential', credentialConfigurationId: 'universityDegree' }])
+  })
+
+  test('resolves a draft 11 format-based authorization detail', () => {
+    expect(
+      parseAuthorizationDetails([
+        {
+          type: 'openid_credential',
+          format: 'jwt_vc_json',
+          types: ['VerifiableCredential', 'UniversityDegreeCredential'],
+        },
+      ])
+    ).toEqual([{ type: 'openid_credential', credentialConfigurationId: 'universityDegree' }])
+  })
+
+  test('rejects a format-based detail that matches multiple credential configurations', () => {
+    const configurations = {
+      ...credentialConfigurationsSupported,
+      universityDegreeCopy: credentialConfigurationsSupported.universityDegree,
+    }
+    const metadata = {
+      ...issuerMetadata,
+      credentialIssuer: {
+        ...issuerMetadata.credentialIssuer,
+        credential_configurations_supported: configurations,
+      },
+      knownCredentialConfigurations: configurations,
+    }
+
+    expect(() =>
+      parseOpenid4vciAuthorizationDetails(
+        [
+          {
+            type: 'openid_credential',
+            format: 'jwt_vc_json',
+            credential_definition: {
+              type: ['VerifiableCredential', 'UniversityDegreeCredential'],
+            },
+          },
+        ],
+        metadata,
+        configurations
+      )
+    ).toThrow('must match exactly one credential configuration')
   })
 
   test.each([
@@ -75,6 +118,22 @@ describe('OpenID4VCI authorization details', () => {
     expect(() => parseAuthorizationDetails(authorizationDetails)).toThrow(
       expect.objectContaining({
         errorResponse: expect.objectContaining({ error: Oauth2ErrorCodes.InvalidAuthorizationDetails }),
+      })
+    )
+  })
+
+  test('rejects inherited credential configuration identifiers', () => {
+    expect(() =>
+      getCredentialConfigurationsForAuthorizationDetails(
+        [{ type: 'openid_credential', credentialConfigurationId: 'constructor' }],
+        {}
+      )
+    ).toThrow(
+      expect.objectContaining({
+        errorResponse: expect.objectContaining({
+          error: Oauth2ErrorCodes.InvalidAuthorizationDetails,
+          error_description: "Credential configuration 'constructor' is not available for issuance",
+        }),
       })
     )
   })

@@ -86,7 +86,6 @@ export const zAccessTokenResponse = z
           })
           .loose()
       )
-      .nonempty()
       .optional(),
   })
   .loose()
