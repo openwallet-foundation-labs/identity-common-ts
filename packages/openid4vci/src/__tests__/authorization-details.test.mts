@@ -1,0 +1,100 @@
+import { Oauth2ErrorCodes } from '@openid4vc/oauth2'
+import { describe, expect, test } from 'vitest'
+import {
+  getCredentialConfigurationsForAuthorizationDetails,
+  parseOpenid4vciAuthorizationDetails,
+} from '../authorization-details'
+import type { CredentialConfigurationsSupportedWithFormats } from '../metadata/credential-issuer/z-credential-issuer-metadata'
+import type { IssuerMetadataResult } from '../metadata/fetch-issuer-metadata'
+import { Openid4vciVersion } from '../version'
+
+const credentialConfigurationsSupported = {
+  universityDegree: {
+    format: 'jwt_vc_json',
+    credential_definition: {
+      type: ['VerifiableCredential', 'UniversityDegreeCredential'],
+    },
+  },
+  employee: {
+    format: 'dc+sd-jwt',
+    vct: 'EmployeeCredential',
+  },
+} satisfies CredentialConfigurationsSupportedWithFormats
+
+const issuerMetadata = {
+  authorizationServers: [],
+  credentialIssuer: {
+    credential_issuer: 'https://issuer.example.com',
+    credential_endpoint: 'https://issuer.example.com/credential',
+    credential_configurations_supported: credentialConfigurationsSupported,
+  },
+  knownCredentialConfigurations: credentialConfigurationsSupported,
+  originalDraftVersion: Openid4vciVersion.V1,
+} satisfies IssuerMetadataResult
+
+const parseAuthorizationDetails = (authorizationDetails: unknown) =>
+  parseOpenid4vciAuthorizationDetails(authorizationDetails, issuerMetadata, credentialConfigurationsSupported)
+
+describe('OpenID4VCI authorization details', () => {
+  // OpenID4VCI 1.0 §5.1.1: authorization details name the requested credential configuration.
+  test('parses a JSON-encoded credential configuration authorization detail', () => {
+    expect(
+      parseAuthorizationDetails(
+        JSON.stringify([{ type: 'openid_credential', credential_configuration_id: 'universityDegree' }])
+      )
+    ).toEqual([{ type: 'openid_credential', credentialConfigurationId: 'universityDegree' }])
+  })
+
+  test('resolves a draft 11–14 format-based authorization detail', () => {
+    expect(
+      parseAuthorizationDetails([
+        {
+          type: 'openid_credential',
+          format: 'jwt_vc_json',
+          credential_definition: {
+            type: ['VerifiableCredential', 'UniversityDegreeCredential'],
+          },
+        },
+      ])
+    ).toEqual([{ type: 'openid_credential', credentialConfigurationId: 'universityDegree' }])
+  })
+
+  test.each([
+    ['an invalid JSON string', '['],
+    ['an empty array', []],
+    ['an unsupported detail type', [{ type: 'payment_initiation' }]],
+    ['a format without its required properties', [{ type: 'openid_credential', format: 'jwt_vc_json' }]],
+    [
+      'a duplicate credential configuration',
+      [
+        { type: 'openid_credential', credential_configuration_id: 'universityDegree' },
+        { type: 'openid_credential', credential_configuration_id: 'universityDegree' },
+      ],
+    ],
+  ])('rejects %s', (_description, authorizationDetails) => {
+    expect(() => parseAuthorizationDetails(authorizationDetails)).toThrow(
+      expect.objectContaining({
+        errorResponse: expect.objectContaining({ error: Oauth2ErrorCodes.InvalidAuthorizationDetails }),
+      })
+    )
+  })
+
+  test('rejects a requested configuration that is not available for issuance', () => {
+    const authorizationDetails = parseAuthorizationDetails([
+      { type: 'openid_credential', credential_configuration_id: 'employee' },
+    ])
+
+    expect(() =>
+      getCredentialConfigurationsForAuthorizationDetails(authorizationDetails, {
+        universityDegree: credentialConfigurationsSupported.universityDegree,
+      })
+    ).toThrow(
+      expect.objectContaining({
+        errorResponse: expect.objectContaining({
+          error: Oauth2ErrorCodes.InvalidAuthorizationDetails,
+          error_description: "Credential configuration 'employee' is not available for issuance",
+        }),
+      })
+    )
+  })
+})

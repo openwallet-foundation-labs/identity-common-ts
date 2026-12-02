@@ -77,16 +77,16 @@ export const zAccessTokenResponse = z
     c_nonce: z.optional(zNonEmptyString),
     c_nonce_expires_in: z.optional(z.number().int()),
 
-    // TODO: add additional params
+    // RFC 9396
     authorization_details: z
       .array(
         z
           .object({
-            // required when type is openid_credential (so we probably need a discriminator)
-            // credential_identifiers: z.array(z.string()),
+            type: zNonEmptyString,
           })
           .loose()
       )
+      .nonempty()
       .optional(),
   })
   .loose()
