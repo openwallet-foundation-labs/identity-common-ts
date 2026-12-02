@@ -12,12 +12,13 @@ import { DcqlClaimsQuery } from './m-dcql-claims-query.js'
 import { DcqlTrustedAuthoritiesQuery } from './m-dcql-trusted-authorities.js'
 
 const supportedFormats = ['mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc']
+const supportedFormatList = supportedFormats.map((format) => `'${format}'`).join(', ')
 
 /** The issue of a credential query `format` this library does not implement */
 export const unsupportedFormatIssue = (format: unknown) => ({
   code: DCQL_VALIDATION_CODES.UNSUPPORTED,
   path: ['format'],
-  message: `Format '${format}' is not supported, expected one of ${supportedFormats.map((supported) => `'${supported}'`).join(', ')}`,
+  message: `Format '${format}' is not supported, expected one of ${supportedFormatList}`,
   context: { supported: supportedFormats },
 })
 
@@ -163,7 +164,7 @@ export namespace DcqlCredentialQuery {
           ).optional(),
         }),
       ],
-      { error: `Expected format to be one of 'mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json' or 'ldp_vc'` }
+      { error: `Expected format to be one of ${supportedFormatList}` }
     )
     .superRefine(checkClaimIds)
 

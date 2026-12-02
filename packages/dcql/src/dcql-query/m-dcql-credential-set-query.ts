@@ -80,12 +80,19 @@ export function unmatchedCredentialQueryIssues(
   isMatched: (credentialQueryId: string) => boolean,
   credentialQueryIssues: (credentialQueryId: string) => DcqlValidationIssue[]
 ): DcqlValidationIssue[] {
-  const optionIssues = (option: string[]) => option.filter((id) => !isMatched(id)).flatMap(credentialQueryIssues)
+  // The same issues for a credential query in more than one credential set, so they can be reported once
+  const issuesById = new Map<string, DcqlValidationIssue[]>()
+  const issuesOf = (id: string) => {
+    const issues = issuesById.get(id) ?? credentialQueryIssues(id)
+    issuesById.set(id, issues)
+    return issues
+  }
+  const optionIssues = (option: string[]) => option.filter((id) => !isMatched(id)).flatMap(issuesOf)
 
   const { credentialSets } = matchCredentialSets(dcqlQuery, isMatched)
   if (!credentialSets) return optionIssues(dcqlQuery.credentials.map(({ id }) => id))
 
-  return credentialSets.flatMap((credentialSet, credentialSetIndex) =>
+  const issues = credentialSets.flatMap((credentialSet, credentialSetIndex) =>
     !credentialSet.required || credentialSet.matching_options
       ? []
       : choiceIssues(credentialSet.options.map(optionIssues), (branches) => ({
@@ -96,4 +103,5 @@ export function unmatchedCredentialQueryIssues(
           context: { credentialSetIndex, branches },
         }))
   )
+  return [...new Set(issues)]
 }
