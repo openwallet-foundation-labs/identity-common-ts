@@ -5,6 +5,7 @@
  * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-21.html
  */
 
+import { VALIDATION_CODES } from '@owf/identity-common'
 import {
   fetchStatusList,
   type StatusList,
@@ -14,7 +15,7 @@ import {
 } from '@owf/token-status-list'
 import { verifyCwtSignature } from './cwt'
 import type { Status, VerifyRegistrationCertificateCallbacks } from './types'
-import { validationError } from './validator'
+import { asValidationError, validationError } from './validator'
 
 /** Options for {@link verifyRegistrationCertificateStatus} */
 export interface VerifyRegistrationCertificateStatusOptions {
@@ -42,8 +43,8 @@ export interface VerifyRegistrationCertificateStatusOptions {
  * status at `idx`.
  *
  * @throws RegistrationCertificateValidationError with a `revoked` issue if the status is not valid, a
- *   `status_list_unavailable` issue if the status list cannot be fetched or its response is larger than
- *   the limit of `callbacks.fetchLimits`, and an `invalid_status_list` issue if it does not verify or inflates to more than
+ *   `fetch_failed` issue if the status list cannot be fetched or its response is larger than the limit of
+ *   `callbacks.fetchLimits`, and an `invalid_status_list` issue if it does not verify or inflates to more than
  *   `maxDecompressedBytes`. Paths are below `status`.
  */
 export async function verifyRegistrationCertificateStatus({
@@ -59,10 +60,10 @@ export async function verifyRegistrationCertificateStatus({
   try {
     token = await fetchStatusList({ uri, customFetcher: callbacks.fetch, fetchLimits: callbacks.fetchLimits })
   } catch (error) {
-    throw validationError('Could not verify the status of the registration certificate', {
-      code: 'status_list_unavailable',
+    throw asValidationError(error, 'Could not verify the status of the registration certificate', {
+      code: VALIDATION_CODES.FETCH_FAILED,
       path: ['status_list', 'uri'],
-      message: `The status list at ${uri} cannot be fetched: ${(error as Error).message}`,
+      context: { type: 'statusList', url: uri, failure: 'request' },
     })
   }
 

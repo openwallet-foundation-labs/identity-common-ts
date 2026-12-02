@@ -11,7 +11,6 @@ import {
   type SchemaParseResult,
 } from '@owf/identity-common'
 import type z from 'zod'
-import { FetchError } from './error/FetchError'
 import { InvalidFetchResponseError } from './error/InvalidFetchResponseError'
 import { type FetchRequestInit, type FetchResponse, URLSearchParams } from './globals'
 
@@ -66,18 +65,8 @@ export type ZodFetcher = <Schema extends z.ZodTypeAny>(
  */
 const defaultFetcher: Fetch = (input, init) => globalThis.fetch(input, init)
 
-/** The options of the fetch layer, with the errors of `fetch` wrapped in a `FetchError`. */
 function fetchOptions({ fetch = defaultFetcher, fetchLimits }: FetchCallbacks = {}): FetchOptions<Openid4vcFetchType> {
-  return {
-    fetchLimits,
-    fetch: async (input, init, context) => {
-      try {
-        return await fetch(input, init, context)
-      } catch (error) {
-        throw new FetchError(`Unknown error occurred during fetch to '${input}'`, { cause: error as Error })
-      }
-    },
-  }
+  return { fetch, fetchLimits }
 }
 
 // React Native does not seem to handle the toString(). This is hard to catch when running
@@ -89,8 +78,8 @@ const requestInit = (init?: FetchRequestInit): FetchRequestInit | undefined =>
  * Creates a fetch for requests of `type`, which reads the body of the response within the limit of
  * `callbacks.fetchLimits` for `type`, and returns a response that holds it.
  *
- * @throws FetchError if `callbacks.fetch` fails, and the `IdentityCommonError` of `@owf/identity-common` if the
- *   response is larger than its limit.
+ * @throws IdentityCommonError (from `@owf/identity-common`) with a `fetch_failed` issue if `callbacks.fetch` fails or
+ *   the response is larger than its limit.
  */
 export function createFetcher(
   callbacks: FetchCallbacks | undefined,

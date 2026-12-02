@@ -2,7 +2,7 @@ import { inspect } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { setIdentityCommonConfig } from '../config'
 import { IdentityCommonError } from '../identity-common-error'
-import { IdentityError } from '../identity-error'
+import { errorMessageWithCause, IdentityError } from '../identity-error'
 import type { ValidationIssueOf } from '../validation'
 
 /**
@@ -124,5 +124,20 @@ describe('IdentityError', () => {
 
       expect(error.message).toBe('state does not match {"expected":"secret-state"}')
     })
+  })
+})
+
+describe('errorMessageWithCause', () => {
+  it('adds the message of the cause, which Node.js fetch puts the reason in', () => {
+    const error = Object.assign(new TypeError('fetch failed'), {
+      cause: new Error('getaddrinfo ENOTFOUND example.com'),
+    })
+
+    expect(errorMessageWithCause(error)).toBe('fetch failed (getaddrinfo ENOTFOUND example.com)')
+  })
+
+  it('is the message of an error without a cause, and the string of a thrown value that is not an error', () => {
+    expect(errorMessageWithCause(new Error('timed out'))).toBe('timed out')
+    expect(errorMessageWithCause('timed out')).toBe('timed out')
   })
 })

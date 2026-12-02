@@ -575,6 +575,24 @@ suite('Verification', () => {
     expect(statusList?.trustedChain?.[0]).toEqual(new Uint8Array(new X509Certificate(ISSUER_CERTIFICATE).rawData))
   })
 
+  test('Verify mdoc with a status list that cannot be fetched', async () => {
+    const idx = 3
+    const uri = 'https://example.org/status-list/unreachable'
+    server.use(http.get(uri, () => HttpResponse.error()))
+
+    const credential = await issueMdocWithStatus({ statusList: { idx, uri } })
+
+    const verification = verifyIssuerSigned(credential)
+    await expect(verification).rejects.toThrow(
+      `Verifying the status list ${uri} failed: Could not fetch either a JWT or CWT as status list from '${uri}'`
+    )
+    await expect(verification).rejects.toMatchObject({
+      assessment: {
+        issues: [{ code: 'fetch_failed', context: { type: 'statusList', url: uri, failure: 'request' } }],
+      },
+    })
+  })
+
   test('Verify mdoc with a revoked entry in a status list', async () => {
     const idx = 3
     const uri = await mockStatusList('/status-list/revoked', { idx, status: StatusType.Invalid })
@@ -783,9 +801,17 @@ suite('Verification', () => {
     // The signed CWT, with its certificate, is far larger than 100 bytes
     await expect(
       verifyIssuerSigned(credential, { fetchLimits: { maxResponseBytesByType: { identifierList: 100 } } })
-    ).rejects.toThrow(
-      `Verifying the identifier list ${uri} failed: Identifier list at ${uri}: The response is larger than the maximum of 100 bytes`
-    )
+    ).rejects.toMatchObject({
+      assessment: {
+        issues: [
+          {
+            code: 'fetch_failed',
+            message: 'The response is larger than the maximum of 100 bytes',
+            context: { type: 'identifierList', url: uri, failure: 'too_large' },
+          },
+        ],
+      },
+    })
     await expect(verifyIssuerSigned(credential)).resolves.toBeDefined()
   })
 
@@ -977,6 +1003,22 @@ suite('Verification', () => {
     ).rejects.toThrow(`Identifier abcd found in the revoked identifier list at '${uri}'`)
   })
 
+  test('Verify mdoc with an identifier list that cannot be fetched', async () => {
+    const id = new Uint8Array([0xab, 0xcd])
+    const uri = 'https://example.org/identifier-list/unreachable'
+    server.use(http.get(uri, () => HttpResponse.error()))
+
+    const credential = await issueMdocWithStatus({ identifierList: { id, uri } })
+
+    const verification = verifyIssuerSigned(credential)
+    await expect(verification).rejects.toThrow(`Could not fetch the identifier list from '${uri}'`)
+    await expect(verification).rejects.toMatchObject({
+      assessment: {
+        issues: [{ code: 'fetch_failed', context: { type: 'identifierList', url: uri, failure: 'request' } }],
+      },
+    })
+  })
+
   test('Verify mdoc with an identifier list that carries its identifier', async () => {
     const id = new Uint8Array([0xab, 0xcd])
     const uri = await mockIdentifierList('/identifier-list/revoked', { identifiers: [id] })
@@ -1030,9 +1072,18 @@ suite('Verification', () => {
 
     const credential = await issueMdocWithStatus({ identifierList: { id, uri } })
 
-    await expect(verifyIssuerSigned(credential)).rejects.toThrow(
-      `Identifier list at ${uri} was served as 'application/statuslist+cwt', expected 'application/identifierlist+cwt'`
-    )
+    await expect(verifyIssuerSigned(credential)).rejects.toMatchObject({
+      assessment: {
+        issues: [
+          {
+            code: 'fetch_failed',
+            message:
+              "The response was served as 'application/statuslist+cwt', expected 'application/identifierlist+cwt'",
+            context: { type: 'identifierList', url: uri, failure: 'content_type' },
+          },
+        ],
+      },
+    })
   })
 
   test('Verify mdoc with status status_list check', async () => {

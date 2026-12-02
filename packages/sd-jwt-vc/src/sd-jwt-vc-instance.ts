@@ -1,10 +1,16 @@
 import {
   base64,
   bytesToString,
+  errorMessageWithCause,
+  type FetchFailedIssue,
   type FetchOptions,
+  fetchFailedIssue,
   fetchWithLimits,
+  IdentityCommonError,
+  IdentityError,
   isMediaType,
   secondsToDate,
+  VALIDATION_CODES,
 } from '@owf/identity-common'
 import {
   decodeStatusListJwt,
@@ -12,6 +18,7 @@ import {
   StatusListError,
   type StatusListJwtHeaderParameters,
   type StatusListJwtPayload,
+  StatusListValidationError,
   StatusType,
   verifyStatusListJwtClaims,
 } from '@owf/token-status-list'
@@ -41,6 +48,7 @@ import type {
   SdJwtVcFetchType,
   StatusInvalidErrorDetails,
   StatusListFetcher,
+  StatusListFetchFailedErrorDetails,
   StatusListVerificationErrorDetails,
   StatusValidator,
   StatusValidatorContext,
@@ -214,7 +222,10 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
 
     // according to the spec the content type should be application/statuslist+jwt
     if (typeof statusList !== 'string') {
-      throw new StatusListError('The status list was not served as application/statuslist+jwt')
+      const message = 'The status list was not served as application/statuslist+jwt'
+      throw new StatusListValidationError(message, {
+        issues: [fetchFailedIssue({ type: 'statusList', url: uri }, 'content_type', message)],
+      })
     }
 
     return statusList
@@ -570,7 +581,9 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
       }
     } catch (e) {
       const error = ensureError(e)
-      if (error.name === 'TimeoutError') {
+      // A failed request is the cause of the fetch_failed error of fetchWithLimits
+      const requestError = error instanceof IdentityCommonError ? error.cause : error
+      if (requestError instanceof Error && requestError.name === 'TimeoutError') {
         throw new Error(`Request to ${url} timed out`)
       }
       throw error
@@ -814,7 +827,20 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
         // fetch the status list from the uri
         const fetcher: StatusListFetcher = this.userConfig.statusListFetcher ?? this.statusListFetcher.bind(this)
         // fetch the status list from the uri
-        const statusListJwt = await fetcher(uri)
+        // Also for a custom fetcher, so a verifier can tell an unknown status from an invalid one
+        const statusListJwt = await fetcher(uri).catch((error: unknown) => {
+          // The default fetcher reports how the fetch failed. An error of a custom fetcher is taken as a failed request.
+          const fetchFailedIssues =
+            error instanceof IdentityError
+              ? error.issues.filter((issue): issue is FetchFailedIssue => issue.code === VALIDATION_CODES.FETCH_FAILED)
+              : []
+          const issues = fetchFailedIssues.length
+            ? fetchFailedIssues
+            : [fetchFailedIssue({ type: 'statusList', url: uri }, 'request', errorMessageWithCause(error))]
+          const details: StatusListFetchFailedErrorDetails = { uri, issues }
+          const message = `The status list could not be fetched from '${uri}': ${issues.map((issue) => issue.message).join(', ')}`
+          throw new SdJwtError(message, { code: 'STATUS_LIST_FETCH_FAILED', details, cause: error })
+        })
 
         // The only place the token is decoded, a status list can be large
         const decodedStatusListJwt = decodeStatusListJwt(statusListJwt, {

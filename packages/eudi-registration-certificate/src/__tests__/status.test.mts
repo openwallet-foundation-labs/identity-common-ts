@@ -71,8 +71,11 @@ describe('verifyRegistrationCertificateStatus', () => {
       const fetchLimits = { maxResponseBytesByType: { statusList: 100 } }
       const error = await verify(0, await fetch(), { fetchLimits }).catch((error) => error)
 
-      expect(error.findIssue('status_list_unavailable')).toMatchObject({ path: ['status_list', 'uri'] })
-      expect(error.findIssue('status_list_unavailable').message).toContain('larger than the maximum of 100 bytes')
+      expect(error.findIssue('fetch_failed')).toMatchObject({
+        path: ['status_list', 'uri'],
+        context: { type: 'statusList', url: STATUS_LIST_URI, failure: 'too_large' },
+      })
+      expect(error.findIssue('fetch_failed').message).toContain('larger than the maximum of 100 bytes')
     })
 
     it('rejects an index outside the status list', async () => {
@@ -85,7 +88,10 @@ describe('verifyRegistrationCertificateStatus', () => {
 
     const error = await verify(0, unavailable).catch((error) => error)
 
-    expect(error.findIssue('status_list_unavailable')).toMatchObject({ path: ['status_list', 'uri'] })
+    expect(error.findIssue('fetch_failed')).toMatchObject({
+      path: ['status_list', 'uri'],
+      context: { type: 'statusList', url: STATUS_LIST_URI, failure: 'status', status: 503 },
+    })
   })
 
   it('rejects a status list for another uri', async () => {

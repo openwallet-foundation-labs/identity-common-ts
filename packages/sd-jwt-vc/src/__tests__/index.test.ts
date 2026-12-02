@@ -309,6 +309,49 @@ describe('Revocation', () => {
     },
   })
 
+  test('reports a status list that cannot be fetched as STATUS_LIST_FETCH_FAILED, with a fetch_failed issue', async () => {
+    const uri = 'https://example.com/status-list'
+    // How Node.js fetch fails when the host does not resolve
+    const fetchError = Object.assign(new TypeError('fetch failed'), {
+      cause: new Error('getaddrinfo ENOTFOUND example.com'),
+    })
+    const unavailable = new SdJwtVcInstance({
+      signer,
+      signAlg: 'EdDSA',
+      verifier,
+      hasher: digest,
+      hashAlg: 'sha-256',
+      saltGenerator: generateSalt,
+      statusListFetcher: async () => {
+        throw fetchError
+      },
+    })
+    const encoded = await unavailable.issue({ iat, iss, vct, status: { status_list: { uri, idx: 0 } } })
+    const message = `The status list could not be fetched from '${uri}': fetch failed (getaddrinfo ENOTFOUND example.com)`
+
+    const details = {
+      uri,
+      issues: [
+        {
+          code: 'fetch_failed',
+          message: 'fetch failed (getaddrinfo ENOTFOUND example.com)',
+          context: { type: 'statusList', url: uri, failure: 'request' },
+        },
+      ],
+    }
+
+    await expect(unavailable.verify(encoded)).rejects.toMatchObject({
+      code: 'STATUS_LIST_FETCH_FAILED',
+      message,
+      details,
+      cause: fetchError,
+    })
+    await expect(unavailable.safeVerify(encoded)).resolves.toMatchObject({
+      success: false,
+      errors: [{ code: 'STATUS_LIST_FETCH_FAILED', message }],
+    })
+  })
+
   test('Test with a non revoked credential', async () => {
     const claims = {
       firstname: 'John',

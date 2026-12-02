@@ -1,7 +1,6 @@
 import { CommonMediaTypes, IdentityCommonError } from '@owf/identity-common'
 import { describe, expect, test } from 'vitest'
 import z from 'zod'
-import { FetchError } from '../error/FetchError.js'
 import { InvalidFetchResponseError } from '../error/InvalidFetchResponseError.js'
 import { createFetcher, createZodFetcher, type Fetch } from '../fetcher.js'
 
@@ -137,7 +136,14 @@ describe('createFetcher', () => {
         { fetch, fetchLimits: { maxResponseBytesByType: { credentialRequest: 100 } } },
         'credentialRequest'
       )('https://example.com/credential')
-    ).rejects.toThrow(new IdentityCommonError('The response is larger than the maximum of 100 bytes'))
+    ).rejects.toMatchObject({
+      issues: [
+        {
+          code: 'fetch_failed',
+          context: { type: 'credentialRequest', url: 'https://example.com/credential', failure: 'too_large' },
+        },
+      ],
+    })
     await expect(
       createFetcher(
         { fetch, fetchLimits: { maxResponseBytesByType: { credentialRequest: 100 } } },
@@ -146,11 +152,20 @@ describe('createFetcher', () => {
     ).resolves.toBeInstanceOf(Response)
   })
 
-  test('wraps an error of the fetch in a FetchError', async () => {
+  test('throws a fetch_failed issue for an error of the fetch', async () => {
+    const error = new TypeError('fetch failed')
     const fetch: Fetch = async () => {
-      throw new TypeError('fetch failed')
+      throw error
     }
 
-    await expect(createFetcher({ fetch }, 'nonceRequest')('https://example.com/nonce')).rejects.toThrow(FetchError)
+    await expect(createFetcher({ fetch }, 'nonceRequest')('https://example.com/nonce')).rejects.toMatchObject({
+      cause: error,
+      issues: [
+        {
+          code: 'fetch_failed',
+          context: { type: 'nonceRequest', url: 'https://example.com/nonce', failure: 'request' },
+        },
+      ],
+    })
   })
 })
