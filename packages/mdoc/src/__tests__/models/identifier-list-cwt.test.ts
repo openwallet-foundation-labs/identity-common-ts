@@ -224,3 +224,21 @@ describe('identifier list cwt protected headers', () => {
     expect(() => headers(['not-a-certificate'])).toThrow()
   })
 })
+
+describe('IdentifierListCwt.fetch', () => {
+  it('has a fetch_failed issue when the request fails, with the error of the fetch as the cause of its cause', async () => {
+    // How Node.js fetch fails when the host does not resolve
+    const fetchError = Object.assign(new TypeError('fetch failed'), {
+      cause: new Error('getaddrinfo ENOTFOUND example'),
+    })
+
+    const fetch = async (): Promise<Response> => {
+      throw fetchError
+    }
+
+    await expect(IdentifierListCwt.fetch(uri, { fetch })).rejects.toMatchObject({
+      issues: [{ code: 'fetch_failed', context: { type: 'identifierList', url: uri, failure: 'request' } }],
+      cause: { cause: fetchError },
+    })
+  })
+})

@@ -74,8 +74,11 @@ export const REGISTRATION_CERTIFICATE_VALIDATION_CODES = {
   ACCESS_CERTIFICATE_IDENTITY_MISMATCH: 'access_certificate_identity_mismatch',
   /** The signature does not verify, or the verification callback does not trust its signer (GEN-5.2.1-03) */
   INVALID_SIGNATURE: 'invalid_signature',
-  /** The status list cannot be fetched, so no statement about the status can be made (clause 6.2.6) */
-  STATUS_LIST_UNAVAILABLE: 'status_list_unavailable',
+  /**
+   * The status list cannot be fetched, with what failed as context, so no statement about the status can be made
+   * (clause 6.2.6)
+   */
+  FETCH_FAILED: VALIDATION_CODES.FETCH_FAILED,
   /** The status list does not verify, so no statement about the status can be made (clause 6.2.6) */
   INVALID_STATUS_LIST: 'invalid_status_list',
   /** The status list holds a status other than valid, with the `status` as context (REV-6.2.6.2-04) */

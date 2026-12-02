@@ -1,3 +1,4 @@
+import type { ValidationIssue } from '@owf/identity-common'
 import type { DeviceRequestMatchResult } from '../utils/matchDeviceRequest.js'
 import { VerificationError } from './errors.js'
 
@@ -36,6 +37,11 @@ export interface VerificationAssessment {
    * The structured result of the check, for the checks that produce one.
    */
   result?: VerificationAssessmentResult
+  /**
+   * The issues of the error the check failed on, to branch on by their `code`, e.g. `fetch_failed` for a status list
+   * or identifier list that could not be fetched.
+   */
+  issues?: ValidationIssue[]
 }
 
 export type VerificationCallback = (item: VerificationAssessment) => void

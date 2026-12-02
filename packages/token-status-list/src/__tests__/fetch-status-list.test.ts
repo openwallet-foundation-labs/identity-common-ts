@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fetchStatusList } from '../fetch-status-list'
-import { StatusListError } from '../status-list-error'
+import { StatusListError, StatusListValidationError } from '../status-list-error'
 import { StatusListMediaTypes } from '../types'
 
 const fetcherWithContentType = (contentType: string, body: BodyInit = 'a.b.c'): typeof fetch =>
@@ -127,12 +127,69 @@ describe('fetchStatusList', () => {
     expect(context).toEqual({ type: 'statusList' })
   })
 
-  it('should throw when the content type is not a status list media type', async () => {
-    await expect(
-      fetchStatusList({
-        uri: 'https://example.org/statuslists/1',
-        customFetcher: fetcherWithContentType('application/json'),
+  describe('with a status list that cannot be fetched', () => {
+    const uri = 'https://example.org/statuslists/1'
+    const fetchFailed = (message: string, context: { failure: string; status?: number }) => ({
+      issues: [{ code: 'fetch_failed', message, context: { type: 'statusList', url: uri, ...context } }],
+    })
+
+    it('has a fetch_failed issue with the reason when the request fails', async () => {
+      // How Node.js fetch fails when the host does not resolve
+      const fetchError = Object.assign(new TypeError('fetch failed'), {
+        cause: new Error('getaddrinfo ENOTFOUND example.org'),
       })
-    ).rejects.toThrow(StatusListError)
+
+      const error = await fetchStatusList({
+        uri,
+        customFetcher: async () => {
+          throw fetchError
+        },
+      }).catch((error: unknown) => error)
+
+      expect(error).toBeInstanceOf(StatusListValidationError)
+      expect(error).toMatchObject({
+        ...fetchFailed('fetch failed (getaddrinfo ENOTFOUND example.org)', { failure: 'request' }),
+        cause: { cause: fetchError },
+      })
+      expect((error as Error).message.split('\n')[0]).toBe(
+        `Could not fetch either a JWT or CWT as status list from '${uri}'`
+      )
+    })
+
+    it('has a fetch_failed issue with the status for an error status', async () => {
+      await expect(
+        fetchStatusList({ uri, customFetcher: async () => new Response(null, { status: 404 }) })
+      ).rejects.toMatchObject(
+        fetchFailed("Could not fetch status list, response status '404'", { failure: 'status', status: 404 })
+      )
+    })
+
+    it('has a fetch_failed issue when the response is larger than its limit', async () => {
+      await expect(
+        fetchStatusList({
+          uri,
+          customFetcher: fetcherWithContentType(StatusListMediaTypes.StatusListJwt, 'a.b.c.d'),
+          fetchLimits: { maxResponseBytes: 2 },
+        })
+      ).rejects.toMatchObject(
+        fetchFailed('The response is larger than the maximum of 2 bytes', { failure: 'too_large' })
+      )
+    })
+
+    it('has a fetch_failed issue when the content type is not a status list media type', async () => {
+      await expect(
+        fetchStatusList({ uri, customFetcher: fetcherWithContentType('application/json') })
+      ).rejects.toMatchObject(
+        fetchFailed('Content type was either not provided in the response or invalid.', { failure: 'content_type' })
+      )
+    })
+  })
+
+  it('throws a StatusListError without fetching when no format is accepted', async () => {
+    const error = await fetchStatusList({ uri: 'https://example.org/statuslists/1', acceptedFormats: [] }).catch(
+      (error: unknown) => error
+    )
+
+    expect(error).toBeInstanceOf(StatusListError)
   })
 })

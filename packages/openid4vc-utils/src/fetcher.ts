@@ -3,7 +3,6 @@ import {
   CommonMediaTypes,
   type FetchCallback,
   type FetchLimits,
-  type FetchOptions,
   fetchAndParse,
   fetchWithLimits,
   isMediaType,
@@ -11,7 +10,6 @@ import {
   type SchemaParseResult,
 } from '@owf/identity-common'
 import type z from 'zod'
-import { FetchError } from './error/FetchError'
 import { InvalidFetchResponseError } from './error/InvalidFetchResponseError'
 import { type FetchRequestInit, type FetchResponse, URLSearchParams } from './globals'
 
@@ -60,26 +58,6 @@ export type ZodFetcher = <Schema extends z.ZodTypeAny>(
   init?: FetchRequestInit
 ) => Promise<{ response: FetchResponse; result?: SchemaParseResult<z.infer<Schema>> }>
 
-/**
- * The default fetcher used by createFetcher when no fetcher is provided. Resolved on every call, so a fetch that is
- * set or replaced after this module is loaded is used.
- */
-const defaultFetcher: Fetch = (input, init) => globalThis.fetch(input, init)
-
-/** The options of the fetch layer, with the errors of `fetch` wrapped in a `FetchError`. */
-function fetchOptions({ fetch = defaultFetcher, fetchLimits }: FetchCallbacks = {}): FetchOptions<Openid4vcFetchType> {
-  return {
-    fetchLimits,
-    fetch: async (input, init, context) => {
-      try {
-        return await fetch(input, init, context)
-      } catch (error) {
-        throw new FetchError(`Unknown error occurred during fetch to '${input}'`, { cause: error as Error })
-      }
-    },
-  }
-}
-
 // React Native does not seem to handle the toString(). This is hard to catch when running
 // tests in Node.JS where this does work correctly. so we handle it here.
 const requestInit = (init?: FetchRequestInit): FetchRequestInit | undefined =>
@@ -89,14 +67,14 @@ const requestInit = (init?: FetchRequestInit): FetchRequestInit | undefined =>
  * Creates a fetch for requests of `type`, which reads the body of the response within the limit of
  * `callbacks.fetchLimits` for `type`, and returns a response that holds it.
  *
- * @throws FetchError if `callbacks.fetch` fails, and the `IdentityCommonError` of `@owf/identity-common` if the
- *   response is larger than its limit.
+ * @throws IdentityCommonError (from `@owf/identity-common`) with a `fetch_failed` issue if `callbacks.fetch` fails or
+ *   the response is larger than its limit.
  */
 export function createFetcher(
   callbacks: FetchCallbacks | undefined,
   type: Openid4vcFetchType
 ): (input: string, init?: FetchRequestInit) => Promise<FetchResponse> {
-  return (input, init) => fetchWithLimits(fetchOptions(callbacks), { type, url: input, init: requestInit(init) })
+  return (input, init) => fetchWithLimits(callbacks ?? {}, { type, url: input, init: requestInit(init) })
 }
 
 /**
@@ -118,7 +96,7 @@ export function createZodFetcher(callbacks: FetchCallbacks | undefined, type: Op
   return async (schema, expectedContentType, input, init) => {
     const expectedContentTypeArray = Array.isArray(expectedContentType) ? expectedContentType : [expectedContentType]
 
-    const { response, data } = await fetchAndParse(fetchOptions(callbacks), {
+    const { response, data } = await fetchAndParse(callbacks ?? {}, {
       type,
       url: input,
       init: requestInit(init),

@@ -1,6 +1,8 @@
 import { createAcceptHeader, isMediaType } from './content-type'
 import { IdentityCommonError } from './identity-common-error'
+import { errorMessageWithCause } from './identity-error'
 import { readResponseBodyAtMost } from './response-body'
+import { VALIDATION_CODES, type ValidationIssueOf } from './validation'
 
 /**
  * What is fetched, passed to a {@link FetchCallback} as its third argument. Each library defines the types it fetches,
@@ -54,6 +56,34 @@ export interface FetchRequest<Type extends string = string> {
   defaultMaxResponseBytes?: number
 }
 
+/** A `fetch_failed` issue of a fetch of {@link fetchWithLimits} */
+export type FetchFailedIssue = ValidationIssueOf<'fetch_failed'>
+
+/**
+ * The `fetch_failed` issue of `request`, with `message` as the reason. {@link fetchWithLimits} and
+ * {@link fetchAndParse} create it for every failure but an error status, which only the caller can tell is one.
+ */
+export function fetchFailedIssue(
+  { type, url }: Pick<FetchRequest, 'type' | 'url'>,
+  failure: FetchFailedIssue['context']['failure'],
+  message: string,
+  status?: number
+): FetchFailedIssue {
+  const context = status === undefined ? { type, url, failure } : { type, url, failure, status }
+  return { severity: 'error', code: 'fetch_failed', path: [], message, context }
+}
+
+/**
+ * Whether `error` is the error of {@link fetchWithLimits} or {@link fetchAndParse} for a request that failed, e.g. on
+ * DNS, the connection or a CORS policy, rather than for the response it got
+ */
+export function isFetchFailedRequestError(error: unknown): error is IdentityCommonError {
+  return (
+    error instanceof IdentityCommonError &&
+    error.findIssue(VALIDATION_CODES.FETCH_FAILED)?.context.failure === 'request'
+  )
+}
+
 /** The limit when neither the caller nor the library sets one, as the agent default of Credo. */
 const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 
@@ -79,9 +109,10 @@ const globalFetch: FetchCallback = (input, init) => globalThis.fetch(input, init
 /**
  * Fetches `url`, and reads the body of the response within the limit of `fetchLimits` for `type`.
  *
- * @returns The response, with its body held in memory, so it can be read and cloned as often as needed.
- * @throws IdentityCommonError if the limit is not a number of 0 or more, or the body is larger. An error of `fetch`
- *   is passed on.
+ * @returns The response, with its body held in memory, so it can be read and cloned as often as needed. A response
+ *   with an error status is returned too: the caller decides what it means.
+ * @throws IdentityCommonError if the limit is not a number of 0 or more, and with a `fetch_failed` issue if the request
+ *   fails or the body is larger than the limit.
  */
 export async function fetchWithLimits<Type extends string>(
   options: FetchOptions<Type>,
@@ -99,8 +130,8 @@ export type FetchAndParseResult<T> = { response: Response; data: T } | { respons
  *
  * @returns The response, and `data` if its status is 2xx. Without `data`, the caller decides what the status means,
  *   e.g. reads an error response from the body, which may be of any media type.
- * @throws IdentityCommonError as {@link fetchWithLimits} does, and if `accept` is given and a response with a 2xx
- *   status is not of one of its media types. Errors of `fetch` and `parse` are passed on.
+ * @throws IdentityCommonError as {@link fetchWithLimits} does, and with a `fetch_failed` issue if `accept` is given and
+ *   a response with a 2xx status is not of one of its media types. Errors of `parse` are passed on.
  */
 export async function fetchAndParse<T, Type extends string>(
   options: FetchOptions<Type>,
@@ -116,9 +147,10 @@ export async function fetchAndParse<T, Type extends string>(
   if (request.accept !== undefined && !isMediaType(contentType, request.accept)) {
     // Not with the body, which may come from an internal endpoint
     const accept = typeof request.accept === 'string' ? [request.accept] : request.accept
-    throw new IdentityCommonError(
-      `Expected response to match content type ${accept.join(' | ')}, but received '${contentType}'`
-    )
+    const message = `Expected response to match content type ${accept.join(' | ')}, but received '${contentType}'`
+    throw new IdentityCommonError(`Could not fetch the ${request.type} from '${request.url}'`, {
+      issues: [fetchFailedIssue(request, 'content_type', message)],
+    })
   }
 
   return { response, data: await parse(body, response) }
@@ -142,8 +174,23 @@ async function fetchBody<Type extends string>(
     headers.set('Accept', createAcceptHeader(typeof accept === 'string' ? [accept] : accept))
   }
 
-  const fetched = await fetch(url, { ...init, headers }, { type })
-  const body = await readResponseBodyAtMost(fetched, maxResponseBytes)
+  const fetchFailed = (failure: FetchFailedIssue['context']['failure'], message: string, cause?: unknown) =>
+    new IdentityCommonError(`Could not fetch the ${type} from '${url}'`, {
+      issues: [fetchFailedIssue({ type, url }, failure, message)],
+      cause,
+    })
+
+  let fetched: Response
+  let body: Uint8Array<ArrayBuffer> | undefined
+  try {
+    fetched = await fetch(url, { ...init, headers }, { type })
+    body = await readResponseBodyAtMost(fetched, maxResponseBytes)
+  } catch (error) {
+    throw fetchFailed('request', errorMessageWithCause(error), error)
+  }
+  if (!body) {
+    throw fetchFailed('too_large', `The response is larger than the maximum of ${maxResponseBytes} bytes`)
+  }
 
   // The body is decoded, so these headers no longer describe it
   const bufferedHeaders = copyHeaders(fetched.headers)

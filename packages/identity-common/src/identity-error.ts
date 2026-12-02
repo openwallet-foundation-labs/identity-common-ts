@@ -109,3 +109,16 @@ export class ValidationError<Issue extends ValidationIssue = ValidationIssue> ex
     super(message, options)
   }
 }
+
+/**
+ * The message of `error` with the message of its `cause`, e.g. `fetch failed (getaddrinfo ENOTFOUND example.com)`.
+ * Node.js's `fetch` fails with only `fetch failed`, and puts the reason in `cause`.
+ */
+export function errorMessageWithCause(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+
+  const cause = (error as { cause?: unknown }).cause
+  return cause instanceof Error && cause.message !== error.message
+    ? `${error.message} (${cause.message})`
+    : error.message
+}

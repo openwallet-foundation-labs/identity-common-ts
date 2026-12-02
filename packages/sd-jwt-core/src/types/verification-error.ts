@@ -24,6 +24,8 @@ export type VerificationErrorCode =
   | 'KEY_BINDING_JWT_TOO_OLD'
   | 'STATUS_VERIFICATION_FAILED'
   | 'STATUS_INVALID'
+  // The status list could not be fetched, so the status of the credential is unknown
+  | 'STATUS_LIST_FETCH_FAILED'
   | 'VCT_VERIFICATION_FAILED'
   | 'UNKNOWN_ERROR'
 

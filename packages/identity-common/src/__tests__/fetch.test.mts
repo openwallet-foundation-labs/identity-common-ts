@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type FetchCallback, type FetchLimits, fetchAndParse, fetchWithLimits, IdentityCommonError } from '../../src'
+import {
+  type FetchCallback,
+  type FetchLimits,
+  fetchAndParse,
+  fetchWithLimits,
+  IdentityCommonError,
+  isFetchFailedRequestError,
+} from '../../src'
 
 const MiB = 1024 * 1024
 
@@ -93,9 +100,17 @@ describe('fetchWithLimits', () => {
     await expect(fetchWithLimits({ fetch: fetchReturning(withContentLength(limit)) }, request)).resolves.toBeInstanceOf(
       Response
     )
-    await expect(fetchWithLimits({ fetch: fetchReturning(withContentLength(limit + 1)) }, request)).rejects.toThrow(
-      new IdentityCommonError(`The response is larger than the maximum of ${limit} bytes`)
-    )
+    await expect(
+      fetchWithLimits({ fetch: fetchReturning(withContentLength(limit + 1)) }, request)
+    ).rejects.toMatchObject({
+      issues: [
+        {
+          code: 'fetch_failed',
+          message: `The response is larger than the maximum of ${limit} bytes`,
+          context: { type: 'statusList', url: 'https://example.com', failure: 'too_large' },
+        },
+      ],
+    })
   })
 
   it.each<[string, FetchLimits<'statusList' | 'jwks'>, 'statusList' | 'jwks', number]>([
@@ -166,19 +181,33 @@ describe('fetchWithLimits', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('passes an error of the fetch callback on', async () => {
-    const error = new TypeError('fetch failed')
+  it('throws a fetch_failed issue with the reason for an error of the fetch callback', async () => {
+    // How Node.js fetch fails when the host does not resolve
+    const error = Object.assign(new TypeError('fetch failed'), {
+      cause: new Error('getaddrinfo ENOTFOUND example.com'),
+    })
 
-    await expect(
-      fetchWithLimits(
-        {
-          fetch: async () => {
-            throw error
-          },
+    const thrown = await fetchWithLimits(
+      {
+        fetch: async () => {
+          throw error
         },
-        { type: 'jwks', url: 'https://example.com' }
-      )
-    ).rejects.toBe(error)
+      },
+      { type: 'jwks', url: 'https://example.com' }
+    ).catch((thrown: unknown) => thrown)
+
+    expect(thrown).toBeInstanceOf(IdentityCommonError)
+    expect(thrown).toMatchObject({
+      cause: error,
+      issues: [
+        {
+          code: 'fetch_failed',
+          message: 'fetch failed (getaddrinfo ENOTFOUND example.com)',
+          context: { type: 'jwks', url: 'https://example.com', failure: 'request' },
+        },
+      ],
+    })
+    expect(isFetchFailedRequestError(thrown)).toBe(true)
   })
 
   it('returns a response that holds the body, with the status, headers, url and redirect of the response', async () => {
@@ -268,13 +297,20 @@ describe('fetchAndParse', () => {
       { type: 'clientMetadata', url: 'https://example.com', accept: ['application/jwt', 'application/json'], parse }
     ).catch((error) => error)
 
-    expect(error).toEqual(
-      new IdentityCommonError(
-        "Expected response to match content type application/jwt | application/json, but received 'text/html'"
-      )
-    )
+    expect(error).toBeInstanceOf(IdentityCommonError)
+    expect(error.issues).toEqual([
+      {
+        severity: 'error',
+        code: 'fetch_failed',
+        path: [],
+        message: "Expected response to match content type application/jwt | application/json, but received 'text/html'",
+        context: { type: 'clientMetadata', url: 'https://example.com', failure: 'content_type' },
+      },
+    ])
     expect(error.message).not.toContain('internal-secret')
     expect(parse).not.toHaveBeenCalled()
+    // The request got a response, just not of the accepted media type
+    expect(isFetchFailedRequestError(error)).toBe(false)
   })
 
   it('returns a response with another status of any media type', async () => {

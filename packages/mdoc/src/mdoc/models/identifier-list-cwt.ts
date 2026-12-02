@@ -12,7 +12,14 @@ import {
   type UnprotectedHeaderOptions,
   type UnprotectedHeaders,
 } from '@owf/cose'
-import { fetchWithLimits, hex, IdentityCommonError, isMediaType } from '@owf/identity-common'
+import {
+  fetchFailedIssue,
+  fetchWithLimits,
+  hex,
+  IdentityCommonError,
+  isMediaType,
+  type ValidationIssue,
+} from '@owf/identity-common'
 import type { MdocContext } from '../../context'
 import { IdentifierFoundInRevokedListError, InvalidRevocationListError } from '../errors'
 import { IdentifierListCwtProtectedHeaders, MdocMediaTypes } from './identifier-list-cwt-headers'
@@ -106,24 +113,29 @@ export class IdentifierListCwt extends Cwt<IdentifierListCwtPayload, IdentifierL
    * type has; an identifier list is an ISO addition that `@owf/token-status-list` does not know
    * about, so the content type negotiation for it lives here.
    *
-   * @throws InvalidRevocationListError if the response is not an identifier list, or larger than its limit.
+   * @throws InvalidRevocationListError with a `fetch_failed` issue if the request fails, or the response has an error
+   *   status, is not an identifier list, or is larger than its limit.
    */
   public static async fetch(uri: string, ctx: Pick<MdocContext, 'fetch' | 'fetchLimits'>): Promise<IdentifierListCwt> {
+    const request = { type: 'identifierList', url: uri } as const
+    const fetchFailed = (issues: ValidationIssue[], cause?: unknown) =>
+      new InvalidRevocationListError(`Could not fetch the identifier list from '${uri}'`, { issues, cause })
+
     let response: Response
     try {
       response = await fetchWithLimits(ctx, {
-        type: 'identifierList',
-        url: uri,
+        ...request,
         accept: MdocMediaTypes.IdentifierListCwt,
         defaultMaxResponseBytes: DEFAULT_MAX_RESPONSE_BYTES,
       })
     } catch (error) {
-      if (!(error instanceof IdentityCommonError)) throw error
-      throw new InvalidRevocationListError(`Identifier list at ${uri}: ${error.message}`)
+      if (error instanceof IdentityCommonError && error.issues.length) throw fetchFailed(error.issues, error)
+      throw error
     }
 
     if (!response.ok) {
-      throw new InvalidRevocationListError(`Identifier list fetch at ${uri} failed with status '${response.status}'`)
+      const message = `The response has status '${response.status}'`
+      throw fetchFailed([fetchFailedIssue(request, 'status', message, response.status)])
     }
 
     // Token Status List § 8.2, applied to the identifier list media type by § 12.3.6.4. A response
@@ -131,9 +143,8 @@ export class IdentifierListCwt extends Cwt<IdentifierListCwtPayload, IdentifierL
     // is rejected there if it is not an identifier list.
     const contentType = response.headers.get('Content-Type')
     if (contentType !== null && !isMediaType(contentType, MdocMediaTypes.IdentifierListCwt)) {
-      throw new InvalidRevocationListError(
-        `Identifier list at ${uri} was served as '${contentType}', expected '${MdocMediaTypes.IdentifierListCwt}'`
-      )
+      const message = `The response was served as '${contentType}', expected '${MdocMediaTypes.IdentifierListCwt}'`
+      throw fetchFailed([fetchFailedIssue(request, 'content_type', message)])
     }
 
     return IdentifierListCwt.fromToken(new Uint8Array(await response.arrayBuffer()))

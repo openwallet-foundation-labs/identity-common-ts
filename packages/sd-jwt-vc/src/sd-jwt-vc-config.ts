@@ -1,4 +1,4 @@
-import type { FetchCallback, FetchLimits } from '@owf/identity-common'
+import type { FetchCallback, FetchFailedIssue, FetchLimits } from '@owf/identity-common'
 import type { StatusListJwtHeaderParameters, StatusListJwtPayload } from '@owf/token-status-list'
 import type { SdJwtConfig, Verifier } from '@sd-jwt/core'
 import type { VctFetcher } from './sd-jwt-vc-vct'
@@ -33,6 +33,14 @@ export type StatusInvalidErrorDetails = Pick<StatusValidatorContext, 'uri' | 'id
 export type StatusListVerificationErrorDetails = {
   /** URI of the status list. */
   uri: string
+}
+
+/** `details` of the `SdJwtError` with the code `STATUS_LIST_FETCH_FAILED`. */
+export type StatusListFetchFailedErrorDetails = {
+  /** URI of the status list. */
+  uri: string
+  /** How the fetch failed, e.g. a `request` that failed or an error `status` */
+  issues: FetchFailedIssue[]
 }
 
 /**

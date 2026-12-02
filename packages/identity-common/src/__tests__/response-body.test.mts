@@ -28,12 +28,12 @@ describe('readResponseBodyAtMost', () => {
     await expect(readResponseBodyAtMost(new Response(body), 6)).resolves.toEqual(new Uint8Array([1, 1, 2, 2, 3, 3]))
   })
 
-  it('rejects a response by its Content-Length, before reading the body', async () => {
+  it('returns no body for a response larger by its Content-Length, before reading the body', async () => {
     const { stream, body } = streamedBody(1024)
 
     await expect(
       readResponseBodyAtMost(new Response(body, { headers: { 'Content-Length': '4097' } }), 4096)
-    ).rejects.toThrow(new IdentityCommonError('The response is larger than the maximum of 4096 bytes'))
+    ).resolves.toBeUndefined()
     expect(stream.pulled).toBe(0)
     expect(stream.cancelled).toBe(true)
   })
@@ -41,9 +41,7 @@ describe('readResponseBodyAtMost', () => {
   it('stops reading a body without Content-Length once it is larger than maxBytes', async () => {
     const { stream, body } = streamedBody(1024)
 
-    await expect(readResponseBodyAtMost(new Response(body), 4096)).rejects.toThrow(
-      'The response is larger than the maximum of 4096 bytes'
-    )
+    await expect(readResponseBodyAtMost(new Response(body), 4096)).resolves.toBeUndefined()
     expect(stream.pulled).toBe(5)
     expect(stream.cancelled).toBe(true)
   })
@@ -58,7 +56,7 @@ describe('readResponseBodyAtMost', () => {
   })
 
   // The fetch of React Native has no body stream
-  it('reads a body without a stream whole, and rejects it when it is larger than maxBytes', async () => {
+  it('reads a body without a stream whole, and returns none when it is larger than maxBytes', async () => {
     const withoutStream = (body: Uint8Array<ArrayBuffer>) => {
       const response = new Response(body)
       Object.defineProperty(response, 'body', { value: null })
@@ -69,8 +67,6 @@ describe('readResponseBodyAtMost', () => {
     await expect(readResponseBodyAtMost(small.response, 4096)).resolves.toEqual(new Uint8Array(4096))
     expect(small.arrayBuffer).toHaveBeenCalled()
 
-    await expect(readResponseBodyAtMost(withoutStream(new Uint8Array(4097)).response, 4096)).rejects.toThrow(
-      'The response is larger than the maximum of 4096 bytes'
-    )
+    await expect(readResponseBodyAtMost(withoutStream(new Uint8Array(4097)).response, 4096)).resolves.toBeUndefined()
   })
 })
