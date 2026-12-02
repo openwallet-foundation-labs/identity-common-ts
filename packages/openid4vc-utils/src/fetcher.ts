@@ -3,7 +3,6 @@ import {
   CommonMediaTypes,
   type FetchCallback,
   type FetchLimits,
-  type FetchOptions,
   fetchAndParse,
   fetchWithLimits,
   isMediaType,
@@ -59,16 +58,6 @@ export type ZodFetcher = <Schema extends z.ZodTypeAny>(
   init?: FetchRequestInit
 ) => Promise<{ response: FetchResponse; result?: SchemaParseResult<z.infer<Schema>> }>
 
-/**
- * The default fetcher used by createFetcher when no fetcher is provided. Resolved on every call, so a fetch that is
- * set or replaced after this module is loaded is used.
- */
-const defaultFetcher: Fetch = (input, init) => globalThis.fetch(input, init)
-
-function fetchOptions({ fetch = defaultFetcher, fetchLimits }: FetchCallbacks = {}): FetchOptions<Openid4vcFetchType> {
-  return { fetch, fetchLimits }
-}
-
 // React Native does not seem to handle the toString(). This is hard to catch when running
 // tests in Node.JS where this does work correctly. so we handle it here.
 const requestInit = (init?: FetchRequestInit): FetchRequestInit | undefined =>
@@ -85,7 +74,7 @@ export function createFetcher(
   callbacks: FetchCallbacks | undefined,
   type: Openid4vcFetchType
 ): (input: string, init?: FetchRequestInit) => Promise<FetchResponse> {
-  return (input, init) => fetchWithLimits(fetchOptions(callbacks), { type, url: input, init: requestInit(init) })
+  return (input, init) => fetchWithLimits(callbacks ?? {}, { type, url: input, init: requestInit(init) })
 }
 
 /**
@@ -107,7 +96,7 @@ export function createZodFetcher(callbacks: FetchCallbacks | undefined, type: Op
   return async (schema, expectedContentType, input, init) => {
     const expectedContentTypeArray = Array.isArray(expectedContentType) ? expectedContentType : [expectedContentType]
 
-    const { response, data } = await fetchAndParse(fetchOptions(callbacks), {
+    const { response, data } = await fetchAndParse(callbacks ?? {}, {
       type,
       url: input,
       init: requestInit(init),

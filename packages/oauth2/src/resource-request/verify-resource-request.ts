@@ -1,6 +1,12 @@
-import { Openid4vcBaseError } from '@openid4vc/utils'
 import { IdentityError, ValidationError } from '@owf/identity-common'
-import { decodeJwt, JoseInvalidArgumentError, JoseParseError, type Jwk } from '@owf/jose'
+import {
+  decodeJwt,
+  JoseError,
+  JoseInvalidArgumentError,
+  JoseParseError,
+  JoseValidationError,
+  type Jwk,
+} from '@owf/jose'
 import { introspectToken } from '../access-token/introspect-token'
 import { SupportedAuthenticationScheme, verifyJwtProfileAccessToken } from '../access-token/verify-access-token'
 import {
@@ -133,12 +139,10 @@ export async function verifyResourceRequest(options: VerifyResourceRequestOption
         allowedSkewInSeconds: options.allowedSkewInSeconds,
       }).catch((error) => {
         if (error instanceof JoseInvalidArgumentError) throw error
-        // The message of an error raised while fetching from the authorization server, such as its JWKS,
-        // holds what that server responded with, which is not for the client: it gets a generic description
+        // Only an error about the token itself is described to the client. One raised while resolving the
+        // authorization server or its JWKS holds what that server responded with or how the request failed.
         const errorMessage =
-          error instanceof IdentityError && !(error instanceof Openid4vcBaseError)
-            ? error.message
-            : 'Invalid access token'
+          error instanceof JoseError || error instanceof JoseValidationError ? error.message : 'Invalid access token'
         throw new Oauth2ResourceUnauthorizedError(
           `Error occurred during verification of jwt profile access token: ${error.message}`,
           {

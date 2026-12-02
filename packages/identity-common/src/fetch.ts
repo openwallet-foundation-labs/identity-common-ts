@@ -2,7 +2,7 @@ import { createAcceptHeader, isMediaType } from './content-type'
 import { IdentityCommonError } from './identity-common-error'
 import { errorMessageWithCause } from './identity-error'
 import { readResponseBodyAtMost } from './response-body'
-import type { ValidationIssueOf } from './validation'
+import { VALIDATION_CODES, type ValidationIssueOf } from './validation'
 
 /**
  * What is fetched, passed to a {@link FetchCallback} as its third argument. Each library defines the types it fetches,
@@ -71,6 +71,17 @@ export function fetchFailedIssue(
 ): FetchFailedIssue {
   const context = status === undefined ? { type, url, failure } : { type, url, failure, status }
   return { severity: 'error', code: 'fetch_failed', path: [], message, context }
+}
+
+/**
+ * Whether `error` is the error of {@link fetchWithLimits} or {@link fetchAndParse} for a request that failed, e.g. on
+ * DNS, the connection or a CORS policy, rather than for the response it got
+ */
+export function isFetchFailedRequestError(error: unknown): error is IdentityCommonError {
+  return (
+    error instanceof IdentityCommonError &&
+    error.findIssue(VALIDATION_CODES.FETCH_FAILED)?.context.failure === 'request'
+  )
 }
 
 /** The limit when neither the caller nor the library sets one, as the agent default of Credo. */

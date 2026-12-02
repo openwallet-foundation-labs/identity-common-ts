@@ -42,8 +42,11 @@ export const fetchStatusList = async ({
   }
 
   const request = { type: 'statusList', url: uri } as const
-  const fetchFailed = (issues: FetchFailedIssue[]) =>
-    new StatusListValidationError(`Could not fetch either a JWT or CWT as status list from '${uri}'`, { issues })
+  const fetchFailed = (issues: FetchFailedIssue[], cause?: unknown) =>
+    new StatusListValidationError(`Could not fetch either a JWT or CWT as status list from '${uri}'`, {
+      issues,
+      cause,
+    })
 
   let response: Response
   try {
@@ -59,7 +62,7 @@ export const fetchStatusList = async ({
     )
   } catch (error) {
     const issue = error instanceof IdentityCommonError ? error.findIssue(VALIDATION_CODES.FETCH_FAILED) : undefined
-    if (issue) throw fetchFailed([issue])
+    if (issue) throw fetchFailed([issue], error)
     throw error
   }
 

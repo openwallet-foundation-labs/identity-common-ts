@@ -147,9 +147,10 @@ describe('fetchStatusList', () => {
       }).catch((error: unknown) => error)
 
       expect(error).toBeInstanceOf(StatusListValidationError)
-      expect(error).toMatchObject(
-        fetchFailed('fetch failed (getaddrinfo ENOTFOUND example.org)', { failure: 'request' })
-      )
+      expect(error).toMatchObject({
+        ...fetchFailed('fetch failed (getaddrinfo ENOTFOUND example.org)', { failure: 'request' }),
+        cause: { cause: fetchError },
+      })
       expect((error as Error).message.split('\n')[0]).toBe(
         `Could not fetch either a JWT or CWT as status list from '${uri}'`
       )

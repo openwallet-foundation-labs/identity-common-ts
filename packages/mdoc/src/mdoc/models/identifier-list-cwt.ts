@@ -118,8 +118,8 @@ export class IdentifierListCwt extends Cwt<IdentifierListCwtPayload, IdentifierL
    */
   public static async fetch(uri: string, ctx: Pick<MdocContext, 'fetch' | 'fetchLimits'>): Promise<IdentifierListCwt> {
     const request = { type: 'identifierList', url: uri } as const
-    const fetchFailed = (issues: ValidationIssue[]) =>
-      new InvalidRevocationListError(`Could not fetch the identifier list from '${uri}'`, { issues })
+    const fetchFailed = (issues: ValidationIssue[], cause?: unknown) =>
+      new InvalidRevocationListError(`Could not fetch the identifier list from '${uri}'`, { issues, cause })
 
     let response: Response
     try {
@@ -129,7 +129,7 @@ export class IdentifierListCwt extends Cwt<IdentifierListCwtPayload, IdentifierL
         defaultMaxResponseBytes: DEFAULT_MAX_RESPONSE_BYTES,
       })
     } catch (error) {
-      if (error instanceof IdentityCommonError && error.issues.length) throw fetchFailed(error.issues)
+      if (error instanceof IdentityCommonError && error.issues.length) throw fetchFailed(error.issues, error)
       throw error
     }
 

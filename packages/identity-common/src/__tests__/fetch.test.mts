@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type FetchCallback, type FetchLimits, fetchAndParse, fetchWithLimits, IdentityCommonError } from '../../src'
+import {
+  type FetchCallback,
+  type FetchLimits,
+  fetchAndParse,
+  fetchWithLimits,
+  IdentityCommonError,
+  isFetchFailedRequestError,
+} from '../../src'
 
 const MiB = 1024 * 1024
 
@@ -200,6 +207,7 @@ describe('fetchWithLimits', () => {
         },
       ],
     })
+    expect(isFetchFailedRequestError(thrown)).toBe(true)
   })
 
   it('returns a response that holds the body, with the status, headers, url and redirect of the response', async () => {
@@ -301,6 +309,8 @@ describe('fetchAndParse', () => {
     ])
     expect(error.message).not.toContain('internal-secret')
     expect(parse).not.toHaveBeenCalled()
+    // The request got a response, just not of the accepted media type
+    expect(isFetchFailedRequestError(error)).toBe(false)
   })
 
   it('returns a response with another status of any media type', async () => {
