@@ -309,7 +309,9 @@ export class RegistrationCertificateBuilder {
     })
 
     if (!result.success) {
-      throw new RegistrationCertificateValidationError('Invalid registration certificate payload', result.issues)
+      throw new RegistrationCertificateValidationError('Invalid registration certificate payload', {
+        issues: result.issues,
+      })
     }
 
     return result.data

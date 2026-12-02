@@ -142,7 +142,7 @@ export class StatusListCwtPayload extends CwtPayload<StatusListCwtPayloadDecoded
       })
     } catch (error) {
       if (error instanceof CwtClaimVerificationError) {
-        throw new StatusListError(`Status list token claim verification failed. ${error.message}`, error)
+        throw new StatusListError(`Status list token claim verification failed. ${error.message}`, { cause: error })
       }
 
       throw error

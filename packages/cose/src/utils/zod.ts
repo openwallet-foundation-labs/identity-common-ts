@@ -20,7 +20,9 @@ export function parseStructureWithErrorHandling<Schema extends ZodTypeAny>(
   const parseResult = z.safeParse(schema, data, { reportInput: true, error: zodErrorMap })
 
   if (!parseResult.success) {
-    throw new CoseValidationError(customErrorMessage ?? `Error decoding ${structureName}`, issuesOf(parseResult.error))
+    throw new CoseValidationError(customErrorMessage ?? `Error decoding ${structureName}`, {
+      issues: issuesOf(parseResult.error),
+    })
   }
 
   return parseResult.data
@@ -35,7 +37,9 @@ export function decodeStructureWithErrorHandling<Schema extends ZodTypeAny>(
   const decodeResult = z.safeDecode(schema, data, { reportInput: true, error: zodErrorMap })
 
   if (!decodeResult.success) {
-    throw new CoseValidationError(customErrorMessage ?? `Error decoding ${structureName}`, issuesOf(decodeResult.error))
+    throw new CoseValidationError(customErrorMessage ?? `Error decoding ${structureName}`, {
+      issues: issuesOf(decodeResult.error),
+    })
   }
 
   return decodeResult.data
@@ -50,7 +54,9 @@ export function encodeStructureWithErrorHandling<Schema extends ZodTypeAny>(
   const encodeResult = z.safeEncode(schema, data, { reportInput: true, error: zodErrorMap })
 
   if (!encodeResult.success) {
-    throw new CoseValidationError(customErrorMessage ?? `Error encoding ${structureName}`, issuesOf(encodeResult.error))
+    throw new CoseValidationError(customErrorMessage ?? `Error encoding ${structureName}`, {
+      issues: issuesOf(encodeResult.error),
+    })
   }
 
   return encodeResult.data

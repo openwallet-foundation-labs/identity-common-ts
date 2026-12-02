@@ -55,7 +55,8 @@ export function verifyStatusValid(statusList: StatusList, idx: number): void {
     }
   }
 
-  if (issues.issues.length) throw new StatusListValidationError('The Referenced Token is not Valid', issues.issues)
+  if (issues.issues.length)
+    throw new StatusListValidationError('The Referenced Token is not Valid', { issues: issues.issues })
 }
 
 /**
@@ -236,7 +237,7 @@ export class StatusList {
         code: STATUS_LIST_VALIDATION_CODES.INVALID_STATUS_LIST,
         message: err instanceof Error ? err.message : String(err),
       })
-      throw new StatusListValidationError('The status list cannot be decompressed', issues.issues)
+      throw new StatusListValidationError('The status list cannot be decompressed', { issues: issues.issues })
     }
   }
 

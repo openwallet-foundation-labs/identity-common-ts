@@ -6,19 +6,8 @@ import {
   type ValidationIssueOf,
 } from '@owf/identity-common'
 
-/**
- * Base error class for `@owf/jose`. `cause` is declared here, as `Error.cause` is ES2022 and the
- * project targets ES2020.
- */
-export class JoseError extends IdentityError {
-  public readonly cause?: unknown
-
-  constructor(message: string, options?: { cause?: unknown; details?: unknown }) {
-    super(message, options?.details)
-
-    this.cause = options?.cause
-  }
-}
+/** Base error class for `@owf/jose` */
+export class JoseError extends IdentityError {}
 
 /**
  * A token is not well-formed: a wrong structure, or a part that is not valid base64url, UTF-8 or

@@ -69,9 +69,8 @@ type DCQL_ERROR_CODE = 'PARSE_ERROR' | 'INTERNAL_SERVER_ERROR' | 'NOT_IMPLEMENTE
 
 /** The error of the `dcql` package */
 export class DcqlError extends IdentityError {
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-expect-error override doesn't work in all environments due to "This member cannot have an 'override' modifier because it is not declared in the base class 'Error'"
-  public override readonly cause?: Error
+  // `IdentityError` declares `cause` as `unknown`, this error always has an `Error`
+  declare public readonly cause?: Error
   public readonly code
 
   constructor(opts: {

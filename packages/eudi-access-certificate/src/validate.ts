@@ -273,5 +273,5 @@ export function assertValidAccessCertificate(
   options?: AccessCertificateValidationOptions
 ): void {
   const result = validateAccessCertificate(accessCertificate, options)
-  if (!result.valid) throw new AccessCertificateValidationError('Invalid access certificate', result.issues)
+  if (!result.valid) throw new AccessCertificateValidationError('Invalid access certificate', { issues: result.issues })
 }

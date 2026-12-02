@@ -96,7 +96,7 @@ export function decodeJades(options: DecodeJadesOptions): DecodedJades {
       message:
         'A detached payload is not verified with ObjectIdByURIHash: compare the digest of each object of sigD.pars with sigD.hashV (clause 5.2.8.3)',
     })
-    throw new JadesValidationError('Invalid JAdES signature', issues.issues)
+    throw new JadesValidationError('Invalid JAdES signature', { issues: issues.issues })
   }
 
   const decoded = parseJws({
@@ -119,12 +119,14 @@ export function decodeJades(options: DecodeJadesOptions): DecodedJades {
       path: ['payload'],
       message: 'sigD is not allowed in a signature whose JWS Payload is attached (clause 5.2.8.1)',
     })
-    throw new JadesValidationError('Invalid JAdES signature', issues.issues)
+    throw new JadesValidationError('Invalid JAdES signature', { issues: issues.issues })
   }
 
   const result = validateProfile(protectedHeader, profile, unprotectedHeader, options.profileOptions)
   if (!result.valid) {
-    throw new JadesValidationError(`The signature does not meet the JAdES ${profile} profile`, result.issues)
+    throw new JadesValidationError(`The signature does not meet the JAdES ${profile} profile`, {
+      issues: result.issues,
+    })
   }
 
   return { ...decoded, protectedHeader, unprotectedHeader }

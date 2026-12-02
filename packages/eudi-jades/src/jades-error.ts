@@ -7,12 +7,7 @@
 import { IdentityError, ValidationError } from '@owf/identity-common'
 import type { JadesValidationIssue } from './validation'
 
-export class JadesError extends IdentityError {
-  constructor(message: string, details?: unknown) {
-    super(message, details)
-    this.name = 'JadesError'
-  }
-}
+export class JadesError extends IdentityError {}
 
 /**
  * Thrown when a JAdES signature does not meet ETSI TS 119 182-1, with the `issues` of the validation. The message lists

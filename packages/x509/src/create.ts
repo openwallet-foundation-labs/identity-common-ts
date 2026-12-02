@@ -67,7 +67,7 @@ export function parseIssuerCertificate(input: CertificateInput): X509Certificate
   try {
     return AsnConvert.parse(toArrayBuffer(toDer(input, PEM_LABELS.certificate)), X509Certificate)
   } catch (error) {
-    throw new X509Error('Invalid issuer certificate', error)
+    throw new X509Error('Invalid issuer certificate', { cause: error })
   }
 }
 
@@ -107,7 +107,7 @@ export async function prepareCertificate(template: CertificateTemplate): Promise
   try {
     subjectPublicKeyInfo = AsnConvert.parse(toArrayBuffer(spkiDer), SubjectPublicKeyInfo)
   } catch (error) {
-    throw new X509Error('Invalid subject public key', error)
+    throw new X509Error('Invalid subject public key', { cause: error })
   }
 
   const issuer = template.issuerCertificate ? parseIssuerCertificate(template.issuerCertificate) : undefined

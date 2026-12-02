@@ -3,12 +3,7 @@ import { IdentityError, ValidationError, type ValidationIssueOf } from '@owf/ide
 /**
  * StatusListError is a custom error class for Status List related errors.
  */
-export class StatusListError extends IdentityError {
-  constructor(message: string, details?: unknown) {
-    super(message, details)
-    this.name = 'StatusListError'
-  }
-}
+export class StatusListError extends IdentityError {}
 
 /** Codes for the checks of a status list and of the status of a Referenced Token in it */
 export const STATUS_LIST_VALIDATION_CODES = {

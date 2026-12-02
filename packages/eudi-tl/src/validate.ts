@@ -52,7 +52,7 @@ export function validateTrustedList(value: unknown): ValidationResult {
  */
 export function assertValidTrustedList(value: unknown): TrustedList {
   const result = parseTrustedListSchema(value)
-  if (!result.success) throw new TrustedListValidationError('Invalid trusted list', result.issues)
+  if (!result.success) throw new TrustedListValidationError('Invalid trusted list', { issues: result.issues })
   return result.data
 }
 

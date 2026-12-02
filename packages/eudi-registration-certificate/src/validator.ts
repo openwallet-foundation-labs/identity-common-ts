@@ -117,7 +117,7 @@ export function validationError(
     RegistrationCertificateValidationContexts
   >()
   issues.add(issue)
-  return new RegistrationCertificateValidationError(message, issues.issues)
+  return new RegistrationCertificateValidationError(message, { issues: issues.issues })
 }
 
 /**
@@ -131,7 +131,9 @@ export function asValidationError(
 ): RegistrationCertificateValidationError {
   if (error instanceof ValidationError) {
     const issues = path.reduceRight((prefixed, segment) => prefixIssuePaths(segment, prefixed), error.issues)
-    return new RegistrationCertificateValidationError(message, issues as RegistrationCertificateValidationIssue[])
+    return new RegistrationCertificateValidationError(message, {
+      issues: issues as RegistrationCertificateValidationIssue[],
+    })
   }
   return validationError(message, {
     ...issue,
@@ -490,7 +492,9 @@ export function assertValidRegistrationCertificatePayload(
 ): asserts payload is RegistrationCertificatePayload {
   const result = validateRegistrationCertificatePayload(payload, options)
   if (!result.valid)
-    throw new RegistrationCertificateValidationError('Invalid registration certificate payload', result.issues)
+    throw new RegistrationCertificateValidationError('Invalid registration certificate payload', {
+      issues: result.issues,
+    })
 }
 
 /**
@@ -515,5 +519,6 @@ export function assertValidRegistrationCertificate(
   options: AccessCertificateBinding | SkipAccessCertificateBinding
 ): void {
   const result = validateRegistrationCertificate(header, payload, options)
-  if (!result.valid) throw new RegistrationCertificateValidationError('Invalid registration certificate', result.issues)
+  if (!result.valid)
+    throw new RegistrationCertificateValidationError('Invalid registration certificate', { issues: result.issues })
 }
