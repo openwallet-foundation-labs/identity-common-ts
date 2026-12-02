@@ -84,7 +84,7 @@ describe('signRegistrationCertificateCwt', () => {
   it('decodes to the payload it signed', async () => {
     const signed = await sign()
 
-    const decoded = decodeRegistrationCertificateCwt(signed.cwt, SUB)
+    const decoded = decodeRegistrationCertificateCwt(signed.cwt, { accessCertificateSub: SUB })
 
     expect(decoded.payload).toStrictEqual(payload)
     expect(decoded.header).toStrictEqual(signed.header)
@@ -124,11 +124,33 @@ describe('decodeRegistrationCertificateCwt', () => {
   it('reads an untagged COSE_Sign1', async () => {
     const sign1 = cborDecode<Sign1>((await sign()).cwt)
 
-    expect(decodeRegistrationCertificateCwt(cborEncode(sign1.encodedStructure), SUB).payload).toStrictEqual(payload)
+    expect(
+      decodeRegistrationCertificateCwt(cborEncode(sign1.encodedStructure), { accessCertificateSub: SUB }).payload
+    ).toStrictEqual(payload)
+  })
+
+  it('decodes without an access certificate, and still validates the header and the payload', async () => {
+    const skip = { skipAccessCertificateBinding: true } as const
+    const signed = await sign()
+
+    expect(decodeRegistrationCertificateCwt(signed.cwt, skip).payload).toStrictEqual(payload)
+    expect(() => decodeRegistrationCertificateCwt(signed.cwt, { accessCertificateSub: 'LEINL-OTHER' })).toThrow(
+      RegistrationCertificateValidationError
+    )
+
+    const claims = new Map<unknown, unknown>(
+      Object.entries({ ...JSON.parse(JSON.stringify(payload)), entitlements: [] })
+    )
+    const cwt = (await cwtWith({ claims })).encode()
+    expect(() => decodeRegistrationCertificateCwt(cwt, skip)).toThrow(
+      expect.objectContaining({
+        issues: expect.arrayContaining([expect.objectContaining({ path: ['payload', 'entitlements'] })]),
+      })
+    )
   })
 
   it('reads the registered claims under their JSON name too', async () => {
-    const decoded = decodeRegistrationCertificateCwt((await cwtWith({})).encode(), SUB)
+    const decoded = decodeRegistrationCertificateCwt((await cwtWith({})).encode(), { accessCertificateSub: SUB })
 
     expect(decoded.payload).toStrictEqual(payload)
   })
@@ -142,7 +164,9 @@ describe('decodeRegistrationCertificateCwt', () => {
 
     const cwt = (await cwtWith({ claims })).encode()
 
-    expect(() => decodeRegistrationCertificateCwt(cwt, SUB)).toThrow(RegistrationCertificateValidationError)
+    expect(() => decodeRegistrationCertificateCwt(cwt, { accessCertificateSub: SUB })).toThrow(
+      RegistrationCertificateValidationError
+    )
   })
 
   it('rejects a claim under both its name and its CWT key', async () => {
@@ -153,7 +177,7 @@ describe('decodeRegistrationCertificateCwt', () => {
 
     const cwt = (await cwtWith({ claims })).encode()
 
-    expect(() => decodeRegistrationCertificateCwt(cwt, SUB)).toThrow(
+    expect(() => decodeRegistrationCertificateCwt(cwt, { accessCertificateSub: SUB })).toThrow(
       expect.objectContaining({
         issues: [expect.objectContaining({ code: 'invalid_value', path: ['payload', 'iat'] })],
       })
@@ -177,7 +201,9 @@ describe('decodeRegistrationCertificateCwt', () => {
 
     const cwt = (await cwtWith({ protectedHeaders })).encode()
 
-    expect(() => decodeRegistrationCertificateCwt(cwt, SUB)).toThrow(RegistrationCertificateValidationError)
+    expect(() => decodeRegistrationCertificateCwt(cwt, { accessCertificateSub: SUB })).toThrow(
+      RegistrationCertificateValidationError
+    )
   })
 
   it('rejects typ and x5chain that are only in the unprotected header', async () => {
@@ -191,7 +217,9 @@ describe('decodeRegistrationCertificateCwt', () => {
       })
     ).encode()
 
-    expect(() => decodeRegistrationCertificateCwt(cwt, SUB)).toThrow(RegistrationCertificateValidationError)
+    expect(() => decodeRegistrationCertificateCwt(cwt, { accessCertificateSub: SUB })).toThrow(
+      RegistrationCertificateValidationError
+    )
   })
 
   it('rejects a crit header', async () => {
@@ -205,12 +233,12 @@ describe('decodeRegistrationCertificateCwt', () => {
 
     const cwt = (await cwtWith({ protectedHeaders })).encode()
 
-    expect(() => decodeRegistrationCertificateCwt(cwt, SUB)).toThrow('crit header')
+    expect(() => decodeRegistrationCertificateCwt(cwt, { accessCertificateSub: SUB })).toThrow('crit header')
   })
 
   it('rejects a token that is not a COSE_Sign1', () => {
-    expect(() => decodeRegistrationCertificateCwt(cborEncode(new Map([['name', 'x']])), SUB)).toThrow(
-      RegistrationCertificateValidationError
-    )
+    expect(() =>
+      decodeRegistrationCertificateCwt(cborEncode(new Map([['name', 'x']])), { accessCertificateSub: SUB })
+    ).toThrow(RegistrationCertificateValidationError)
   })
 })

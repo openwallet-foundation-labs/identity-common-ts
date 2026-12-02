@@ -216,7 +216,7 @@ Pass `signingTime` to pin the claimed signing time. It defaults to now.
 import { decodeRegistrationCertificateJwt } from '@owf/eudi-registration-certificate'
 
 const jwsString = 'eyJ0eXAiOiJyYy13cnArand0Ii...'
-const decoded = decodeRegistrationCertificateJwt(jwsString, accessCertificateSub)
+const decoded = decodeRegistrationCertificateJwt(jwsString, { accessCertificateSub })
 
 console.log(decoded.header)  // { typ: 'rc-wrp+jwt', alg: 'ES256', ... }
 console.log(decoded.payload) // { name: '...', sub: '...', ... }
@@ -237,7 +237,7 @@ const signed = await signRegistrationCertificateCwt({
   signCoseCallback: async ({ toBeSigned, key, algorithm }) => sign(toBeSigned, key, algorithm),
 })
 
-const decoded = decodeRegistrationCertificateCwt(signed.cwt, accessCertificateSub)
+const decoded = decodeRegistrationCertificateCwt(signed.cwt, { accessCertificateSub })
 ```
 
 `payload` is a registration certificate payload, or its CBOR claims set, a `RegistrationCertificateCwtPayload`. Build that from a payload to extend or modify it before it is signed, as the claims set of `@owf/cose` allows:
@@ -277,7 +277,7 @@ A wallet decodes it from the request, with the subject of the access certificate
 ```typescript
 import { decodeMdocRegistrationCertificate } from '@owf/eudi-registration-certificate'
 
-const registrationCertificate = decodeMdocRegistrationCertificate(itemsRequest.requestInfo, accessCertificateSub)
+const registrationCertificate = decodeMdocRegistrationCertificate(itemsRequest.requestInfo, { accessCertificateSub })
 ```
 
 It returns `undefined` when the request has none. The CIR asks for a CBOR-encoded registration certificate, but a JWT is decoded too. The CDDL of ETSI TS 119 472-2 spells the label `eUWrprc`, so that spelling is read as well.
@@ -302,7 +302,7 @@ import { decodeOpenid4vpRegistrationCertificate } from '@owf/eudi-registration-c
 
 const registrationCertificate = decodeOpenid4vpRegistrationCertificate(
   authorizationRequest.verifier_info,
-  accessCertificateSub
+  { accessCertificateSub }
 )
 ```
 
@@ -355,7 +355,7 @@ The status list response and the list it inflates to are each limited to 16 MiB,
 ```typescript
 import { validateRegistrationCertificatePayload } from '@owf/eudi-registration-certificate'
 
-const result = validateRegistrationCertificatePayload(payload, accessCertificateSub)
+const result = validateRegistrationCertificatePayload(payload, { accessCertificateSub })
 
 console.log(result.valid ? 'Registration certificate is valid' : 'Registration certificate is invalid')
 
@@ -366,7 +366,15 @@ for (const issue of result.issues) {
 }
 ```
 
-`accessCertificateSub` is required for payload validation, parsing, signing, and decoding. It is compared with `intermediary.sub` when the registration certificate has an intermediary, and with `sub` otherwise.
+`accessCertificateSub` is the subject of the access certificate, and is required for payload validation, parsing, signing, and decoding. It is compared with `intermediary.sub` when the registration certificate has an intermediary, and with `sub` otherwise.
+
+You can also pass `{ skipAccessCertificateBinding: true }` in place of `{ accessCertificateSub }`. The header and the payload are validated as before, and only the comparison with the access certificate subject is left out.
+
+```typescript
+import { decodeRegistrationCertificateJwt } from '@owf/eudi-registration-certificate'
+
+const { payload } = decodeRegistrationCertificateJwt(jwsString, { skipAccessCertificateBinding: true })
+```
 
 Each issue has a `severity`, a `code` from `REGISTRATION_CERTIFICATE_VALIDATION_CODES` or, for schema issues, from `SCHEMA_VALIDATION_CODES` of `@owf/identity-common`, a `path` into the payload and, where a check has one, the ETSI TS 119 475 `requirement`. Checks that recur in other specifications use the codes of `VALIDATION_CODES` from `@owf/identity-common` and carry a typed `context`:
 
@@ -501,12 +509,14 @@ This library is **platform agnostic** and works in:
 
 ### Validators
 
-- `validateRegistrationCertificatePayload(payload, accessCertificateSub)` - Validate payload and access-certificate identity
+- `validateRegistrationCertificatePayload(payload, { accessCertificateSub })` - Validate payload and access-certificate identity
 - `validateRegistrationCertificateJwtHeader(header)` - Validate JWT header
 - `validateRegistrationCertificateCwtHeader(header)` - Validate CWT protected header
-- `validateRegistrationCertificate(header, payload, accessCertificateSub)` - Validate complete registration certificate and access-certificate identity
-- `assertValidRegistrationCertificatePayload(payload, accessCertificateSub)` - Assert or throw
-- `parseRegistrationCertificatePayload(payload, accessCertificateSub)` - Validate and return the canonical payload
+- `validateRegistrationCertificate(header, payload, { accessCertificateSub })` - Validate complete registration certificate and access-certificate identity
+- `assertValidRegistrationCertificatePayload(payload, { accessCertificateSub })` - Assert or throw
+- `parseRegistrationCertificatePayload(payload, { accessCertificateSub })` - Validate and return the canonical payload
+
+These, `decodeRegistrationCertificateJwt` and `decodeRegistrationCertificateCwt` take `{ skipAccessCertificateBinding: true }` in place of `{ accessCertificateSub }`.
 
 ### Dialects
 
@@ -517,18 +527,18 @@ This library is **platform agnostic** and works in:
 ### Signer
 
 - `signRegistrationCertificateJwt(options)` - Sign a registration certificate payload to a JAdES B-B signed JWT
-- `decodeRegistrationCertificateJwt(jws, accessCertificateSub)` - Decode and validate a signed registration certificate
+- `decodeRegistrationCertificateJwt(jws, { accessCertificateSub })` - Decode and validate a signed registration certificate
 - `parseRegistrationCertificateJwt(jws)` - Parse without validation
 - `signRegistrationCertificateCwt(options)` - Sign a registration certificate payload to CWT
 - `RegistrationCertificateCwt`, `RegistrationCertificateCwtPayload` - The CWT and its claims set as CBOR structures
-- `decodeRegistrationCertificateCwt(cwt, accessCertificateSub)` - Decode and validate a CWT registration certificate
+- `decodeRegistrationCertificateCwt(cwt, { accessCertificateSub })` - Decode and validate a CWT registration certificate
 
 ### Presentation requests
 
 - `mdocRegistrationCertificateExtension(registrationCertificate)` - The `euWrprc` entry for the `requestInfo` of an `ItemsRequest`
-- `decodeMdocRegistrationCertificate(requestInfo, accessCertificateSub)` - Decode the registration certificate of an mdoc request
+- `decodeMdocRegistrationCertificate(requestInfo, { accessCertificateSub })` - Decode the registration certificate of an mdoc request
 - `openid4vpRegistrationCertificateVerifierInfo(registrationCertificate, options)` - The `registration_cert` element of `verifier_info`
-- `decodeOpenid4vpRegistrationCertificate(verifierInfo, accessCertificateSub)` - Decode the registration certificate of an OpenID4VP request
+- `decodeOpenid4vpRegistrationCertificate(verifierInfo, { accessCertificateSub })` - Decode the registration certificate of an OpenID4VP request
 
 ### Verification
 
