@@ -451,7 +451,7 @@ describe('ValidationError', () => {
   ]
 
   it('should be an IdentityError named after its class, listing the errors in its message', () => {
-    const error = new ValidationError('Invalid value', issues)
+    const error = new ValidationError('Invalid value', { issues })
     expect(error).toBeInstanceOf(IdentityError)
     expect(error.name).toBe('ValidationError')
     expect(error.message).toBe('Invalid value\n  - b: is wrong (c)')
@@ -460,7 +460,7 @@ describe('ValidationError', () => {
 
   it('should keep instanceof and the name of a subclass', () => {
     class JwtValidationError extends ValidationError {}
-    const error = new JwtValidationError('Invalid JWT', issues)
+    const error = new JwtValidationError('Invalid JWT', { issues })
     expect(error).toBeInstanceOf(ValidationError)
     expect(error.name).toBe('JwtValidationError')
   })

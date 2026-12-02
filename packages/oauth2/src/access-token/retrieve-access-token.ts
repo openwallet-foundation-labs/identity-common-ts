@@ -305,7 +305,7 @@ async function retrieveAccessToken(options: RetrieveAccessTokenOptions): Promise
           }
 
           if (!result.success) {
-            throw new ValidationError('Error validating access token response', result.issues)
+            throw new ValidationError('Error validating access token response', { issues: result.issues })
           }
 
           const dpopNonce = extractDpopNonceFromHeaders(response.headers) ?? undefined

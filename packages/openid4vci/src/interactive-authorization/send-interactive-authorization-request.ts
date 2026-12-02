@@ -173,7 +173,7 @@ export async function sendInteractiveAuthorizationRequest(options: SendInteracti
       }
 
       if (!result.success) {
-        throw new ValidationError('Error validating interactive authorization response', result.issues)
+        throw new ValidationError('Error validating interactive authorization response', { issues: result.issues })
       }
 
       const dpopNonce = extractDpopNonceFromHeaders(response.headers) ?? undefined

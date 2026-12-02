@@ -17,7 +17,7 @@ function statementInfo<T>(statement: QCStatement, type: new () => T): T {
   try {
     return AsnConvert.parse(statement.statementInfo, type)
   } catch (error) {
-    throw new X509Error(`Invalid statementInfo for QCStatement ${statement.statementId}`, error)
+    throw new X509Error(`Invalid statementInfo for QCStatement ${statement.statementId}`, { cause: error })
   }
 }
 

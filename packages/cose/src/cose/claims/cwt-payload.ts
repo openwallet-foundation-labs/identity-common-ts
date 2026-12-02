@@ -401,7 +401,7 @@ export class CwtPayload<Structure extends AnyTypedMap = CwtPayloadDecodedStructu
       verifyClaimNotInFuture(issues, at, RegisteredCwtClaimKey.IssuedAt, this.issuedAt, now, skewMs, keyLabels)
     }
 
-    if (issues.issues.length) throw new CwtClaimVerificationError('Invalid CWT claims', issues.issues)
+    if (issues.issues.length) throw new CwtClaimVerificationError('Invalid CWT claims', { issues: issues.issues })
   }
 
   public static create(options: CreateCwtPayloadOptions = {}) {

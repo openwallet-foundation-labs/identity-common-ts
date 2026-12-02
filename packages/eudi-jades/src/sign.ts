@@ -148,7 +148,7 @@ export async function signJades<Serialization extends JadesSerialization = 'comp
   }
 
   if (!result.success || hasValidationErrors(issues.issues)) {
-    throw new JadesValidationError('Invalid JAdES signature', issues.issues)
+    throw new JadesValidationError('Invalid JAdES signature', { issues: issues.issues })
   }
   const protectedHeader = result.data as ProtectedHeader
 
