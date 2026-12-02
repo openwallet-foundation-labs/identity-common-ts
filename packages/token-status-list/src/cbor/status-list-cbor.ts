@@ -16,7 +16,7 @@ export type StatusListCborDecodedStructure = z.output<typeof zStatusListCbor>
 
 export type CreateStatusListCborOptions = {
   bits: BitsPerStatus
-  list: Uint8Array | number[]
+  list: Uint8Array | readonly number[]
   aggregationUri?: string
 }
 
