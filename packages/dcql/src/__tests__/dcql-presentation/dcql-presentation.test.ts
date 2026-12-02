@@ -1114,6 +1114,33 @@ describe('DCQL presentation with a DCQL query', () => {
     )
   })
 
+  test('validate throws the issues of a presentation that does not match, also when its credential query is matched', () => {
+    const mdlPresentation = {
+      credential_format: 'mso_mdoc' as const,
+      doctype: 'org.iso.18013.5.1.mDL',
+      namespaces: {},
+      cryptographic_holder_binding: true,
+    }
+    const result = DcqlPresentationResult.fromDcqlPresentation(
+      {
+        pid: {
+          credential_format: 'dc+sd-jwt',
+          vct: 'https://example.com/pid',
+          claims: {},
+          cryptographic_holder_binding: true,
+        },
+        mdl: [mdlPresentation, { ...mdlPresentation, doctype: 'org.iso.18013.5.1.other' }],
+      },
+      { dcqlQuery }
+    )
+
+    expect(() => DcqlPresentationResult.validate(result, { dcqlQuery })).toThrow(
+      expect.objectContaining({
+        issues: [expect.objectContaining({ code: 'doctype_mismatch', path: ['mdl', 1, 'doctype'] })],
+      })
+    )
+  })
+
   test('validate groups the issues of a required credential set by option', () => {
     const query = DcqlQuery.parse({
       credentials: dcqlQuery.credentials,
@@ -1464,6 +1491,20 @@ describe('DCQL presentation with a DCQL query', () => {
             message: "Expected a presentation for the credential query 'mdl'",
             context: { expected: 'array' },
           },
+        ],
+      })
+    )
+
+    // A credential query in more than one credential set is reported once
+    const queryWithSharedCredentialQuery = DcqlQuery.parse({
+      credentials: dcqlQuery.credentials,
+      credential_sets: [{ options: [['pid']] }, { options: [['pid', 'mdl']] }],
+    })
+    expect(() => DcqlPresentation.parse({}, { dcqlQuery: queryWithSharedCredentialQuery })).toThrow(
+      expect.objectContaining({
+        issues: [
+          expect.objectContaining({ code: 'missing_value', path: ['pid'] }),
+          expect.objectContaining({ code: 'missing_value', path: ['mdl'] }),
         ],
       })
     )
