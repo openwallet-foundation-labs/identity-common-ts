@@ -3,7 +3,7 @@ import type { CertificateInput } from '@owf/x509'
 import { AccessCertificateValidationError } from './access-certificate-error'
 import { ACCESS_CERTIFICATE_POLICY_INFO } from './constants'
 import { parseAccessCertificate } from './profile'
-import { parseSemanticIdentifier } from './semantic-identifier'
+import { subjectIdentifierIssue } from './semantic-identifier'
 import type { AccessCertificate, AccessCertificateValidationOptions } from './types'
 
 export const ACCESS_CERTIFICATE_VALIDATION_CODES = {
@@ -202,31 +202,6 @@ export function validateAccessCertificate(
         message: 'Subject organizationName is missing (ETSI EN 319 412-3)',
       })
     }
-    if (!subject.organizationIdentifier) {
-      issues.add({
-        code: C.MISSING_ORGANIZATION_IDENTIFIER,
-        path: ['certificate', 'subject', 'organizationIdentifier'],
-        message: 'Subject organizationIdentifier is missing',
-        requirement: 'GEN-6.6.1-05',
-      })
-    } else {
-      const identifier = parseSemanticIdentifier(subject.organizationIdentifier)
-      if (!identifier) {
-        issues.add({
-          code: C.INVALID_ORGANIZATION_IDENTIFIER,
-          path: ['certificate', 'subject', 'organizationIdentifier'],
-          message: `organizationIdentifier "${subject.organizationIdentifier}" is not encoded as specified in ETSI EN 319 412-1 clause 5.1.4`,
-          requirement: 'GEN-6.6.1-05',
-        })
-      } else if (identifier.countryCode === 'GR') {
-        issues.add({
-          code: C.INVALID_GREECE_COUNTRY_CODE,
-          path: ['certificate', 'subject', 'organizationIdentifier'],
-          message: 'organizationIdentifier must use the country code "EL" for Greece',
-          requirement: 'GEN-6.6.1-05',
-        })
-      }
-    }
   } else if (subjectType === 'natural') {
     if (!(subject.givenName || subject.surname) && !subject.pseudonym) {
       issues.add({
@@ -235,27 +210,17 @@ export function validateAccessCertificate(
         message: 'Subject must contain givenName and/or surname, or a pseudonym (ETSI EN 319 412-2)',
       })
     }
-    if (!subject.serialNumber) {
-      issues.add({
-        severity: 'warning',
-        code: C.MISSING_SERIAL_NUMBER,
-        path: ['certificate', 'subject', 'serialNumber'],
-        message: 'Subject serialNumber is missing; the wallet-relying party has no semantic identifier',
-      })
-    } else if (!parseSemanticIdentifier(subject.serialNumber)) {
-      issues.add({
-        severity: 'warning',
-        code: C.INVALID_SERIAL_NUMBER,
-        path: ['certificate', 'subject', 'serialNumber'],
-        message: `serialNumber "${subject.serialNumber}" is not a semantic identifier as specified in ETSI EN 319 412-1 clause 5.1.3`,
-      })
-    }
   } else {
     issues.add({
       code: C.UNKNOWN_SUBJECT_TYPE,
       path: ['subjectType'],
       message: 'Unable to determine whether the subject is a natural or a legal person',
     })
+  }
+  if (subjectType) {
+    const identifier = subjectType === 'natural' ? subject.serialNumber : subject.organizationIdentifier
+    const identifierIssue = subjectIdentifierIssue(subjectType, identifier, ['certificate', 'subject'])
+    if (identifierIssue) issues.add(identifierIssue)
   }
 
   // GEN-6.6.1-02: qualified certificates follow ETSI EN 319 412-5

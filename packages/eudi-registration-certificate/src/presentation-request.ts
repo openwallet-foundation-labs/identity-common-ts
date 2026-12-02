@@ -6,7 +6,11 @@
 import { base64url, bytesToString, stringToBytes } from '@owf/identity-common'
 import { decodeRegistrationCertificateCwt } from './cwt'
 import { decodeRegistrationCertificateJwt } from './signer'
-import type { SignedRegistrationCertificateCwt, SignedRegistrationCertificateJwt } from './types'
+import type {
+  AccessCertificateBinding,
+  SignedRegistrationCertificateCwt,
+  SignedRegistrationCertificateJwt,
+} from './types'
 import { validationError } from './validator'
 
 /** Label of the registration certificate in the `requestInfo` of an `ItemsRequest` (ISO/IEC 18013-5-REQ-06) */
@@ -74,12 +78,13 @@ export function openid4vpRegistrationCertificateVerifierInfo(
  * GEN-5.2.1-01, is accepted too.
  *
  * @param requestInfo - The `requestInfo` of an `ItemsRequest` of `@owf/mdoc`
+ * @param options - `accessCertificateSub`, the subject of the access certificate of the reader
  * @returns The decoded registration certificate, or `undefined` when the request info has none
  * @throws RegistrationCertificateValidationError if the registration certificate is not a valid one
  */
 export function decodeMdocRegistrationCertificate(
   requestInfo: { getExtension(key: string): unknown } | undefined,
-  accessCertificateSub: string
+  { accessCertificateSub }: AccessCertificateBinding
 ): SignedRegistrationCertificateJwt | SignedRegistrationCertificateCwt | undefined {
   // The CDDL of ETSI TS 119 472-2 spells the label `eUWrprc`, its requirements and the CIR `euWrprc`
   const value = requestInfo?.getExtension(MDOC_REGISTRATION_CERTIFICATE_KEY) ?? requestInfo?.getExtension('eUWrprc')
@@ -106,12 +111,13 @@ export function decodeMdocRegistrationCertificate(
  * for a CWT is the base64url of its bytes. A JWT is accepted both as its compact serialization and in that encoding.
  *
  * @param verifierInfo - The `verifier_info` of the request
+ * @param options - `accessCertificateSub`, the subject of the access certificate of the verifier
  * @returns The decoded registration certificate, or `undefined` when `verifier_info` has none
  * @throws RegistrationCertificateValidationError if the element or the registration certificate is not valid
  */
 export function decodeOpenid4vpRegistrationCertificate(
   verifierInfo: ReadonlyArray<{ format: string; data: unknown; credential_ids?: unknown }> | undefined,
-  accessCertificateSub: string
+  { accessCertificateSub }: AccessCertificateBinding
 ): SignedRegistrationCertificateJwt | SignedRegistrationCertificateCwt | undefined {
   const index = verifierInfo?.findIndex(({ format }) => format === OPENID4VP_REGISTRATION_CERTIFICATE_FORMAT) ?? -1
   if (!verifierInfo || index === -1) return undefined
@@ -146,7 +152,7 @@ export function decodeOpenid4vpRegistrationCertificate(
   }
 
   // A base64url string has no dots, a compact JWS has two
-  if (data.includes('.')) return decodeRegistrationCertificateJwt(data, accessCertificateSub)
+  if (data.includes('.')) return decodeRegistrationCertificateJwt(data, { accessCertificateSub })
 
   let bytes: Uint8Array
   try {
@@ -170,6 +176,6 @@ function decodeSerializedRegistrationCertificate(
 ): SignedRegistrationCertificateJwt | SignedRegistrationCertificateCwt {
   // A COSE_Sign1 starts with its tag (0xd2) or as an array of four (0x84), a compact JWS with base64url text
   return bytes[0] === 0xd2 || bytes[0] === 0x84
-    ? decodeRegistrationCertificateCwt(bytes, accessCertificateSub)
-    : decodeRegistrationCertificateJwt(bytesToString(bytes), accessCertificateSub)
+    ? decodeRegistrationCertificateCwt(bytes, { accessCertificateSub })
+    : decodeRegistrationCertificateJwt(bytesToString(bytes), { accessCertificateSub })
 }

@@ -23,7 +23,7 @@ import { asValidationError, validationError } from './validator'
 export interface VerifyRegistrationCertificateOptions {
   /** A compact JWS, the bytes of a CWT, or what a decode function of this package returned */
   registrationCertificate: string | Uint8Array | SignedRegistrationCertificateJwt | SignedRegistrationCertificateCwt
-  /** Subject of the access certificate the registration certificate came with */
+  /** Subject of the access certificate the registration certificate came with, see `AccessCertificateBinding` */
   accessCertificateSub: string
   /** Verify the signatures of the registration certificate and its status list, and whether their signer is trusted */
   callbacks: VerifyRegistrationCertificateCallbacks
@@ -61,7 +61,7 @@ export async function verifyRegistrationCertificate({
 
   let verified: SignedRegistrationCertificateJwt | SignedRegistrationCertificateCwt
   if (typeof serialized === 'string') {
-    verified = decodeRegistrationCertificateJwt(serialized, accessCertificateSub)
+    verified = decodeRegistrationCertificateJwt(serialized, { accessCertificateSub })
     try {
       // GEN-5.2.1-04: a JAdES B-B signature
       await verifyJadesJwt({
@@ -77,7 +77,9 @@ export async function verifyRegistrationCertificate({
       throw verificationError(error)
     }
   } else {
-    const { registrationCertificateCwt, ...decoded } = parseRegistrationCertificateCwt(serialized, accessCertificateSub)
+    const { registrationCertificateCwt, ...decoded } = parseRegistrationCertificateCwt(serialized, {
+      accessCertificateSub,
+    })
     verified = decoded
     await verifyCwtSignature(registrationCertificateCwt, callbacks.verifyCose)
     const { iat, exp } = decoded.payload

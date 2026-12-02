@@ -32,7 +32,7 @@ import {
   zRegistrationCertificateJwtHeader,
   zRegistrationCertificatePayload,
 } from './schemas'
-import type { RegistrationCertificatePayload } from './types'
+import type { AccessCertificateBinding, RegistrationCertificatePayload, SkipAccessCertificateBinding } from './types'
 
 // ============================================================================
 // Validation Result Types
@@ -240,11 +240,12 @@ function validateEntitlementRequirements(
 /**
  * Validate a registration certificate payload against the schema and semantic rules.
  *
- * @param accessCertificateSub Required subject from the presented access certificate.
+ * @param options `accessCertificateSub`, the subject of the presented access certificate, which `intermediary.sub` or else `sub` must
+ *   match (ETSI TS 119 475 v1.2.1 clause 4.5). `{ skipAccessCertificateBinding: true }` skips only that check.
  */
 export function validateRegistrationCertificatePayload(
   payload: unknown,
-  accessCertificateSub: string
+  { accessCertificateSub, skipAccessCertificateBinding }: AccessCertificateBinding | SkipAccessCertificateBinding
 ): ValidationResult {
   const result = parseRegistrationCertificateSchema(
     zRegistrationCertificatePayload,
@@ -301,9 +302,11 @@ export function validateRegistrationCertificatePayload(
   }
 
   // The intermediary identity replaces the registration certificate subject for this cross-certificate check.
-  const expectedAccessCertificateSub = validPayload.intermediary?.sub ?? validPayload.sub
+  const boundSub = validPayload.intermediary?.sub ?? validPayload.sub
   const identityPath = validPayload.intermediary ? ['intermediary', 'sub'] : ['sub']
-  if (accessCertificateSub !== expectedAccessCertificateSub) {
+  // Only the literal skip without a subject disables the check, so a missing subject is a mismatch
+  const skipBinding = skipAccessCertificateBinding === true && accessCertificateSub === undefined
+  if (!skipBinding && accessCertificateSub !== boundSub) {
     issues.add({
       path: identityPath,
       message: `${validPayload.intermediary ? 'intermediary.sub' : 'sub'} must match the access certificate subject`,
@@ -336,10 +339,10 @@ export function validateRegistrationCertificateCwtHeader(header: unknown): Valid
 export function validateRegistrationCertificate(
   header: unknown,
   payload: unknown,
-  accessCertificateSub: string
+  options: AccessCertificateBinding | SkipAccessCertificateBinding
 ): ValidationResult {
   const headerResult = validateRegistrationCertificateJwtHeader(header)
-  const payloadResult = validateRegistrationCertificatePayload(payload, accessCertificateSub)
+  const payloadResult = validateRegistrationCertificatePayload(payload, options)
 
   return toValidationResult([
     ...prefixIssuePaths('header', headerResult.issues),
@@ -483,9 +486,9 @@ function validateSemanticIdentifier(identifier: string): {
  */
 export function assertValidRegistrationCertificatePayload(
   payload: unknown,
-  accessCertificateSub: string
+  options: AccessCertificateBinding | SkipAccessCertificateBinding
 ): asserts payload is RegistrationCertificatePayload {
-  const result = validateRegistrationCertificatePayload(payload, accessCertificateSub)
+  const result = validateRegistrationCertificatePayload(payload, options)
   if (!result.valid)
     throw new RegistrationCertificateValidationError('Invalid registration certificate payload', result.issues)
 }
@@ -497,9 +500,9 @@ export function assertValidRegistrationCertificatePayload(
  */
 export function parseRegistrationCertificatePayload(
   payload: unknown,
-  accessCertificateSub: string
+  options: AccessCertificateBinding | SkipAccessCertificateBinding
 ): RegistrationCertificatePayload {
-  assertValidRegistrationCertificatePayload(payload, accessCertificateSub)
+  assertValidRegistrationCertificatePayload(payload, options)
   return zRegistrationCertificatePayload.parse(normalizeRegistrationCertificatePayload(payload))
 }
 
@@ -509,8 +512,8 @@ export function parseRegistrationCertificatePayload(
 export function assertValidRegistrationCertificate(
   header: unknown,
   payload: unknown,
-  accessCertificateSub: string
+  options: AccessCertificateBinding | SkipAccessCertificateBinding
 ): void {
-  const result = validateRegistrationCertificate(header, payload, accessCertificateSub)
+  const result = validateRegistrationCertificate(header, payload, options)
   if (!result.valid) throw new RegistrationCertificateValidationError('Invalid registration certificate', result.issues)
 }

@@ -107,7 +107,7 @@ export interface NaturalPersonSubjectInput {
   surname?: string
   pseudonym?: string
   /** Semantic identifier per ETSI EN 319 412-1 clause 5.1.3 */
-  serialNumber?: string
+  serialNumber: string
   /** ISO 3166-1 alpha-2 country code */
   countryName: string
   organizationalUnitNames?: string[]

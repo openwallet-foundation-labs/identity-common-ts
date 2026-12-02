@@ -44,13 +44,17 @@ If you already have a parsed certificate from `@owf/x509`, use `toAccessCertific
 
 A registration certificate (ETSI TS 119 475, see [`@owf/eudi-registration-certificate`](../eudi-registration-certificate)) is bound to the access certificate
 through its `sub` claim. `getAccessCertificateSubjectIdentifier(ac)` returns the value to compare it with: the
-`organizationIdentifier` for legal persons, or the `serialNumber` for natural persons.
+`organizationIdentifier` for legal persons, or the `serialNumber` for natural persons. It throws an
+`AccessCertificateValidationError` when the certificate does not have that identifier, or when its subject type is
+unknown.
 
 ```typescript
 import { getAccessCertificateSubjectIdentifier } from '@owf/eudi-access-certificate'
 import { validateRegistrationCertificate } from '@owf/eudi-registration-certificate'
 
-const result = validateRegistrationCertificate(header, payload, getAccessCertificateSubjectIdentifier(ac) ?? '')
+const result = validateRegistrationCertificate(header, payload, {
+  accessCertificateSub: getAccessCertificateSubjectIdentifier(ac),
+})
 ```
 
 ## Validation
@@ -66,7 +70,7 @@ references (ETSI EN 319 412-1/-2/-3/-5), with these codes of `ACCESS_CERTIFICATE
 | `missing_organization_identifier` / `invalid_organization_identifier` / `invalid_greece_country_code` | error | GEN-6.6.1-05 (legal persons) |
 | `missing_common_name` / `missing_country_name` / `missing_organization_name` | error | EN 319 412-2 / 412-3 |
 | `missing_natural_person_name` | error | EN 319 412-2: givenName and/or surname, or pseudonym |
-| `missing_serial_number` / `invalid_serial_number` | warning | Natural person semantic identifier (EN 319 412-1 clause 5.1.3) |
+| `missing_serial_number` / `invalid_serial_number` | error | GEN-6.6.1-10: the registered identifier of a natural person, encoded per EN 319 412-1 clause 5.1.3 (TS 119 475 table 3 and GEN-5.1.5-01) |
 | `missing_qc_compliance` | error | GEN-6.6.1-02: qualified policies need the QcCompliance statement |
 | `qc_type_mismatch` | warning | GEN-6.6.1-02: `esign` for natural and `eseal` for legal persons |
 | `ca_certificate`, `unsupported_version`, `not_yet_valid`, `expired` | error | X.509 basics |

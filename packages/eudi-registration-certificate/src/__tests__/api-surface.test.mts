@@ -70,7 +70,9 @@ describe('semantic identifier initial characters', () => {
   })
 
   it('warns about initial characters outside Tables 2 and 4 without failing', () => {
-    const result = validateRegistrationCertificatePayload(base().identifier('ZZZNL-12345').build(), 'ZZZNL-12345')
+    const result = validateRegistrationCertificatePayload(base().identifier('ZZZNL-12345').build(), {
+      accessCertificateSub: 'ZZZNL-12345',
+    })
 
     expect(result.valid).toBe(true)
     expect(result.issues.filter((issue) => issue.severity === 'warning').map((issue) => issue.code)).toContain(
@@ -80,7 +82,9 @@ describe('semantic identifier initial characters', () => {
 
   it('does not warn for the corrected Table 2 and Table 4 characters', () => {
     for (const sub of ['EORNL-1', 'LEIXG-1', 'NTRNL-1', 'VATNL-1', 'EXCNL-1', 'TINIT-1', 'PASDE-1', 'IDCIT-1']) {
-      const result = validateRegistrationCertificatePayload(base().identifier(sub).build(), sub)
+      const result = validateRegistrationCertificatePayload(base().identifier(sub).build(), {
+        accessCertificateSub: sub,
+      })
       const codes = result.issues.filter((issue) => issue.severity === 'warning').map((issue) => issue.code)
       expect(codes, sub).not.toContain(REGISTRATION_CERTIFICATE_VALIDATION_CODES.UNKNOWN_IDENTIFIER_PREFIX)
     }
@@ -88,7 +92,9 @@ describe('semantic identifier initial characters', () => {
 
   it('accepts a national scheme (two letters and a colon) as initial characters', () => {
     for (const sub of ['HR:DE-HRA-6445', 'EI:SE-5567971433']) {
-      const result = validateRegistrationCertificatePayload(base().identifier(sub).build(), sub)
+      const result = validateRegistrationCertificatePayload(base().identifier(sub).build(), {
+        accessCertificateSub: sub,
+      })
 
       expect(result.valid, sub).toBe(true)
       expect(
@@ -99,7 +105,9 @@ describe('semantic identifier initial characters', () => {
   })
 
   it('rejects a colon in a three-character initial', () => {
-    const result = validateRegistrationCertificatePayload(base().identifier('HRN:DE-1').build(), 'HRN:DE-1')
+    const result = validateRegistrationCertificatePayload(base().identifier('HRN:DE-1').build(), {
+      accessCertificateSub: 'HRN:DE-1',
+    })
 
     expect(result.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.code)).toContain(
       REGISTRATION_CERTIFICATE_VALIDATION_CODES.INVALID_SEMANTIC_IDENTIFIER
@@ -107,10 +115,9 @@ describe('semantic identifier initial characters', () => {
   })
 
   it('rejects an identifier that does not follow the semantic format', () => {
-    const result = validateRegistrationCertificatePayload(
-      base().identifier('not-a-semantic-id').build(),
-      'not-a-semantic-id'
-    )
+    const result = validateRegistrationCertificatePayload(base().identifier('not-a-semantic-id').build(), {
+      accessCertificateSub: 'not-a-semantic-id',
+    })
 
     expect(result.valid).toBe(false)
     expect(result.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.code)).toContain(
@@ -173,7 +180,9 @@ describe('decodeRegistrationCertificateJwt and parseRegistrationCertificateJwt',
   it('rejects a token whose typ is not rc-wrp+jwt', () => {
     const jws = compact({ typ: 'JWT', alg: 'ES256', x5c, iat: 1_780_000_000 }, base().build())
 
-    expect(() => decodeRegistrationCertificateJwt(jws, 'LEINL-529900T8BM49AURSDO55')).toThrow(/rc-wrp\+jwt/)
+    expect(() => decodeRegistrationCertificateJwt(jws, { accessCertificateSub: 'LEINL-529900T8BM49AURSDO55' })).toThrow(
+      /rc-wrp\+jwt/
+    )
   })
 
   it('parses header and payload without validating them', () => {
@@ -198,31 +207,40 @@ describe('assertValidRegistrationCertificate', () => {
   const header = { typ: 'rc-wrp+jwt' as const, alg: 'ES256' as const, x5c: ['MIIBkDCB'], iat: 1_780_000_000 }
 
   it('passes for a valid header and payload', () => {
-    expect(() => assertValidRegistrationCertificate(header, base().build(), 'LEINL-529900T8BM49AURSDO55')).not.toThrow()
+    expect(() =>
+      assertValidRegistrationCertificate(header, base().build(), { accessCertificateSub: 'LEINL-529900T8BM49AURSDO55' })
+    ).not.toThrow()
   })
 
   it('reports the offending side in the message', () => {
     expect(() =>
-      assertValidRegistrationCertificate({ ...header, typ: 'JWT' }, base().build(), 'LEINL-529900T8BM49AURSDO55')
+      assertValidRegistrationCertificate({ ...header, typ: 'JWT' }, base().build(), {
+        accessCertificateSub: 'LEINL-529900T8BM49AURSDO55',
+      })
     ).toThrow(/header/)
     expect(() =>
-      assertValidRegistrationCertificate(header, { name: 'incomplete' }, 'LEINL-529900T8BM49AURSDO55')
+      assertValidRegistrationCertificate(
+        header,
+        { name: 'incomplete' },
+        { accessCertificateSub: 'LEINL-529900T8BM49AURSDO55' }
+      )
     ).toThrow(/payload/)
   })
 
   it('throws a RegistrationCertificateValidationError with the issues of the validation', () => {
     const payload = base().build()
     const invalidHeader = { ...header, typ: 'JWT' }
-    expect(() => assertValidRegistrationCertificate(invalidHeader, payload, 'LEINL-529900T8BM49AURSDO55')).toThrow(
-      RegistrationCertificateValidationError
-    )
+    expect(() =>
+      assertValidRegistrationCertificate(invalidHeader, payload, { accessCertificateSub: 'LEINL-529900T8BM49AURSDO55' })
+    ).toThrow(RegistrationCertificateValidationError)
     try {
-      assertValidRegistrationCertificate(invalidHeader, payload, 'LEINL-529900T8BM49AURSDO55')
+      assertValidRegistrationCertificate(invalidHeader, payload, { accessCertificateSub: 'LEINL-529900T8BM49AURSDO55' })
     } catch (error) {
       expect(error).toBeInstanceOf(RegistrationCertificateValidationError)
       expect(error).toBeInstanceOf(ValidationError)
       expect((error as RegistrationCertificateValidationError).issues).toEqual(
-        validateRegistrationCertificate(invalidHeader, payload, 'LEINL-529900T8BM49AURSDO55').issues
+        validateRegistrationCertificate(invalidHeader, payload, { accessCertificateSub: 'LEINL-529900T8BM49AURSDO55' })
+          .issues
       )
     }
   })

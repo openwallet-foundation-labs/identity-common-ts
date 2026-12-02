@@ -204,10 +204,27 @@ describe('createAccessCertificate', () => {
       const options = await legalPersonOptions()
       await expect(
         createAccessCertificate({ ...options, subject: { ...options.subject, organizationIdentifier: 'HRB12345' } })
-      ).rejects.toThrow(/GEN-6.6.1-05/)
+      ).rejects.toThrow(/organizationIdentifier "HRB12345" is not encoded/)
       await expect(
         createAccessCertificate({ ...options, subject: { ...options.subject, organizationIdentifier: 'VATGR-123' } })
       ).rejects.toThrow(/"EL" for Greece/)
+    })
+
+    it('requires a valid serialNumber for a natural person (GEN-6.6.1-10)', async () => {
+      const options = {
+        ...(await baseOptions()),
+        policy: 'NCP-n-eudiwrp' as const,
+        contact: { emails: ['erika@example.com'] },
+        subjectPublicKey: (await generateSubjectKey()).spki,
+      }
+      const subject = { commonName: 'Erika Mustermann', givenName: 'Erika', countryName: 'DE' }
+      await expect(
+        // @ts-expect-error serialNumber is required
+        createAccessCertificate({ ...options, subject })
+      ).rejects.toThrow(/serialNumber is missing/)
+      await expect(
+        createAccessCertificate({ ...options, subject: { ...subject, serialNumber: 'T22000129' } })
+      ).rejects.toThrow(/serialNumber "T22000129" is not encoded/)
     })
 
     it('reports every invalid option as an issue with a path into the options', async () => {

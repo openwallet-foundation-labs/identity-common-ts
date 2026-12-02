@@ -11,7 +11,7 @@ import {
 import { AccessCertificateValidationError } from './access-certificate-error'
 import { ACCESS_CERTIFICATE_POLICIES, ACCESS_CERTIFICATE_POLICY_INFO } from './constants'
 import { toAccessCertificate } from './profile'
-import { parseSemanticIdentifier } from './semantic-identifier'
+import { subjectIdentifierIssue } from './semantic-identifier'
 import type {
   AccessCertificate,
   CreateAccessCertificateOptions,
@@ -97,24 +97,10 @@ function assertInput(options: PrepareAccessCertificateOptions): void {
       message: 'countryName must be an ISO 3166-1 alpha-2 country code',
     })
   }
-  if (isLegalPerson(options)) {
-    const identifier = parseSemanticIdentifier(options.subject.organizationIdentifier)
-    if (!identifier) {
-      issues.add({
-        code: C.INVALID_ORGANIZATION_IDENTIFIER,
-        path: ['subject', 'organizationIdentifier'],
-        message: 'organizationIdentifier must be encoded as specified in ETSI EN 319 412-1 clause 5.1.4 (GEN-6.6.1-05)',
-        requirement: 'GEN-6.6.1-05',
-      })
-    } else if (identifier.countryCode === 'GR') {
-      issues.add({
-        code: C.INVALID_GREECE_COUNTRY_CODE,
-        path: ['subject', 'organizationIdentifier'],
-        message: 'organizationIdentifier must use the country code "EL" for Greece',
-        requirement: 'GEN-6.6.1-05',
-      })
-    }
-  }
+  const identifierIssue = isLegalPerson(options)
+    ? subjectIdentifierIssue('legal', options.subject.organizationIdentifier, ['subject'])
+    : subjectIdentifierIssue('natural', options.subject.serialNumber, ['subject'])
+  if (identifierIssue) issues.add(identifierIssue)
   const result = issues.result()
   if (!result.valid) throw new AccessCertificateValidationError('Invalid access certificate options', result.issues)
 }
