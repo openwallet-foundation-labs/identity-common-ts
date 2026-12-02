@@ -343,7 +343,7 @@ describe('dcql-query', () => {
                     {
                       severity: 'error',
                       code: 'trusted_authority_mismatch',
-                      path: ['values'],
+                      path: ['authority', 'values'],
                       message:
                         "Expected one of the trusted authority values to be 'one' | 'two' but received 'something'",
                       context: {
@@ -360,7 +360,7 @@ describe('dcql-query', () => {
                     {
                       severity: 'error',
                       code: 'trusted_authority_mismatch',
-                      path: ['type'],
+                      path: ['authority', 'type'],
                       message: "Expected trusted authority type to be 'openid_federation' but received 'aki'",
                       context: {
                         actual: { type: 'aki', values: ['something'] },
@@ -401,13 +401,13 @@ describe('dcql-query', () => {
                     {
                       severity: 'error',
                       code: 'claims_path_not_found',
-                      path: ['org.iso.7367.1'],
+                      path: ['namespaces', 'org.iso.7367.1'],
                       message: "Expected claim 'org.iso.7367.1'.'vehicle_holder' to be defined",
                     },
                     {
                       severity: 'error',
                       code: 'claims_path_not_found',
-                      path: ['org.iso.18013.5.1'],
+                      path: ['namespaces', 'org.iso.18013.5.1'],
                       message: "Expected claim 'org.iso.18013.5.1'.'first_name' to be defined",
                     },
                   ],
@@ -421,7 +421,7 @@ describe('dcql-query', () => {
                     {
                       severity: 'error',
                       code: 'claims_path_not_found',
-                      path: ['org.iso.7367.1'],
+                      path: ['namespaces', 'org.iso.7367.1'],
                       message: "Expected claim 'org.iso.7367.1'.'vehicle_holder' to be defined",
                     },
                   ],
@@ -434,7 +434,7 @@ describe('dcql-query', () => {
                     {
                       severity: 'error',
                       code: 'claims_path_not_found',
-                      path: ['org.iso.18013.5.1'],
+                      path: ['namespaces', 'org.iso.18013.5.1'],
                       message: "Expected claim 'org.iso.18013.5.1'.'first_name' to be defined",
                     },
                   ],
