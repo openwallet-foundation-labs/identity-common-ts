@@ -14,10 +14,12 @@ import { decodeJades, signJades } from '@owf/eudi-jades'
 import { decodeJwt } from '@owf/jose'
 import { REGISTRATION_CERTIFICATE_DIALECTS, toRegistrationCertificateDialect } from './dialect'
 import type {
+  AccessCertificateBinding,
   RegistrationCertificateJwtHeader,
   RegistrationCertificatePayload,
   SignedRegistrationCertificateJwt,
   SignJwtOptions,
+  SkipAccessCertificateBinding,
 } from './types'
 import {
   assertValidRegistrationCertificate,
@@ -52,7 +54,7 @@ export async function signRegistrationCertificateJwt(
     dialect = REGISTRATION_CERTIFICATE_DIALECTS.CURRENT,
   } = options
 
-  assertValidRegistrationCertificatePayload(payload, accessCertificateSub)
+  assertValidRegistrationCertificatePayload(payload, { accessCertificateSub })
 
   if (certificates.length === 0) {
     throw validationError('Unable to sign the registration certificate', {
@@ -86,13 +88,15 @@ export async function signRegistrationCertificateJwt(
  * Decode a signed registration certificate JWT (without cryptographic verification)
  *
  * @param jws - The compact JWS string
+ * @param options - `accessCertificateSub`, the subject of the access certificate it came with, or
+ *   `{ skipAccessCertificateBinding: true }` to decode it without one
  * @returns Decoded registration certificate with header and payload
  * @throws RegistrationCertificateValidationError with the issues of the JAdES B-B signature (GEN-5.2.1-04), and of the
  *   header and the payload, whose paths start with `header` or `payload`
  */
 export function decodeRegistrationCertificateJwt(
   jws: string,
-  accessCertificateSub: string
+  options: AccessCertificateBinding | SkipAccessCertificateBinding
 ): SignedRegistrationCertificateJwt {
   let decoded: ReturnType<typeof decodeJwt>
   try {
@@ -106,12 +110,12 @@ export function decodeRegistrationCertificateJwt(
     })
   }
 
-  assertValidRegistrationCertificate(decoded.header, decoded.payload, accessCertificateSub)
+  assertValidRegistrationCertificate(decoded.header, decoded.payload, options)
 
   return {
     jws,
     header: decoded.header as RegistrationCertificateJwtHeader,
-    payload: parseRegistrationCertificatePayload(decoded.payload, accessCertificateSub),
+    payload: parseRegistrationCertificatePayload(decoded.payload, options),
   }
 }
 
@@ -146,9 +150,9 @@ export function parseRegistrationCertificateJwt(jws: string): { header: unknown;
  */
 export function createRegistrationCertificatePayload(
   payload: RegistrationCertificatePayload,
-  accessCertificateSub: string
+  { accessCertificateSub }: AccessCertificateBinding
 ): RegistrationCertificatePayload {
-  assertValidRegistrationCertificatePayload(payload, accessCertificateSub)
+  assertValidRegistrationCertificatePayload(payload, { accessCertificateSub })
 
   return payload
 }

@@ -59,7 +59,11 @@ suite('kid header', async () => {
             deviceRequest,
             sessionTranscript,
             documents: [
-              { issuerSigned: await createIssuerSigned(), docRequestIndex: 0, signature: { signingKey: deviceKey } },
+              {
+                issuerSigned: await createIssuerSigned(),
+                docRequestIndex: 0,
+                signature: { signingKey: deviceKey, algorithm: SignatureAlgorithm.ES256 },
+              },
             ],
           },
           mdocContext
@@ -84,7 +88,7 @@ suite('kid header', async () => {
               {
                 issuerSigned: await createIssuerSigned(),
                 docRequestIndex: 0,
-                mac: { ephemeralKey: readerKey, signingKey: deviceKey },
+                mac: { deviceKey, ephemeralReaderKey: readerKey },
               },
             ],
           },
@@ -109,8 +113,8 @@ suite('kid header', async () => {
       sessionTranscript,
     })
     const tagged = await new DeviceSignedBuilder(mdlDocType, mdocContext).tag({
-      privateKey: deviceKey,
-      publicKey: readerKey,
+      deviceKey,
+      ephemeralReaderKey: readerKey,
       sessionTranscript,
       algorithm: MacAlgorithm.HS256,
     })

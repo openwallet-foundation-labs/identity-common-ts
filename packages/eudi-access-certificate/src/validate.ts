@@ -3,7 +3,7 @@ import type { CertificateInput } from '@owf/x509'
 import { AccessCertificateValidationError } from './access-certificate-error'
 import { ACCESS_CERTIFICATE_POLICY_INFO } from './constants'
 import { parseAccessCertificate } from './profile'
-import { parseSemanticIdentifier } from './semantic-identifier'
+import { subjectIdentifierIssue } from './semantic-identifier'
 import type { AccessCertificate, AccessCertificateValidationOptions } from './types'
 
 export const ACCESS_CERTIFICATE_VALIDATION_CODES = {
@@ -13,7 +13,8 @@ export const ACCESS_CERTIFICATE_VALIDATION_CODES = {
   /** With `expiredAt`, the `notAfter` of the certificate, as context */
   EXPIRED: VALIDATION_CODES.EXPIRED,
   CA_CERTIFICATE: 'ca_certificate',
-  MISSING_DIGITAL_SIGNATURE_KEY_USAGE: 'missing_digital_signature_key_usage',
+  MISSING_KEY_USAGE: 'missing_key_usage',
+  INVALID_KEY_USAGE: 'invalid_key_usage',
   MISSING_POLICY: 'missing_policy',
   CONFLICTING_POLICIES: 'conflicting_policies',
   MISSING_CPS_URI: 'missing_cps_uri',
@@ -97,18 +98,46 @@ export function validateAccessCertificate(
       message: 'An access certificate must be an end-entity certificate (cA is true)',
     })
   }
-  if (certificate.keyUsage && !certificate.keyUsage.includes('digitalSignature')) {
+
+  // ETSI EN 319 412-2 NAT-4.3.2-1, which ETSI EN 319 412-3 LEG-4.3.1-2 applies to legal persons: one of the key
+  // usage settings A to F of table 1. Type E can't sign, which the access certificate needs to authenticate.
+  const keyUsageRequirement = accessCertificate.subjectType === 'legal' ? 'LEG-4.3.1-2' : 'NAT-4.3.2-1'
+  if (!certificate.keyUsage) {
     issues.add({
-      severity: 'warning',
-      code: C.MISSING_DIGITAL_SIGNATURE_KEY_USAGE,
+      code: C.MISSING_KEY_USAGE,
       path: ['certificate', 'keyUsage'],
-      message: 'Key usage does not include digitalSignature, which is needed to authenticate the wallet-relying party',
+      message: 'Certificate has no key usage extension',
+      requirement: keyUsageRequirement,
     })
+  } else {
+    const nonRepudiation = certificate.keyUsage.includes('nonRepudiation')
+    const digitalSignature = certificate.keyUsage.includes('digitalSignature')
+    const encipherment =
+      certificate.keyUsage.includes('keyEncipherment') || certificate.keyUsage.includes('keyAgreement')
+    if (!nonRepudiation && !digitalSignature) {
+      issues.add({
+        code: C.INVALID_KEY_USAGE,
+        path: ['certificate', 'keyUsage'],
+        message:
+          'Key usage contains neither digitalSignature nor nonRepudiation, one of which is needed to authenticate the wallet-relying party',
+        requirement: keyUsageRequirement,
+      })
+    } else if (nonRepudiation && encipherment && !digitalSignature) {
+      issues.add({
+        code: C.INVALID_KEY_USAGE,
+        path: ['certificate', 'keyUsage'],
+        message:
+          'Key usage combines nonRepudiation with keyEncipherment or keyAgreement without digitalSignature, which is not one of the key usage settings of ETSI EN 319 412-2 table 1',
+        requirement: keyUsageRequirement,
+      })
+    }
   }
 
   // GEN-6.6.1-03: policy identifiers
-  const acceptedOids = new Set(options.acceptedPolicyOids ?? [])
-  const hasAcceptedCustomPolicy = certificate.policies.some((p) => acceptedOids.has(p.oid))
+  const { acceptedPolicyOids = [] } = options
+  const hasAcceptedCustomPolicy = certificate.policies.some(
+    (p) => acceptedPolicyOids === 'any' || acceptedPolicyOids.includes(p.oid)
+  )
   if (accessCertificate.policies.length === 0 && !hasAcceptedCustomPolicy) {
     issues.add({
       code: C.MISSING_POLICY,
@@ -175,31 +204,6 @@ export function validateAccessCertificate(
         message: 'Subject organizationName is missing (ETSI EN 319 412-3)',
       })
     }
-    if (!subject.organizationIdentifier) {
-      issues.add({
-        code: C.MISSING_ORGANIZATION_IDENTIFIER,
-        path: ['certificate', 'subject', 'organizationIdentifier'],
-        message: 'Subject organizationIdentifier is missing',
-        requirement: 'GEN-6.6.1-05',
-      })
-    } else {
-      const identifier = parseSemanticIdentifier(subject.organizationIdentifier)
-      if (!identifier) {
-        issues.add({
-          code: C.INVALID_ORGANIZATION_IDENTIFIER,
-          path: ['certificate', 'subject', 'organizationIdentifier'],
-          message: `organizationIdentifier "${subject.organizationIdentifier}" is not encoded as specified in ETSI EN 319 412-1 clause 5.1.4`,
-          requirement: 'GEN-6.6.1-05',
-        })
-      } else if (identifier.countryCode === 'GR') {
-        issues.add({
-          code: C.INVALID_GREECE_COUNTRY_CODE,
-          path: ['certificate', 'subject', 'organizationIdentifier'],
-          message: 'organizationIdentifier must use the country code "EL" for Greece',
-          requirement: 'GEN-6.6.1-05',
-        })
-      }
-    }
   } else if (subjectType === 'natural') {
     if (!(subject.givenName || subject.surname) && !subject.pseudonym) {
       issues.add({
@@ -208,27 +212,17 @@ export function validateAccessCertificate(
         message: 'Subject must contain givenName and/or surname, or a pseudonym (ETSI EN 319 412-2)',
       })
     }
-    if (!subject.serialNumber) {
-      issues.add({
-        severity: 'warning',
-        code: C.MISSING_SERIAL_NUMBER,
-        path: ['certificate', 'subject', 'serialNumber'],
-        message: 'Subject serialNumber is missing; the wallet-relying party has no semantic identifier',
-      })
-    } else if (!parseSemanticIdentifier(subject.serialNumber)) {
-      issues.add({
-        severity: 'warning',
-        code: C.INVALID_SERIAL_NUMBER,
-        path: ['certificate', 'subject', 'serialNumber'],
-        message: `serialNumber "${subject.serialNumber}" is not a semantic identifier as specified in ETSI EN 319 412-1 clause 5.1.3`,
-      })
-    }
   } else {
     issues.add({
       code: C.UNKNOWN_SUBJECT_TYPE,
       path: ['subjectType'],
       message: 'Unable to determine whether the subject is a natural or a legal person',
     })
+  }
+  if (subjectType) {
+    const identifier = subjectType === 'natural' ? subject.serialNumber : subject.organizationIdentifier
+    const identifierIssue = subjectIdentifierIssue(subjectType, identifier, ['certificate', 'subject'])
+    if (identifierIssue) issues.add(identifierIssue)
   }
 
   // GEN-6.6.1-02: qualified certificates follow ETSI EN 319 412-5

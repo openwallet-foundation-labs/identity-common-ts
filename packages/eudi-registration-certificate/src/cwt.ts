@@ -35,10 +35,12 @@ import {
 } from './dialect'
 import { RegistrationCertificateValidationError } from './registration-certificate-error'
 import type {
+  AccessCertificateBinding,
   RegistrationCertificateCwtHeader,
   RegistrationCertificatePayload,
   SignCwtOptions,
   SignedRegistrationCertificateCwt,
+  SkipAccessCertificateBinding,
   VerifyCoseCallback,
 } from './types'
 import {
@@ -145,7 +147,7 @@ export async function signRegistrationCertificateCwt(
       : RegistrationCertificateCwtPayload.fromRegistrationCertificate(options.payload, options.dialect)
 
   const json = payload.registrationCertificate
-  assertValidRegistrationCertificatePayload(json, accessCertificateSub)
+  assertValidRegistrationCertificatePayload(json, { accessCertificateSub })
 
   if (certificates.length === 0) {
     throw validationError('Unable to sign the registration certificate', {
@@ -182,7 +184,7 @@ export async function signRegistrationCertificateCwt(
       { sign: signCoseCallback }
     ),
     header: { typ: 'rc-wrp+cwt', alg: algorithm, x5chain } as RegistrationCertificateCwtHeader,
-    payload: parseRegistrationCertificatePayload(json, accessCertificateSub),
+    payload: parseRegistrationCertificatePayload(json, { accessCertificateSub }),
   }
 }
 
@@ -194,21 +196,23 @@ export async function signRegistrationCertificateCwt(
  * (GEN-5.2.1-05).
  *
  * @param cwt - The encoded COSE_Sign1
+ * @param options - `accessCertificateSub`, the subject of the access certificate it came with, or
+ *   `{ skipAccessCertificateBinding: true }` to decode it without one
  * @returns Decoded registration certificate with header and payload
  * @throws RegistrationCertificateValidationError with the issues, whose paths start with `header` or `payload`
  */
 export function decodeRegistrationCertificateCwt(
   cwt: Uint8Array,
-  accessCertificateSub: string
+  options: AccessCertificateBinding | SkipAccessCertificateBinding
 ): SignedRegistrationCertificateCwt {
-  const { registrationCertificateCwt: _, ...decoded } = parseRegistrationCertificateCwt(cwt, accessCertificateSub)
+  const { registrationCertificateCwt: _, ...decoded } = parseRegistrationCertificateCwt(cwt, options)
   return decoded
 }
 
 /** {@link decodeRegistrationCertificateCwt}, with the decoded CWT to verify the signature of */
 export function parseRegistrationCertificateCwt(
   cwt: Uint8Array,
-  accessCertificateSub: string
+  options: AccessCertificateBinding | SkipAccessCertificateBinding
 ): SignedRegistrationCertificateCwt & { registrationCertificateCwt: RegistrationCertificateCwt } {
   let token: RegistrationCertificateCwt
   try {
@@ -256,14 +260,14 @@ export function parseRegistrationCertificateCwt(
 
   const result = toValidationResult([
     ...prefixIssuePaths('header', validateRegistrationCertificateCwtHeader(header).issues),
-    ...prefixIssuePaths('payload', validateRegistrationCertificatePayload(json, accessCertificateSub).issues),
+    ...prefixIssuePaths('payload', validateRegistrationCertificatePayload(json, options).issues),
   ])
   if (!result.valid) throw new RegistrationCertificateValidationError('Invalid registration certificate', result.issues)
 
   return {
     cwt,
     header: header as RegistrationCertificateCwtHeader,
-    payload: parseRegistrationCertificatePayload(json, accessCertificateSub),
+    payload: parseRegistrationCertificatePayload(json, options),
     registrationCertificateCwt: token,
   }
 }

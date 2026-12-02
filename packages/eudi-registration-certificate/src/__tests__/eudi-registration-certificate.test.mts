@@ -175,13 +175,15 @@ describe('Entitlements', () => {
 describe('Validators', () => {
   describe('validateRegistrationCertificatePayload', () => {
     it('should validate valid payload', () => {
-      const result = validateRegistrationCertificatePayload(validLegalPersonPayload, validLegalPersonPayload.sub)
+      const result = validateRegistrationCertificatePayload(validLegalPersonPayload, {
+        accessCertificateSub: validLegalPersonPayload.sub,
+      })
       expect(result.valid).toBe(true)
       expect(result.issues.filter((issue) => issue.severity === 'error')).toHaveLength(0)
     })
 
     it('should return errors for invalid payload', () => {
-      const result = validateRegistrationCertificatePayload({}, 'LEIXG-529900T8BM49AURSDO55')
+      const result = validateRegistrationCertificatePayload({}, { accessCertificateSub: 'LEIXG-529900T8BM49AURSDO55' })
       expect(result.valid).toBe(false)
       expect(result.issues.some((issue) => issue.severity === 'error')).toBe(true)
     })
@@ -191,7 +193,7 @@ describe('Validators', () => {
         ...validLegalPersonPayload,
         entitlements: ['https://custom.example.com/entitlement'],
       }
-      const result = validateRegistrationCertificatePayload(payload, payload.sub)
+      const result = validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub })
       expect(result.issues.some((issue) => issue.severity === 'warning' && issue.code === 'unknown_entitlement')).toBe(
         true
       )
@@ -202,7 +204,7 @@ describe('Validators', () => {
         ...validLegalPersonPayload,
         entitlements: [PSP_SUB_ENTITLEMENTS.PAYMENT_INITIATION],
       }
-      const result = validateRegistrationCertificatePayload(payload, payload.sub)
+      const result = validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub })
       expect(result.valid).toBe(false)
       expect(
         result.issues.some((issue) => issue.severity === 'error' && issue.code === 'missing_base_entitlement')
@@ -214,7 +216,7 @@ describe('Validators', () => {
         ...validLegalPersonPayload,
         entitlements: [WRP_ENTITLEMENTS.SERVICE_PROVIDER, PSP_SUB_ENTITLEMENTS.PAYMENT_INITIATION],
       }
-      const result = validateRegistrationCertificatePayload(payload, payload.sub)
+      const result = validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub })
       expect(
         result.issues.some((issue) => issue.severity === 'error' && issue.code === 'missing_base_entitlement')
       ).toBe(false)
@@ -235,11 +237,9 @@ describe('Validators', () => {
 
   describe('validateRegistrationCertificate', () => {
     it('should validate complete registration certificate', () => {
-      const result = validateRegistrationCertificate(
-        validJWTHeader,
-        validLegalPersonPayload,
-        validLegalPersonPayload.sub
-      )
+      const result = validateRegistrationCertificate(validJWTHeader, validLegalPersonPayload, {
+        accessCertificateSub: validLegalPersonPayload.sub,
+      })
       expect(result.valid).toBe(true)
     })
   })
@@ -488,7 +488,7 @@ describe('Factory Functions', () => {
           ...validLegalPersonPayload,
           jti: jti_uuid,
         },
-        validLegalPersonPayload.sub
+        { accessCertificateSub: validLegalPersonPayload.sub }
       )
 
       expect(payload.jti).toBe(jti_uuid)

@@ -1,11 +1,12 @@
 import { type Certificate, type CertificateInput, parseCertificate, telephoneNumbers } from '@owf/x509'
+import { AccessCertificateValidationError } from './access-certificate-error'
 import {
   ACCESS_CERTIFICATE_POLICIES,
   ACCESS_CERTIFICATE_POLICY_INFO,
   type AccessCertificatePolicy,
   type AccessCertificateSubjectType,
 } from './constants'
-import { parseSemanticIdentifier } from './semantic-identifier'
+import { parseSemanticIdentifier, subjectIdentifierIssue } from './semantic-identifier'
 import type { AccessCertificate } from './types'
 
 const POLICY_BY_OID = new Map<string, AccessCertificatePolicy>(
@@ -65,8 +66,28 @@ export function parseAccessCertificate(input: CertificateInput): AccessCertifica
  * The semantic identifier of the wallet-relying party, i.e. the `organizationIdentifier`
  * for legal persons or the `serialNumber` for natural persons. This is the value a
  * registration certificate (ETSI TS 119 475) is bound to via its `sub` claim.
+ *
+ * @throws AccessCertificateValidationError when the certificate does not have that identifier, or
+ * when its subject type is unknown
  */
-export function getAccessCertificateSubjectIdentifier(accessCertificate: AccessCertificate): string | undefined {
+export function getAccessCertificateSubjectIdentifier(accessCertificate: AccessCertificate): string {
+  const { subjectType } = accessCertificate
+  if (!subjectType) {
+    throw new AccessCertificateValidationError('Access certificate has no subject identifier', [
+      {
+        severity: 'error',
+        code: 'unknown_subject_type',
+        path: ['subjectType'],
+        message: 'Unable to determine whether the subject is a natural or a legal person',
+      },
+    ])
+  }
   const { subject } = accessCertificate.certificate
-  return accessCertificate.subjectType === 'natural' ? subject.serialNumber : subject.organizationIdentifier
+  const identifier = subjectType === 'natural' ? subject.serialNumber : subject.organizationIdentifier
+  if (!identifier) {
+    // subjectIdentifierIssue always returns the missing issue for an empty identifier
+    const issue = subjectIdentifierIssue(subjectType, undefined, ['certificate', 'subject'])
+    throw new AccessCertificateValidationError('Access certificate has no subject identifier', issue ? [issue] : [])
+  }
+  return identifier
 }

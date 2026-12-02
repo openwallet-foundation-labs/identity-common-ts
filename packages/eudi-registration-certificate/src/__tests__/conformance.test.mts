@@ -56,7 +56,7 @@ describe('localized values serialize as { lang, value }', () => {
 describe('entitlements accept OID form', () => {
   it('validates an entitlement given as an OID', () => {
     const payload = base().entitlements(['0.4.0.19475.1.1']).build()
-    expect(validateRegistrationCertificatePayload(payload, payload.sub).valid).toBe(true)
+    expect(validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub }).valid).toBe(true)
   })
 })
 
@@ -65,24 +65,24 @@ describe('Table 10 fields', () => {
     const payload = base()
       .expiresAt(1_700_000_000 + 200 * 24 * 3600)
       .build()
-    expect(validateRegistrationCertificatePayload(payload, payload.sub).valid).toBe(true)
+    expect(validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub }).valid).toBe(true)
   })
 
   it('rejects exp more than 12 months after iat', () => {
     const payload = base()
       .expiresAt(1_700_000_000 + 400 * 24 * 3600)
       .build()
-    const result = validateRegistrationCertificatePayload(payload, payload.sub)
+    const result = validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub })
     expect(result.valid).toBe(false)
     expect(result.issues.some((issue) => issue.severity === 'error' && issue.code === 'exp_too_late')).toBe(true)
   })
 
   it('checks intermediary.sub against the access certificate subject', () => {
     const ok = base().intermediary({ sub: 'LEINL-INTERMEDIARY', sname: 'Intermediary BV' }).build()
-    expect(validateRegistrationCertificatePayload(ok, 'LEINL-INTERMEDIARY').valid).toBe(true)
+    expect(validateRegistrationCertificatePayload(ok, { accessCertificateSub: 'LEINL-INTERMEDIARY' }).valid).toBe(true)
 
     const mismatch = base().intermediary({ sub: 'LEINL-INTERMEDIARY', sname: 'Intermediary BV' }).build()
-    const result = validateRegistrationCertificatePayload(mismatch, 'LEINL-OTHER')
+    const result = validateRegistrationCertificatePayload(mismatch, { accessCertificateSub: 'LEINL-OTHER' })
     expect(result.valid).toBe(false)
     expect(
       result.issues.some(
@@ -96,9 +96,9 @@ describe('Table 10 fields', () => {
   it('checks sub against the access certificate subject when there is no intermediary', () => {
     const payload = base().build()
 
-    expect(validateRegistrationCertificatePayload(payload, payload.sub).valid).toBe(true)
+    expect(validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub }).valid).toBe(true)
 
-    const result = validateRegistrationCertificatePayload(payload, 'LEINL-OTHER')
+    const result = validateRegistrationCertificatePayload(payload, { accessCertificateSub: 'LEINL-OTHER' })
     expect(result.valid).toBe(false)
     expect(result.issues).toContainEqual(
       expect.objectContaining({
@@ -107,6 +107,38 @@ describe('Table 10 fields', () => {
         code: REGISTRATION_CERTIFICATE_VALIDATION_CODES.ACCESS_CERTIFICATE_IDENTITY_MISMATCH,
       })
     )
+  })
+
+  it('skips only the access certificate check with skipAccessCertificateBinding', () => {
+    const payload = base().intermediary({ sub: 'LEINL-INTERMEDIARY', sname: 'Intermediary BV' }).build()
+    expect(validateRegistrationCertificatePayload(payload, { skipAccessCertificateBinding: true }).valid).toBe(true)
+    expect(parseRegistrationCertificatePayload(payload, { skipAccessCertificateBinding: true })).toStrictEqual(payload)
+
+    const expiresTooLate = base()
+      .expiresAt(1_700_000_000 + 400 * 24 * 3600)
+      .build()
+    const result = validateRegistrationCertificatePayload(expiresTooLate, { skipAccessCertificateBinding: true })
+    expect(result.issues.filter(({ severity }) => severity === 'error').map(({ code }) => code)).toEqual([
+      'exp_too_late',
+    ])
+  })
+
+  it('checks the access certificate subject for anything but the literal skip', () => {
+    const payload = base().build()
+
+    for (const options of [
+      {},
+      { accessCertificateSub: undefined },
+      { skipAccessCertificateBinding: false },
+      { accessCertificateSub: 'LEINL-OTHER', skipAccessCertificateBinding: true },
+    ]) {
+      expect(validateRegistrationCertificatePayload(payload, options as never).issues).toContainEqual(
+        expect.objectContaining({
+          severity: 'error',
+          code: REGISTRATION_CERTIFICATE_VALIDATION_CODES.ACCESS_CERTIFICATE_IDENTITY_MISMATCH,
+        })
+      )
+    }
   })
 
   it('carries public_body and intended_use_id through the builder', () => {
@@ -121,7 +153,7 @@ describe('validation codes', () => {
     const payload = base()
       .expiresAt(1_700_000_000 + 400 * 24 * 3600)
       .build()
-    const result = validateRegistrationCertificatePayload(payload, payload.sub)
+    const result = validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub })
 
     expect(result.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.code)).toContain(
       REGISTRATION_CERTIFICATE_VALIDATION_CODES.EXP_TOO_LATE
@@ -150,8 +182,12 @@ describe('wire dialects', () => {
     expect(draft.credentials[0]).not.toHaveProperty('claim')
     expect(draft.intermediary).toEqual({ sub: 'LEINL-INTERMEDIARY', name: 'Intermediary BV' })
 
-    expect(validateRegistrationCertificatePayload(draft, 'LEINL-INTERMEDIARY').valid).toBe(true)
-    expect(parseRegistrationCertificatePayload(draft, 'LEINL-INTERMEDIARY')).toEqual(withNested())
+    expect(validateRegistrationCertificatePayload(draft, { accessCertificateSub: 'LEINL-INTERMEDIARY' }).valid).toBe(
+      true
+    )
+    expect(parseRegistrationCertificatePayload(draft, { accessCertificateSub: 'LEINL-INTERMEDIARY' })).toEqual(
+      withNested()
+    )
   })
 
   it('emits the published spelling by default', () => {
@@ -173,7 +209,9 @@ describe('wire dialects', () => {
     expect(onTheWire.intermediary).toHaveProperty('name')
 
     // decoding maps back to the canonical v1.2.1 shape
-    expect(decodeRegistrationCertificateJwt(signed.jws, 'LEINL-INTERMEDIARY').payload).toEqual(withNested())
+    expect(
+      decodeRegistrationCertificateJwt(signed.jws, { accessCertificateSub: 'LEINL-INTERMEDIARY' }).payload
+    ).toEqual(withNested())
   })
 
   it('rejects provides_attestations as scheme URLs', () => {
@@ -182,7 +220,7 @@ describe('wire dialects', () => {
       provides_attestations: ['https://catalogue.test/schemes/age-over-18'],
     }
 
-    expect(validateRegistrationCertificatePayload(payload, payload.sub).valid).toBe(false)
+    expect(validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub }).valid).toBe(false)
   })
 
   it('rejects claim queries inside provides_attestations', () => {
@@ -195,8 +233,10 @@ describe('wire dialects', () => {
       provides_attestations: [{ format: 'dc+sd-jwt', meta: {}, claims: [{ path: ['given_name'] }] }],
     }
 
-    expect(validateRegistrationCertificatePayload(withClaim, withClaim.sub).valid).toBe(false)
-    expect(validateRegistrationCertificatePayload(withDraftClaims, withDraftClaims.sub).valid).toBe(false)
+    expect(validateRegistrationCertificatePayload(withClaim, { accessCertificateSub: withClaim.sub }).valid).toBe(false)
+    expect(
+      validateRegistrationCertificatePayload(withDraftClaims, { accessCertificateSub: withDraftClaims.sub }).valid
+    ).toBe(false)
   })
 })
 
@@ -215,16 +255,47 @@ describe('GEN-5.2.1-04 JAdES B-B signature', () => {
     expect(signed.header.x5c).toHaveLength(1)
     expect(validateRegistrationCertificateJwtHeader(signed.header).valid).toBe(true)
 
-    expect(decodeRegistrationCertificateJwt(signed.jws, 'LEINL-529900T8BM49AURSDO55').payload).toEqual(signed.payload)
+    expect(
+      decodeRegistrationCertificateJwt(signed.jws, { accessCertificateSub: 'LEINL-529900T8BM49AURSDO55' }).payload
+    ).toEqual(signed.payload)
+  })
+
+  it('decodes without an access certificate, and still validates the header and the payload', async () => {
+    const signed = await signRegistrationCertificateJwt({
+      payload: base().build(),
+      accessCertificateSub: 'LEINL-529900T8BM49AURSDO55',
+      certificates: [TEST_CERT],
+      signJwsCallback,
+    })
+
+    expect(decodeRegistrationCertificateJwt(signed.jws, { skipAccessCertificateBinding: true }).payload).toEqual(
+      signed.payload
+    )
+
+    const [, , signature] = signed.jws.split('.')
+    const header = base64urlEncode(JSON.stringify({ ...signed.header, typ: 'JWT' }))
+    const payload = base64urlEncode(JSON.stringify({ ...signed.payload, entitlements: [] }))
+    expect(() =>
+      decodeRegistrationCertificateJwt(`${header}.${payload}.${signature}`, { skipAccessCertificateBinding: true })
+    ).toThrow(
+      expect.objectContaining({
+        issues: expect.arrayContaining([
+          expect.objectContaining({ code: 'invalid_typ', path: ['header', 'typ'] }),
+          expect.objectContaining({ path: ['payload', 'entitlements'] }),
+        ]),
+      })
+    )
   })
 
   it('rejects a registration certificate whose header has no claimed signing time', () => {
     const header = base64urlEncode(JSON.stringify({ typ: 'rc-wrp+jwt', alg: 'ES256', x5c: ['MIIBkDCB'] }))
     const payload = base64urlEncode(JSON.stringify(base().build()))
 
-    expect(() => decodeRegistrationCertificateJwt(`${header}.${payload}.AAAA`, 'LEINL-529900T8BM49AURSDO55')).toThrow(
-      /B-B/
-    )
+    expect(() =>
+      decodeRegistrationCertificateJwt(`${header}.${payload}.AAAA`, {
+        accessCertificateSub: 'LEINL-529900T8BM49AURSDO55',
+      })
+    ).toThrow(/B-B/)
   })
 
   // ETSI TS 119 182-1 clause 5.1.2: not, for example, an HMAC keyed with what a verifier takes as the public key
@@ -239,7 +310,9 @@ describe('GEN-5.2.1-04 JAdES B-B signature', () => {
     const header = base64urlEncode(JSON.stringify({ ...signed.header, alg: 'HS256' }))
 
     expect(() =>
-      decodeRegistrationCertificateJwt(`${header}.${payload}.${signature}`, 'LEINL-529900T8BM49AURSDO55')
+      decodeRegistrationCertificateJwt(`${header}.${payload}.${signature}`, {
+        accessCertificateSub: 'LEINL-529900T8BM49AURSDO55',
+      })
     ).toThrow(
       expect.objectContaining({
         issues: expect.arrayContaining([expect.objectContaining({ code: 'invalid_value', path: ['header', 'alg'] })]),
@@ -302,7 +375,9 @@ describe('Annex C example', () => {
     }
 
     expect(zRegistrationCertificatePayload.safeParse(annexC).success).toBe(true)
-    expect(validateRegistrationCertificatePayload(annexC, annexC.intermediary.sub).valid).toBe(true)
+    expect(
+      validateRegistrationCertificatePayload(annexC, { accessCertificateSub: annexC.intermediary.sub }).valid
+    ).toBe(true)
   })
 })
 
@@ -311,7 +386,7 @@ describe('issues', () => {
     const payload = base()
       .expiresAt(1_700_000_000 + 400 * 24 * 3600)
       .build()
-    const result = validateRegistrationCertificatePayload(payload, payload.sub)
+    const result = validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub })
 
     expect(result.issues).toContainEqual({
       severity: 'error',
@@ -325,7 +400,7 @@ describe('issues', () => {
 
   it('reports exp before iat with the common code and the times as context', () => {
     const payload = base().expiresAt(1_600_000_000).build()
-    const result = validateRegistrationCertificatePayload(payload, payload.sub)
+    const result = validateRegistrationCertificatePayload(payload, { accessCertificateSub: payload.sub })
 
     expect(result.issues).toContainEqual({
       severity: 'error',
@@ -369,7 +444,9 @@ describe('issues', () => {
 
   it('prefixes header and payload issues and keeps array indices as numbers', () => {
     const payload = { ...base().build(), entitlements: [42] }
-    const result = validateRegistrationCertificate({ alg: 'ES256' }, payload, 'LEINL-529900T8BM49AURSDO55')
+    const result = validateRegistrationCertificate({ alg: 'ES256' }, payload, {
+      accessCertificateSub: 'LEINL-529900T8BM49AURSDO55',
+    })
 
     expect(result.valid).toBe(false)
     expect(result.issues.some((issue) => issue.path[0] === 'header')).toBe(true)

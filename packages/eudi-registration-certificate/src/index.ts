@@ -85,6 +85,7 @@ export type { VerifyRegistrationCertificateStatusOptions } from './status'
 export { verifyRegistrationCertificateStatus } from './status'
 // Types
 export type {
+  AccessCertificateBinding,
   Claim,
   Credential,
   Intermediary,
@@ -101,6 +102,7 @@ export type {
   SignedRegistrationCertificateCwt,
   SignedRegistrationCertificateJwt,
   SignJwtOptions,
+  SkipAccessCertificateBinding,
   Status,
   SupervisoryAuthority,
   VerifyCoseCallback,

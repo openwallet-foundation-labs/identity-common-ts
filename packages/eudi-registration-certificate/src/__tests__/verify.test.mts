@@ -69,6 +69,24 @@ describe.each([
     expect(verified.payload).toStrictEqual(payload)
   })
 
+  it('does not skip the access certificate check', async () => {
+    const skip = { accessCertificateSub: undefined, skipAccessCertificateBinding: true } as never
+
+    await expect(verify(await sign(), skip)).rejects.toThrow(
+      expect.objectContaining({
+        issues: expect.arrayContaining([expect.objectContaining({ code: 'access_certificate_identity_mismatch' })]),
+      })
+    )
+  })
+
+  it('verifies a registration certificate with idx and uri directly in status (GEN-6.2.6.1-04)', async () => {
+    const flat = { ...payload, status: { idx: '3', uri: STATUS_LIST_URI } } as unknown as RegistrationCertificatePayload
+
+    const verified = await verify(await sign(flat))
+
+    expect(verified.payload).toStrictEqual(payload)
+  })
+
   it('rejects a registration certificate whose signature does not verify', async () => {
     const untrusted = { ...callbacks, fetch, verifyJws: () => ({ verified: false as const }), verifyCose: () => false }
 
@@ -124,7 +142,9 @@ describe.each([
 
 it('verifies what a decode function returned', async () => {
   const jws = await signJwt()
-  const decoded = decodeOpenid4vpRegistrationCertificate([{ format: 'registration_cert', data: jws }], SUB)
+  const decoded = decodeOpenid4vpRegistrationCertificate([{ format: 'registration_cert', data: jws }], {
+    accessCertificateSub: SUB,
+  })
 
   await expect(verify(decoded ?? jws)).resolves.toStrictEqual(decoded)
 })
