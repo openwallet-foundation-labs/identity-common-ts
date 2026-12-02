@@ -8,7 +8,7 @@ export class OpenidFederationError extends IdentityError {
     message?: string,
     options?: IdentityErrorOptions
   ) {
-    super(message ?? '', options)
+    super(message, options)
   }
 
   public static fromZodError(zodError: ZodError) {
