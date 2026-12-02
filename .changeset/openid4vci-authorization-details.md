@@ -3,4 +3,4 @@
 '@openid4vc/openid4vci': patch
 ---
 
-`parseOpenid4vciAuthorizationDetails` and `getCredentialConfigurationsForAuthorizationDetails` now validate and resolve `openid_credential` authorization details for OpenID4VCI issuers. Authorization-server metadata now exposes `authorization_details_types_supported`, and access-token responses validate the RFC 9396 authorization-detail type.
+OpenID4VCI issuers can use `parseOpenid4vciAuthorizationDetails` and `getCredentialConfigurationsForAuthorizationDetails` to validate and resolve `openid_credential` authorization details. OAuth2 now exposes `Oauth2ErrorCodes.InvalidAuthorizationDetails` (`invalid_authorization_details`) and the `authorization_details_types_supported` authorization-server metadata field. Access-token responses reject an authorization detail without a nonempty `type`.

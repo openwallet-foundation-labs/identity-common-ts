@@ -122,14 +122,20 @@ export function parseOpenid4vciAuthorizationDetails<
           : undefined
     } else {
       const requestFormat = getCredentialRequestFormat(authorizationDetail)
-      const matchingCredentialConfigurationIds = requestFormat
-        ? Object.keys(
+      const matchingCredentialConfigurations = requestFormat
+        ? Object.entries(
             getCredentialConfigurationsMatchingRequestFormat({
               issuerMetadata,
               requestFormat,
             })
-          ).filter((id) => hasOwn(credentialConfigurationsSupported, id))
+          ).filter(([id]) => hasOwn(credentialConfigurationsSupported, id))
         : []
+      const exactFormatMatches = matchingCredentialConfigurations.filter(
+        ([, configuration]) => configuration.format === requestFormat?.format
+      )
+      const matchingCredentialConfigurationIds = (
+        exactFormatMatches.length > 0 ? exactFormatMatches : matchingCredentialConfigurations
+      ).map(([id]) => id)
 
       if (matchingCredentialConfigurationIds.length > 1) {
         throw invalidAuthorizationDetails(
@@ -166,8 +172,8 @@ export function getCredentialConfigurationsForAuthorizationDetails<
 >(
   authorizationDetails: Openid4vciAuthorizationDetail[] | undefined,
   credentialConfigurationsSupported: Configurations
-): Configurations {
-  if (!authorizationDetails) return {} as Configurations
+): Partial<Configurations> {
+  if (!authorizationDetails) return {}
 
   return Object.fromEntries(
     authorizationDetails.map(({ credentialConfigurationId }) => {
@@ -181,5 +187,5 @@ export function getCredentialConfigurationsForAuthorizationDetails<
       }
       return [credentialConfigurationId, configuration]
     })
-  ) as Configurations
+  ) as Partial<Configurations>
 }

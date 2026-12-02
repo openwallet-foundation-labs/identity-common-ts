@@ -102,6 +102,44 @@ describe('OpenID4VCI authorization details', () => {
     ).toThrow('must match exactly one credential configuration')
   })
 
+  test('prefers an exact format match over a compatible legacy SD-JWT match', () => {
+    const configurations = {
+      vcSdJwt: {
+        format: 'vc+sd-jwt',
+        vct: 'EmployeeCredential',
+      },
+      dcSdJwt: {
+        format: 'dc+sd-jwt',
+        vct: 'EmployeeCredential',
+      },
+    } satisfies CredentialConfigurationsSupportedWithFormats
+    const metadata = {
+      ...issuerMetadata,
+      credentialIssuer: {
+        ...issuerMetadata.credentialIssuer,
+        credential_configurations_supported: configurations,
+      },
+      knownCredentialConfigurations: configurations,
+    }
+
+    expect(
+      parseOpenid4vciAuthorizationDetails(
+        [{ type: 'openid_credential', format: 'vc+sd-jwt', vct: 'EmployeeCredential' }],
+        metadata,
+        configurations
+      )
+    ).toEqual([{ type: 'openid_credential', credentialConfigurationId: 'vcSdJwt' }])
+  })
+
+  test('returns only selected credential configurations', () => {
+    expect(
+      getCredentialConfigurationsForAuthorizationDetails(
+        [{ type: 'openid_credential', credentialConfigurationId: 'universityDegree' }],
+        credentialConfigurationsSupported
+      )
+    ).toEqual({ universityDegree: credentialConfigurationsSupported.universityDegree })
+  })
+
   test.each([
     ['an invalid JSON string', '['],
     ['an empty array', []],
