@@ -70,7 +70,7 @@ describe('Run Claims Query', () => {
           {
             severity: 'error',
             code: 'claim_values_mismatch',
-            path: ['name'],
+            path: ['claims', 'name'],
             message: "Expected claim 'name' to be 'Ford Prefect'",
             context: { actual: 'Arthur Dent', expected: ['Ford Prefect'] },
           },
@@ -85,7 +85,7 @@ describe('Run Claims Query', () => {
           {
             severity: 'error',
             code: 'claims_path_not_found',
-            path: ['birthdate'],
+            path: ['claims', 'birthdate'],
             message: "Expected claim 'birthdate' to be defined",
           },
         ],
@@ -118,7 +118,7 @@ describe('Run Claims Query', () => {
       {
         severity: 'error',
         code: 'claim_values_mismatch',
-        path: ['nationalities'],
+        path: ['claims', 'nationalities'],
         message: "Expected claim 'nationalities'.null to be 'Dutch'",
         context: { actual: ['British', 'Betelgeusian'], expected: ['Dutch'] },
       },
@@ -127,7 +127,7 @@ describe('Run Claims Query', () => {
       {
         severity: 'error',
         code: 'claims_path_not_found',
-        path: ['degrees'],
+        path: ['claims', 'degrees'],
         message: "Expected claim 'degrees'.null.'grade' to be defined",
       },
     ])
@@ -136,7 +136,7 @@ describe('Run Claims Query', () => {
       {
         severity: 'error',
         code: 'claims_path_not_found',
-        path: ['nationalities'],
+        path: ['claims', 'nationalities'],
         message: "Expected any element in array 'nationalities'.null to match, but the array is empty",
       },
     ])
@@ -269,7 +269,7 @@ describe('Run Claims Query', () => {
             {
               severity: 'error',
               code: 'claim_values_mismatch',
-              path: ['org.iso.18013.5.1', 'family_name'],
+              path: ['namespaces', 'org.iso.18013.5.1', 'family_name'],
               message: "Expected claim 'org.iso.18013.5.1'.'family_name' to be 'Shakira'",
               context: { actual: 'Dent', expected: ['Shakira'] },
             },
@@ -295,7 +295,7 @@ describe('Run Claims Query', () => {
             {
               severity: 'error',
               code: 'claim_values_mismatch',
-              path: ['org.iso.18013.5.1', 'family_name'],
+              path: ['namespaces', 'org.iso.18013.5.1', 'family_name'],
               message: "Expected claim 'org.iso.18013.5.1'.'family_name' to be 'Shakira'",
               context: { actual: 'Dent', expected: ['Shakira'] },
             },
@@ -524,7 +524,7 @@ describe('Run Claims Query', () => {
             {
               severity: 'error',
               code: 'claim_values_mismatch',
-              path: ['degrees', 1, 'type'],
+              path: ['claims', 'degrees', 1, 'type'],
               message: "Expected claim 'degrees'.1.'type' to be 'RandomType'",
               context: { actual: 'Master of Science', expected: ['RandomType'] },
             },
@@ -615,7 +615,7 @@ describe('Run Claims Query', () => {
             {
               severity: 'error',
               code: 'claim_values_mismatch',
-              path: ['degrees', 1, 'type'],
+              path: ['claims', 'degrees', 1, 'type'],
               message: "Expected claim 'degrees'.1.'type' to be 'RandomType'",
               context: { actual: 'Master of Science', expected: ['RandomType'] },
             },

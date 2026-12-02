@@ -1,3 +1,4 @@
+import { prefixIssuePaths } from '@owf/identity-common'
 import { z } from 'zod'
 import { DcqlValidationError } from '../dcql-error/e-dcql.js'
 import type { DcqlClaimsQuery } from '../dcql-query/m-dcql-claims-query.js'
@@ -193,6 +194,12 @@ export const runClaimsQuery = (
     }
   }
 
+  // The paths of the issues point into the credential
+  const { credential } = ctx
+  const isMdoc = credential.credential_format === 'mso_mdoc'
+  const claimsKey = isMdoc ? 'namespaces' : 'claims'
+  const claims = isMdoc ? credential.namespaces : credential.claims
+
   const failedClaims: Array<z.output<typeof DcqlClaimsResult.zClaimsEntryFailureResult>> = []
   const validClaims: Array<z.output<typeof DcqlClaimsResult.zClaimsEntrySuccessResult>> = []
 
@@ -205,10 +212,7 @@ export const runClaimsQuery = (
             presentation: ctx.presentation,
           })
 
-    const parseResult = parseDcql(
-      parser,
-      ctx.credential.credential_format === 'mso_mdoc' ? ctx.credential.namespaces : ctx.credential.claims
-    )
+    const parseResult = parseDcql(parser, claims)
 
     if (parseResult.success) {
       validClaims.push({
@@ -220,7 +224,7 @@ export const runClaimsQuery = (
     } else {
       failedClaims.push({
         success: false,
-        issues: parseResult.issues,
+        issues: prefixIssuePaths(claimsKey, parseResult.issues),
         claim_index: claimIndex,
         claim_id: claimQuery.id,
       })

@@ -111,7 +111,6 @@ const withPath = (path: (string | number)[], issues: DcqlValidationIssue[]) =>
 const failedPresentationIssues = (match: DcqlPresentationResult['credential_matches'][string]) =>
   (match.failed_credentials ?? []).flatMap(({ input_credential_index, meta, claims, trusted_authorities }) => {
     const path = [match.credential_query_id, input_credential_index]
-    const authorityPath = [...path, 'authority']
 
     return [
       ...(meta.success ? [] : withPath(path, meta.issues)),
@@ -130,13 +129,11 @@ const failedPresentationIssues = (match: DcqlPresentationResult['credential_matc
       ...(trusted_authorities.success
         ? []
         : choiceIssues(
-            trusted_authorities.failed_trusted_authorities.map((authority) =>
-              withPath(authorityPath, authority.issues)
-            ),
+            trusted_authorities.failed_trusted_authorities.map((authority) => withPath(path, authority.issues)),
             (branches): DcqlValidationIssue => ({
               severity: 'error',
               code: DCQL_VALIDATION_CODES.UNSATISFIED_TRUSTED_AUTHORITIES,
-              path: authorityPath,
+              path: [...path, 'authority'],
               message: 'Expected the authority to match one of the trusted authorities',
               context: { branches },
             })

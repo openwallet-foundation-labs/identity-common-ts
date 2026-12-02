@@ -160,13 +160,13 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['given_name'],
+                        path: ['claims', 'given_name'],
                         message: "Expected claim 'given_name' to be defined",
                       },
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['family_name'],
+                        path: ['claims', 'family_name'],
                         message: "Expected claim 'family_name' to be defined",
                       },
                     ],
@@ -205,7 +205,7 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['given_name'],
+                        path: ['claims', 'given_name'],
                         message: "Expected claim 'given_name' to be defined",
                       },
                     ],
@@ -218,7 +218,7 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['family_name'],
+                        path: ['claims', 'family_name'],
                         message: "Expected claim 'family_name' to be defined",
                       },
                     ],
@@ -308,7 +308,7 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['tax_id_code'],
+                        path: ['claims', 'tax_id_code'],
                         message: "Expected claim 'tax_id_code' to be defined",
                       },
                     ],
@@ -361,7 +361,7 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['tax_id_code'],
+                        path: ['claims', 'tax_id_code'],
                         message: "Expected claim 'tax_id_code' to be defined",
                       },
                     ],
@@ -463,7 +463,7 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['tax_id_code'],
+                        path: ['claims', 'tax_id_code'],
                         message: "Expected claim 'tax_id_code' to be defined",
                       },
                     ],
@@ -516,7 +516,7 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['tax_id_code'],
+                        path: ['claims', 'tax_id_code'],
                         message: "Expected claim 'tax_id_code' to be defined",
                       },
                     ],
@@ -628,7 +628,7 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['tax_id_code'],
+                        path: ['claims', 'tax_id_code'],
                         message: "Expected claim 'tax_id_code' to be defined",
                       },
                     ],
@@ -681,7 +681,7 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['tax_id_code'],
+                        path: ['claims', 'tax_id_code'],
                         message: "Expected claim 'tax_id_code' to be defined",
                       },
                     ],
@@ -805,7 +805,7 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['tax_id_code'],
+                        path: ['claims', 'tax_id_code'],
                         message: "Expected claim 'tax_id_code' to be defined",
                       },
                     ],
@@ -858,7 +858,7 @@ describe('DCQL presentation with claim sets', () => {
                       {
                         severity: 'error',
                         code: 'claims_path_not_found',
-                        path: ['tax_id_code'],
+                        path: ['claims', 'tax_id_code'],
                         message: "Expected claim 'tax_id_code' to be defined",
                       },
                     ],
@@ -1193,8 +1193,8 @@ describe('DCQL presentation with a DCQL query', () => {
         message: [
           'Invalid DCQL presentation',
           '  - pid.0: Expected the claims of one of the claim sets, none of the 2 options matches:',
-          "    - Option 1: pid.0.age: Expected claim 'age' to be 18 (claim_values_mismatch)",
-          "    - Option 2: pid.0.birthdate: Expected claim 'birthdate' to be defined (claims_path_not_found)",
+          "    - Option 1: pid.0.claims.age: Expected claim 'age' to be 18 (claim_values_mismatch)",
+          "    - Option 2: pid.0.claims.birthdate: Expected claim 'birthdate' to be defined (claims_path_not_found)",
           '  - pid.0.authority: Expected the authority to match one of the trusted authorities, none of the 2 options matches:',
           "    - Option 1: pid.0.authority.values: Expected one of the trusted authority values to be 'issuer-key' but received 'other-key' (trusted_authority_mismatch)",
           "    - Option 2: pid.0.authority.type: Expected trusted authority type to be 'etsi_tl' but received 'aki' (trusted_authority_mismatch)",
@@ -1208,11 +1208,11 @@ describe('DCQL presentation with a DCQL query', () => {
                 [
                   expect.objectContaining({
                     code: 'claim_values_mismatch',
-                    path: ['pid', 0, 'age'],
+                    path: ['pid', 0, 'claims', 'age'],
                     context: { expected: [18], actual: 17 },
                   }),
                 ],
-                [expect.objectContaining({ code: 'claims_path_not_found', path: ['pid', 0, 'birthdate'] })],
+                [expect.objectContaining({ code: 'claims_path_not_found', path: ['pid', 0, 'claims', 'birthdate'] })],
               ],
             },
           }),
@@ -1253,7 +1253,7 @@ describe('DCQL presentation with a DCQL query', () => {
     ).toThrow(
       expect.objectContaining({
         issues: [
-          expect.objectContaining({ code: 'claim_values_mismatch', path: ['pid', 0, 'age'] }),
+          expect.objectContaining({ code: 'claim_values_mismatch', path: ['pid', 0, 'claims', 'age'] }),
           expect.objectContaining({ code: 'trusted_authority_mismatch', path: ['pid', 0, 'authority', 'values'] }),
         ],
       })
