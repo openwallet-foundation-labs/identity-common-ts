@@ -2,12 +2,12 @@ import {
   addValidationIssue,
   parseWithSchema,
   type SchemaValidationCode,
+  VALIDATION_CODES,
   type ValidationIssueInput,
   type ValidationIssueOf,
-  validationErrorMessage,
 } from '@owf/identity-common'
 import { z } from 'zod'
-import { DcqlParseError } from './dcql-error/e-dcql.js'
+import { DcqlValidationError } from './dcql-error/e-dcql.js'
 
 export const idRegex = /^[a-zA-Z0-9_-]+$/
 
@@ -55,8 +55,18 @@ export const DCQL_VALIDATION_CODES = {
   UNKNOWN_CREDENTIAL_QUERY_ID: 'unknown_credential_query_id',
   /** A credential query without `multiple` has more than one presentation (OpenID4VP 1.0 Section 8.1) */
   MULTIPLE_PRESENTATIONS_NOT_ALLOWED: 'multiple_presentations_not_allowed',
-  /** A required credential set has no option with a presentation for each credential query (OpenID4VP 1.0 Section 6.4.2) */
+  /**
+   * A required credential set has no option with a match for each of its credential queries, with the issues of each
+   * option as `branches` (OpenID4VP 1.0 Section 6.4.2). The issues of a set with one option are reported without it.
+   */
   UNSATISFIED_CREDENTIAL_SET: 'unsatisfied_credential_set',
+  /** A credential matches none of the `claim_sets` of its credential query, with the issues of each as `branches` */
+  UNSATISFIED_CLAIM_SETS: 'unsatisfied_claim_sets',
+  /**
+   * The authority of a credential matches none of the `trusted_authorities` of its credential query, with the issues of
+   * each as `branches`
+   */
+  UNSATISFIED_TRUSTED_AUTHORITIES: 'unsatisfied_trusted_authorities',
   /** A claim `id` is present more than once in the `claims` of a credential query (OpenID4VP 1.0 Section 6.3) */
   DUPLICATE_CLAIM_ID: 'duplicate_claim_id',
   /** A claim set refers to a claim `id` that is not in the `claims` of the credential query (OpenID4VP 1.0 Section 6.1) */
@@ -79,6 +89,8 @@ export const DCQL_VALIDATION_CODES = {
   CRYPTOGRAPHIC_HOLDER_BINDING_REQUIRED: 'cryptographic_holder_binding_required',
   /** The authority of the credential does not match the trusted authorities query */
   TRUSTED_AUTHORITY_MISMATCH: 'trusted_authority_mismatch',
+  /** A credential query has a `format` this library does not implement */
+  UNSUPPORTED: VALIDATION_CODES.UNSUPPORTED,
 } as const
 
 /** A code of {@link DCQL_VALIDATION_CODES} */
@@ -86,6 +98,9 @@ export type DcqlValidationCode = (typeof DCQL_VALIDATION_CODES)[keyof typeof DCQ
 
 /** The context of the issues with a code of {@link DCQL_VALIDATION_CODES}, the codes not listed have none */
 export interface DcqlValidationContexts {
+  unsatisfied_credential_set: { credentialSetIndex: number; branches: DcqlValidationIssue[][] }
+  unsatisfied_claim_sets: { branches: DcqlValidationIssue[][] }
+  unsatisfied_trusted_authorities: { branches: DcqlValidationIssue[][] }
   claim_values_mismatch: { expected: (string | number | boolean)[]; actual: unknown }
   credential_format_mismatch: { expected: string; actual: unknown }
   doctype_mismatch: { expected: string; actual: unknown }
@@ -102,6 +117,12 @@ export type DcqlValidationIssue = ValidationIssueOf<DcqlValidationCode | SchemaV
 
 /** The issues of a failed match or parse */
 export const zIssues = z.array(z.custom<DcqlValidationIssue>())
+
+/** The issue of a choice of the query with the issues of each option as `branches`, or those of its only option */
+export const choiceIssues = (
+  branches: DcqlValidationIssue[][],
+  issue: (branches: DcqlValidationIssue[][]) => DcqlValidationIssue
+) => (branches.length === 1 ? branches[0] : [issue(branches)])
 
 /** Add an issue with a DCQL or a schema code in a zod refinement */
 export const addDcqlIssue = (
@@ -154,7 +175,7 @@ export function hasOwn(val: object, key: string | number) {
 }
 
 /**
- * Parse the input with the schema, and throw a {@link DcqlParseError} with the issues when it does not match.
+ * Parse the input with the schema, and throw a {@link DcqlValidationError} with the issues when it does not match.
  */
 export function parseWithIssues<Schema extends z.ZodType>(
   schema: Schema,
@@ -164,8 +185,5 @@ export function parseWithIssues<Schema extends z.ZodType>(
   const result = parseDcql(schema, input)
   if (result.success) return result.data
 
-  throw new DcqlParseError({
-    message: validationErrorMessage(`Invalid ${description}`, result.issues),
-    issues: result.issues,
-  })
+  throw new DcqlValidationError(`Invalid ${description}`, { issues: result.issues })
 }

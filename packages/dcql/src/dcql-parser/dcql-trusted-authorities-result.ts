@@ -1,3 +1,4 @@
+import { prefixIssuePaths } from '@owf/identity-common'
 import type { z } from 'zod'
 import type { DcqlCredentialQuery } from '../dcql-query/m-dcql-credential-query.js'
 import { getTrustedAuthorityParser } from '../dcql-query/m-dcql-trusted-authorities.js'
@@ -38,7 +39,8 @@ export const runTrustedAuthoritiesQuery = (
     failedTrustedAuthorities.push({
       success: false,
       trusted_authority_index: trustedAuthorityIndex,
-      issues: parseResult.issues,
+      // The paths of the issues point into the credential
+      issues: prefixIssuePaths('authority', parseResult.issues),
     })
   }
 

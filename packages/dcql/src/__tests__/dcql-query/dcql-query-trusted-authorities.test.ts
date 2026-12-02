@@ -246,25 +246,8 @@ describe('dcql-query trusted authorities', () => {
                     {
                       severity: 'error',
                       code: 'trusted_authority_mismatch',
-                      path: ['type'],
+                      path: ['authority', 'type'],
                       message: "Expected trusted authority type to be 'aki' but received 'openid_federation'",
-                      context: {
-                        actual: { type: 'openid_federation', values: ['https://federation.com'] },
-                        expected: {
-                          type: 'aki',
-                          values: [
-                            's9tIpPmhxdiuNkHMEWNpYim8S8Y',
-                            'UVVJUkVELiBBIHN0cmluZyB1bmlxdWVseSBpZGVudGlmeWluZyB0aGUgdHlwZSA',
-                          ],
-                        },
-                      },
-                    },
-                    {
-                      severity: 'error',
-                      code: 'trusted_authority_mismatch',
-                      path: ['values'],
-                      message:
-                        "Expected one of the trusted authority values to be 's9tIpPmhxdiuNkHMEWNpYim8S8Y' | 'UVVJUkVELiBBIHN0cmluZyB1bmlxdWVseSBpZGVudGlmeWluZyB0aGUgdHlwZSA' but received 'https://federation.com'",
                       context: {
                         actual: { type: 'openid_federation', values: ['https://federation.com'] },
                         expected: {
@@ -332,25 +315,8 @@ describe('dcql-query trusted authorities', () => {
                     {
                       severity: 'error',
                       code: 'trusted_authority_mismatch',
-                      path: ['type'],
+                      path: ['authority', 'type'],
                       message: "Expected trusted authority type to be 'aki' but received 'openid_federation'",
-                      context: {
-                        actual: { type: 'openid_federation', values: ['https://federation.com'] },
-                        expected: {
-                          type: 'aki',
-                          values: [
-                            's9tIpPmhxdiuNkHMEWNpYim8S8Y',
-                            'UVVJUkVELiBBIHN0cmluZyB1bmlxdWVseSBpZGVudGlmeWluZyB0aGUgdHlwZSA',
-                          ],
-                        },
-                      },
-                    },
-                    {
-                      severity: 'error',
-                      code: 'trusted_authority_mismatch',
-                      path: ['values'],
-                      message:
-                        "Expected one of the trusted authority values to be 's9tIpPmhxdiuNkHMEWNpYim8S8Y' | 'UVVJUkVELiBBIHN0cmluZyB1bmlxdWVseSBpZGVudGlmeWluZyB0aGUgdHlwZSA' but received 'https://federation.com'",
                       context: {
                         actual: { type: 'openid_federation', values: ['https://federation.com'] },
                         expected: {
@@ -421,7 +387,7 @@ describe('dcql-query trusted authorities', () => {
                     {
                       severity: 'error',
                       code: 'trusted_authority_mismatch',
-                      path: [],
+                      path: ['authority'],
                       message:
                         "Expected trusted authority object with type 'aki' to be defined, but received undefined",
                       context: {
@@ -491,7 +457,7 @@ describe('dcql-query trusted authorities', () => {
                     {
                       severity: 'error',
                       code: 'trusted_authority_mismatch',
-                      path: [],
+                      path: ['authority'],
                       message:
                         "Expected trusted authority object with type 'aki' to be defined, but received undefined",
                       context: {
