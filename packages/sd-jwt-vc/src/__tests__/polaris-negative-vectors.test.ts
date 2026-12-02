@@ -45,8 +45,7 @@ const reasons: Record<string, string> = {
   'issuer-sig-der': 'Verify Error: Invalid JWT Signature',
   'kb-aud-missing': 'Invalid Key Binding Jwt',
   'kb-nonce-missing': 'Invalid Key Binding Jwt',
-  'status-list-unreachable':
-    "The status list could not be fetched from 'https://issuer.example/statuslists/1': fetch failed",
+  'status-list-unreachable': 'The status list could not be fetched: fetch failed',
   'status-list-not-a-token': 'Unable to parse the JWS, a compact JWS must consist of exactly three parts',
   'status-list-lst-truncated': 'The status list cannot be decompressed',
   'status-list-wrong-key': 'Status List JWT verification failed: Verify Error: Invalid JWT Signature',

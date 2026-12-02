@@ -838,7 +838,7 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
             ? fetchFailedIssues
             : [fetchFailedIssue({ type: 'statusList', url: uri }, 'request', errorMessageWithCause(error))]
           const details: StatusListFetchFailedErrorDetails = { uri, issues }
-          const message = `The status list could not be fetched from '${uri}': ${issues.map((issue) => issue.message).join(', ')}`
+          const message = `The status list could not be fetched: ${issues.map((issue) => issue.message).join(', ')}`
           throw new SdJwtError(message, { code: 'STATUS_LIST_FETCH_FAILED', details, cause: error })
         })
 

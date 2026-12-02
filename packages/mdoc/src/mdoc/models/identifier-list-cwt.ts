@@ -119,7 +119,7 @@ export class IdentifierListCwt extends Cwt<IdentifierListCwtPayload, IdentifierL
   public static async fetch(uri: string, ctx: Pick<MdocContext, 'fetch' | 'fetchLimits'>): Promise<IdentifierListCwt> {
     const request = { type: 'identifierList', url: uri } as const
     const fetchFailed = (issues: ValidationIssue[], cause?: unknown) =>
-      new InvalidRevocationListError(`Could not fetch the identifier list from '${uri}'`, { issues, cause })
+      new InvalidRevocationListError('Could not fetch the identifier list', { issues, cause })
 
     let response: Response
     try {
