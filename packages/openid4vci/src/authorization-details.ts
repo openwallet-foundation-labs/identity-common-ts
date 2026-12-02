@@ -53,6 +53,12 @@ const isCredentialRequestFormat = (value: Record<string, unknown>): value is Cre
 
 const hasOwn = (object: object, key: string) => Object.getOwnPropertyDescriptor(object, key) !== undefined
 
+const hasCredentialIssuerLocation = (value: Record<string, unknown>, credentialIssuer: string) =>
+  value.locations === undefined ||
+  (Array.isArray(value.locations) &&
+    value.locations.every((location) => typeof location === 'string') &&
+    value.locations.includes(credentialIssuer))
+
 const draft11CredentialRequestFormatTransforms = {
   jwt_vc_json: zJwtVcJsonCredentialRequestDraft11To14,
   'jwt_vc_json-ld': zJwtVcJsonLdCredentialRequestDraft11To14,
@@ -113,6 +119,14 @@ export function parseOpenid4vciAuthorizationDetails<
     }
 
     const authorizationDetail = detail as Record<string, unknown>
+
+    // OpenID4VCI 1.0 §5.1.1: locations scopes this detail to a Credential Issuer.
+    if (!hasCredentialIssuerLocation(authorizationDetail, issuerMetadata.credentialIssuer.credential_issuer)) {
+      throw invalidAuthorizationDetails(
+        "Each 'authorization_details' entry with 'locations' must include the Credential Issuer Identifier"
+      )
+    }
+
     let credentialConfigurationId: string | undefined
     if (authorizationDetail.credential_configuration_id !== undefined) {
       credentialConfigurationId =

@@ -45,6 +45,18 @@ describe('OpenID4VCI authorization details', () => {
     ).toEqual([{ type: 'openid_credential', credentialConfigurationId: 'universityDegree' }])
   })
 
+  test('parses an authorization detail located at this issuer', () => {
+    expect(
+      parseAuthorizationDetails([
+        {
+          type: 'openid_credential',
+          credential_configuration_id: 'universityDegree',
+          locations: [issuerMetadata.credentialIssuer.credential_issuer],
+        },
+      ])
+    ).toEqual([{ type: 'openid_credential', credentialConfigurationId: 'universityDegree' }])
+  })
+
   test('resolves a draft 12–14 format-based authorization detail', () => {
     expect(
       parseAuthorizationDetails([
@@ -145,6 +157,12 @@ describe('OpenID4VCI authorization details', () => {
     ['an empty array', []],
     ['an unsupported detail type', [{ type: 'payment_initiation' }]],
     ['a format without its required properties', [{ type: 'openid_credential', format: 'jwt_vc_json' }]],
+    ['a non-array locations value', [{ type: 'openid_credential', locations: 'https://issuer.example.com' }]],
+    ['locations with a non-string member', [{ type: 'openid_credential', locations: [1] }]],
+    [
+      'locations that omit the credential issuer',
+      [{ type: 'openid_credential', locations: ['https://other-issuer.example.com'] }],
+    ],
     [
       'a duplicate credential configuration',
       [
