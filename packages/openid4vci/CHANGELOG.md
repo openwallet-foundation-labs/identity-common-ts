@@ -1,5 +1,33 @@
 # @openid4vc/openid4vci
 
+## 0.12.0
+
+### Minor Changes
+
+- d1219be: `Openid4vciIssuer.parseCredentialRequest` rejects a credential request whose `proofs` array is larger than the `batch_size` of the `batch_credential_issuance` in the credential issuer metadata, or that has more than one key proof when the metadata has no `batch_credential_issuance` (OpenID4VCI 1.0 Section 12.2.4), with an `invalid_credential_request` error. Before, only the client checked this. The credential issuer metadata schema now also requires `batch_size` to be an integer of 2 or greater, as the same section says.
+  
+  **Breaking:** an issuer that accepts more than one key proof per credential request must advertise it with `batch_credential_issuance.batch_size` in its credential issuer metadata, set to the largest number of proofs it accepts. Credential issuer metadata with a `batch_size` that is not an integer of 2 or greater no longer parses.
+
+### Patch Changes
+
+- d1219be: The `error_description` of these errors no longer contains a value of the request, as RFC 6749 Section 5.2 only allows printable ASCII without `"` and `\` in it:
+  
+  - `parseJarRequest` and `verifyJarRequest`: the `request_uri` in the `invalid_request_uri` error when fetching it fails.
+  - `verifyJarRequest`: the `typ` header in the `invalid_request_object` error for a request object with another `typ`. The expected values are no longer in `"` either.
+  - `Openid4vciIssuer.parseCredentialRequest`: the `credential_configuration_id` in the `unknown_credential_configuration` error.
+- d1219be: The `error_description` of the `invalid_request` error for a request that does not validate is now one line, as RFC 6749 Section 5.2 doesn't allow line breaks and quotes in it. The validation issues are still in the error message. This applies to `parseAccessTokenRequest`, `parsePushedAuthorizationRequest` and `parseAuthorizationChallengeRequest` of `Oauth2AuthorizationServer`, and `parseInteractiveAuthorizationRequest` of `Openid4vciIssuer`. The new `Oauth2ServerErrorResponseError.fromValidationIssues` creates such an error.
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+- Updated dependencies [d1219be]
+- Updated dependencies [d1219be]
+- Updated dependencies [d1219be]
+- Updated dependencies [d1219be]
+  - @owf/identity-common@0.9.1
+  - @owf/jose@0.9.1
+  - @openid4vc/oauth2@0.12.0
+  - @openid4vc/utils@0.12.0
+
 ## 0.11.0
 
 ### Patch Changes
