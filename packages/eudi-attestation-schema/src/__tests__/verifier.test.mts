@@ -137,4 +137,16 @@ describe('verifySchemaMeta', () => {
 
     await expect(verifySchemaMeta({ jws, verifier })).rejects.toThrow("it must be 'attestation-schema+jwt'")
   })
+
+  // The header comes from whoever sent the JWS, and error messages may be logged
+  it('escapes the typ in the error message', async () => {
+    const signer = await ES256.getSigner(TEST_PRIVATE_KEY)
+    const verifier = await ES256.getVerifier(TEST_PUBLIC_KEY)
+    const signingInput = `${base64urlEncode(JSON.stringify({ alg: 'ES256', typ: 'JWT\r\nforged log line' }))}.${base64urlEncode(
+      JSON.stringify({ ...buildTestMeta(), iat: Math.floor(Date.now() / 1000) })
+    )}`
+    const jws = `${signingInput}.${await signer(signingInput)}`
+
+    await expect(verifySchemaMeta({ jws, verifier })).rejects.toThrow("Invalid typ header 'JWT\\r\\nforged log line'")
+  })
 })
