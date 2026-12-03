@@ -1,5 +1,27 @@
 # @owf/eudi-registration-certificate
 
+## 0.9.0
+
+### Minor Changes
+
+- 5310b14: The validate and parse functions, `decodeRegistrationCertificateJwt` and `decodeRegistrationCertificateCwt` accept `{ skipAccessCertificateBinding: true }` in place of `{ accessCertificateSub }`, to validate a registration certificate before its access certificate is known.
+  
+  **Breaking:** functions that took `accessCertificateSub` as their last argument take `{ accessCertificateSub }` instead.
+
+### Patch Changes
+
+- 6306cd1: Registration certificates with `idx` and `uri` directly in `status`, as ETSI TS 119 475 GEN-6.2.6.1-04 places them, are accepted. `zStatus` reads them as `status.status_list`, the shape of the Annex C example and the Token Status List, so `verifyRegistrationCertificateStatus` and the parsed payload are unchanged. Before, such a certificate failed with `status.status_list: expected object`.
+- Updated dependencies [a3ba6c2]
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+  - dcql@5.1.0
+  - @owf/identity-common@0.9.1
+  - @owf/jose@0.9.1
+  - @owf/cose@0.9.1
+  - @owf/crypto@0.9.1
+  - @owf/token-status-list@0.9.1
+  - @owf/eudi-jades@0.9.0
+
 ## 0.8.0
 
 ### Patch Changes
