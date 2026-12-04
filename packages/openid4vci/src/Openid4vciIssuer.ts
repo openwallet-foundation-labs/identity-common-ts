@@ -185,7 +185,7 @@ export class Openid4vciIssuer {
       })
     } catch (error) {
       // A wrong option, such as a negative skew, is a mistake of the issuer, not of the proof
-      if (error instanceof JoseInvalidArgumentError) throw error
+      if (error instanceof JoseInvalidArgumentError || error instanceof Oauth2ServerErrorResponseError) throw error
       throw new Oauth2ServerErrorResponseError(
         {
           error: Oauth2ErrorCodes.InvalidProof,
@@ -237,7 +237,7 @@ export class Openid4vciIssuer {
       })
     } catch (error) {
       // A wrong option, such as a negative skew, is a mistake of the issuer, not of the proof
-      if (error instanceof JoseInvalidArgumentError) throw error
+      if (error instanceof JoseInvalidArgumentError || error instanceof Oauth2ServerErrorResponseError) throw error
       throw new Oauth2ServerErrorResponseError(
         {
           error: Oauth2ErrorCodes.InvalidProof,

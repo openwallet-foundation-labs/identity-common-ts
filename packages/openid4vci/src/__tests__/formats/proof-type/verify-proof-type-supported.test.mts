@@ -1,4 +1,4 @@
-import type { Jwk } from '@owf/jose'
+import type { Jwk, JwsSigner } from '@owf/jose'
 import * as jose from 'jose'
 import { beforeAll, describe, expect, test } from 'vitest'
 import {
@@ -169,14 +169,30 @@ describe('verifying credential request proofs against the credential configurati
   })
 
   describe('binding method of other proof keys', () => {
-    test('rejects an x5c proof key when binding methods are advertised, as there is no binding method for it', () => {
+    test.each<JwsSigner>([
+      { method: 'x5c', alg: 'ES256', x5c: ['certificate'] },
+      { method: 'federation', alg: 'ES256', kid: 'key-1' },
+      { method: 'custom', alg: 'ES256' },
+    ])('rejects a $method proof key when binding methods are advertised', (signer) => {
       expect(() =>
-        verifyBindingMethodSupported({ cryptographic_binding_methods_supported: ['jwk', 'did'] }, { method: 'x5c' })
-      ).toThrow("Proof key binding method 'x5c' is not supported for the credential configuration")
+        verifyBindingMethodSupported({ cryptographic_binding_methods_supported: ['jwk', 'did', signer.method] }, signer)
+      ).toThrow(`Proof key binding method '${signer.method}' is not supported for the credential configuration`)
     })
 
     test('accepts an x5c proof key when no binding methods are advertised', () => {
-      expect(() => verifyBindingMethodSupported({}, { method: 'x5c' })).not.toThrow()
+      expect(() =>
+        verifyBindingMethodSupported({}, { method: 'x5c', alg: 'ES256', x5c: ['certificate'] })
+      ).not.toThrow()
+    })
+
+    test('throws an invalid_proof error response', () => {
+      expect(() =>
+        verifyBindingMethodSupported({ cryptographic_binding_methods_supported: ['did:key'] }, { method: 'jwk' })
+      ).toThrow(
+        expect.objectContaining({
+          errorResponse: expect.objectContaining({ error: 'invalid_proof' }),
+        })
+      )
     })
   })
 })
