@@ -6,7 +6,7 @@
   "pnpm": {
     "overrides": {
       "smol-toml": "1.7.1",
-      "vite": "8.3.8"
+      "vite": "8.4.0"
     }
   },
   "repository": {
@@ -59,7 +59,7 @@
     "tsdown": "0.23.7",
     "tsx": "^4.23.15",
     "typescript": "catalog:",
-    "vite": "8.3.8",
+    "vite": "8.4.0",
     "vitest": "catalog:"
   },
   "engines": {
