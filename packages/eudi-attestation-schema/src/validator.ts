@@ -1,4 +1,4 @@
-import { SchemaMetaError } from './schema-meta-error'
+import { parseWithSchemaMetaError } from './schema-meta-error'
 import { zSchemaMeta } from './schemas'
 import type { SchemaMeta } from './types'
 
@@ -34,9 +34,5 @@ export function validateSchemaMeta(schemaMetaDocument: unknown): ValidationResul
  * Assert that a SchemaMeta object is valid, throwing if not
  */
 export function assertValidSchemaMeta(schemaMetaDocument: unknown): asserts schemaMetaDocument is SchemaMeta {
-  const result = validateSchemaMeta(schemaMetaDocument)
-  if (!result.valid) {
-    const errorMessages = result.errors.map((e) => `${e.path}: ${e.message}`).join('\n')
-    throw new SchemaMetaError(`Invalid SchemaMeta:\n${errorMessages}`)
-  }
+  parseWithSchemaMetaError(zSchemaMeta, schemaMetaDocument, 'Invalid SchemaMeta')
 }

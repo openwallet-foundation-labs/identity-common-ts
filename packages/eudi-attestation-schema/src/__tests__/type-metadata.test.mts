@@ -171,6 +171,35 @@ describe('resolveSchemaReferences with Type Metadata', () => {
     ).rejects.toThrow(/does not match the catalogue entry vct/)
   })
 
+  // The fetched document comes from whoever serves the uri, and error messages may be logged
+  it('escapes the vct of the fetched Type Metadata in the error message', async () => {
+    const typeMetadata = JSON.stringify({ vct: 'https://example.com/other\r\nforged log line' })
+    const uri = 'https://example.com/type-metadata.json'
+
+    await expect(
+      resolveSchemaReferences({
+        schemaMeta: buildMeta(uri, withSri(typeMetadata)),
+        resolve: documentServer({ [uri]: typeMetadata }),
+      })
+    ).rejects.toThrow("schemaURIs[0].vct 'https://example.com/other\\r\\nforged log line' does not match")
+  })
+
+  it('lists at most five errors of invalid Type Metadata', async () => {
+    const typeMetadata = JSON.stringify({ vct: VCT, claims: Array.from({ length: 1000 }, () => ({ path: 'x' })) })
+    const uri = 'https://example.com/type-metadata.json'
+
+    const error = await resolveSchemaReferences({
+      schemaMeta: buildMeta(uri, withSri(typeMetadata)),
+      resolve: documentServer({ [uri]: typeMetadata }),
+    }).catch((error: Error) => error)
+
+    expect(error).toBeInstanceOf(Error)
+    const { message } = error as Error
+    expect(message).toMatch(/^schemaURIs\[0\] is not valid SD-JWT VC Type Metadata\n {2}- claims\.0\.path: /)
+    expect(message).toContain('and 995 more errors')
+    expect(message.split('\n')).toHaveLength(7)
+  })
+
   it('still accepts a plain JSON Schema reference', async () => {
     const document = '{"type":"object","properties":{"given_name":{"type":"string"}}}'
     const uri = 'https://example.com/schema.json'
