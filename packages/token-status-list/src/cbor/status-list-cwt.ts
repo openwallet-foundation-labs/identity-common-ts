@@ -92,7 +92,7 @@ export class StatusListCwt extends Cwt<StatusListCwtPayload, StatusListCwtProtec
     statusList:
       | StatusList
       | StatusListCbor
-      | { statusList: number[]; bitsPerStatus: BitsPerStatus; aggregationUri?: string },
+      | { statusList: readonly number[]; bitsPerStatus: BitsPerStatus; aggregationUri?: string },
     subject: string
   ) {
     const cborStatusList =
