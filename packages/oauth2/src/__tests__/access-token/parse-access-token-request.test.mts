@@ -407,4 +407,46 @@ describe('Parse Access Token Request', () => {
 
     expect(result.grant.grantType).toBe(preAuthorizedCodeGrantIdentifier)
   })
+
+  // RFC 9396 Section 6: a form-encoded token request carries authorization_details as a JSON string
+  test('parses JSON-encoded authorization_details', () => {
+    const authorizationDetails = [{ type: 'openid_credential', locations: ['https://issuer.example.com'] }]
+    const result = parseAccessTokenRequest({
+      accessTokenRequest: {
+        grant_type: preAuthorizedCodeGrantIdentifier,
+        'pre-authorized_code': 'pre-auth',
+        authorization_details: JSON.stringify(authorizationDetails),
+      },
+      request: {
+        headers: new Headers(),
+        method: 'POST',
+        url: 'https://request.com/token',
+      },
+    })
+
+    expect(result.accessTokenRequest.authorization_details).toEqual(authorizationDetails)
+  })
+
+  test.each([
+    ['invalid JSON', '['],
+    ['a JSON object', '{"type":"openid_credential"}'],
+    ['a detail without a type', [{}]],
+    ['non-array locations', [{ type: 'openid_credential', locations: 'https://issuer.example.com' }]],
+    ['locations with a non-string member', [{ type: 'openid_credential', locations: [1] }]],
+  ])('rejects authorization_details with %s', (_description, authorizationDetails) => {
+    expect(() =>
+      parseAccessTokenRequest({
+        accessTokenRequest: {
+          grant_type: preAuthorizedCodeGrantIdentifier,
+          'pre-authorized_code': 'pre-auth',
+          authorization_details: authorizationDetails,
+        },
+        request: {
+          headers: new Headers(),
+          method: 'POST',
+          url: 'https://request.com/token',
+        },
+      })
+    ).toThrow(Oauth2ServerErrorResponseError)
+  })
 })
