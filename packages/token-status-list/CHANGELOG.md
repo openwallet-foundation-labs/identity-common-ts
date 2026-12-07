@@ -1,5 +1,15 @@
 # @owf/token-status-list
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+  - @owf/identity-common@0.9.1
+  - @owf/jose@0.9.1
+  - @owf/cose@0.9.1
+
 ## 0.9.0
 
 ### Minor Changes
