@@ -1,4 +1,4 @@
-import { errorMessageValue, IdentityError } from './identity-error'
+import { errorMessageValue } from './identity-error'
 
 /**
  * A common shape for the outcome of a validation, so the validators of different packages
@@ -299,30 +299,4 @@ export function prefixIssuePaths<Issue extends ValidationIssue>(
     path: [prefix, ...issue.path],
     ...(issue.pathLabels ? { pathLabels: [prefix, ...issue.pathLabels] } : {}),
   }))
-}
-
-/**
- * Thrown when a value does not validate, with the `issues` of the validation. The message
- * lists the errors among them, see {@link validationErrorMessage}.
- */
-export class ValidationError<Issue extends ValidationIssue = ValidationIssue> extends IdentityError {
-  readonly issues: Issue[]
-
-  constructor(message: string, issues: Issue[]) {
-    super(validationErrorMessage(message, issues))
-    this.issues = issues
-  }
-
-  /**
-   * The first issue with `code`, typed by its code, or `undefined` when there is none
-   *
-   * @example
-   * ```typescript
-   * const expired = error.findIssue('expired')
-   * if (expired) console.log(expired.context.expiredAt)
-   * ```
-   */
-  findIssue<Code extends Issue['code']>(code: Code): (Issue & { code: Code }) | undefined {
-    return this.issues.find((issue): issue is Issue & { code: Code } => issue.code === code)
-  }
 }

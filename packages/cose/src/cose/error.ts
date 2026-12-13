@@ -6,17 +6,7 @@ import { type CommonValidationCode, IdentityError, ValidationError, type Validat
  * Extends `IdentityError` so that a caller can catch every error raised by the identity-common
  * packages in one place.
  */
-export class CoseError extends IdentityError {
-  // NOTE: declared explicitly rather than passing `{ cause }` to `super`, as the
-  // project targets ES2020 and `Error.cause` was only added in ES2022.
-  public readonly cause?: unknown
-
-  constructor(message: string = new.target.name, options?: { cause?: unknown; details?: unknown }) {
-    super(message, options?.details)
-    this.name = new.target.name
-    this.cause = options?.cause
-  }
-}
+export class CoseError extends IdentityError {}
 
 /** A COSE or CBOR structure does not match its schema, with the `issues` of the validation */
 export class CoseValidationError extends ValidationError {}

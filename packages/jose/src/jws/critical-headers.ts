@@ -99,7 +99,8 @@ export function assertCriticalHeaderParameters({
     }
   })
 
-  if (issues.issues.length) throw new JoseValidationError('Invalid JWS crit header parameter', issues.issues)
+  if (issues.issues.length)
+    throw new JoseValidationError('Invalid JWS crit header parameter', { issues: issues.issues })
 }
 
 /**
@@ -114,14 +115,16 @@ export function isPayloadBase64UrlEncoded(protectedHeader: JwsProtectedHeader): 
   if (b64 === undefined) return true
 
   if (!protectedHeader.crit?.includes('b64')) {
-    throw new JoseValidationError('Invalid JWS crit header parameter', [
-      {
-        severity: 'error',
-        code: 'invalid_crit',
-        path: ['crit'],
-        message: `The 'b64' header parameter is used, but is not listed in the 'crit' header parameter, which RFC 7797 requires`,
-      },
-    ])
+    throw new JoseValidationError('Invalid JWS crit header parameter', {
+      issues: [
+        {
+          severity: 'error',
+          code: 'invalid_crit',
+          path: ['crit'],
+          message: `The 'b64' header parameter is used, but is not listed in the 'crit' header parameter, which RFC 7797 requires`,
+        },
+      ],
+    })
   }
 
   return b64

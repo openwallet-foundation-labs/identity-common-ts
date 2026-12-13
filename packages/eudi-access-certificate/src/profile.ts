@@ -73,21 +73,25 @@ export function parseAccessCertificate(input: CertificateInput): AccessCertifica
 export function getAccessCertificateSubjectIdentifier(accessCertificate: AccessCertificate): string {
   const { subjectType } = accessCertificate
   if (!subjectType) {
-    throw new AccessCertificateValidationError('Access certificate has no subject identifier', [
-      {
-        severity: 'error',
-        code: 'unknown_subject_type',
-        path: ['subjectType'],
-        message: 'Unable to determine whether the subject is a natural or a legal person',
-      },
-    ])
+    throw new AccessCertificateValidationError('Access certificate has no subject identifier', {
+      issues: [
+        {
+          severity: 'error',
+          code: 'unknown_subject_type',
+          path: ['subjectType'],
+          message: 'Unable to determine whether the subject is a natural or a legal person',
+        },
+      ],
+    })
   }
   const { subject } = accessCertificate.certificate
   const identifier = subjectType === 'natural' ? subject.serialNumber : subject.organizationIdentifier
   if (!identifier) {
     // subjectIdentifierIssue always returns the missing issue for an empty identifier
     const issue = subjectIdentifierIssue(subjectType, undefined, ['certificate', 'subject'])
-    throw new AccessCertificateValidationError('Access certificate has no subject identifier', issue ? [issue] : [])
+    throw new AccessCertificateValidationError('Access certificate has no subject identifier', {
+      issues: issue ? [issue] : [],
+    })
   }
   return identifier
 }

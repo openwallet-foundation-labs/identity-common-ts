@@ -179,7 +179,7 @@ describe('StatusList', () => {
     })
 
     it('should create error with details', () => {
-      const err = new StatusListError('test error', { code: 42 })
+      const err = new StatusListError('test error', { details: { code: 42 } })
       expect(err.details).toEqual({ code: 42 })
       expect(err.getFullMessage()).toContain('42')
     })

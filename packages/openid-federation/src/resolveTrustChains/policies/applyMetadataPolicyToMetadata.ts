@@ -61,9 +61,11 @@ export function applyMetadataPolicyToMetadata({
             const targetValue = resolvedLeafMetadata.getPropertyValue<PolicyValue>(serviceKey, servicePropertyKey) ?? []
             if (!Array.isArray(targetValue))
               throw new PolicyValidationError('Cannot apply add policy because the target is not an array', {
-                path,
-                policyValue: valueFromPolicy,
-                targetValue,
+                details: {
+                  path,
+                  policyValue: valueFromPolicy,
+                  targetValue,
+                },
               })
 
             const newValue = union(targetValue, valueFromPolicy)
@@ -77,16 +79,20 @@ export function applyMetadataPolicyToMetadata({
 
             if (!Array.isArray(valueFromPolicy))
               throw new PolicyValidationError('Cannot apply one_of policy because the value is not an array', {
-                path,
-                policyValue: valueFromPolicy,
-                targetValue,
+                details: {
+                  path,
+                  policyValue: valueFromPolicy,
+                  targetValue,
+                },
               })
 
             if (!valueFromPolicy.some((value) => value === targetValue))
               throw new PolicyValidationError('Cannot apply one_of policy because the intersection is empty', {
-                path,
-                policyValue: valueFromPolicy,
-                targetValue,
+                details: {
+                  path,
+                  policyValue: valueFromPolicy,
+                  targetValue,
+                },
               })
             break
           }
@@ -101,15 +107,19 @@ export function applyMetadataPolicyToMetadata({
             if (isNullOrUndefined(targetValue)) break
             if (!Array.isArray(targetValue))
               throw new PolicyValidationError('Cannot apply subset_of policy because the target is not an array', {
-                path,
-                policyValue: valueFromPolicy,
-                targetValue,
+                details: {
+                  path,
+                  policyValue: valueFromPolicy,
+                  targetValue,
+                },
               })
             if (!Array.isArray(valueFromPolicy))
               throw new PolicyValidationError('Cannot apply subset_of policy because the value is not an array', {
-                path,
-                policyValue: valueFromPolicy,
-                targetValue,
+                details: {
+                  path,
+                  policyValue: valueFromPolicy,
+                  targetValue,
+                },
               })
 
             // The intersection may be an empty array, which stays the value of the metadata parameter
@@ -123,22 +133,28 @@ export function applyMetadataPolicyToMetadata({
             if (isNullOrUndefined(targetValue)) break
             if (!Array.isArray(targetValue))
               throw new PolicyValidationError('Cannot apply superset_of policy because the target is not an array', {
-                path,
-                policyValue: valueFromPolicy,
-                targetValue,
+                details: {
+                  path,
+                  policyValue: valueFromPolicy,
+                  targetValue,
+                },
               })
             if (!Array.isArray(valueFromPolicy))
               throw new PolicyValidationError('Cannot apply superset_of policy because the value is not an array', {
-                path,
-                policyValue: valueFromPolicy,
-                targetValue,
+                details: {
+                  path,
+                  policyValue: valueFromPolicy,
+                  targetValue,
+                },
               })
 
             if (!valueFromPolicy.every((value) => targetValue.includes(value)))
               throw new PolicyValidationError('The target does not contain all the values from the policy superset', {
-                path,
-                policyValue: valueFromPolicy,
-                targetValue,
+                details: {
+                  path,
+                  policyValue: valueFromPolicy,
+                  targetValue,
+                },
               })
             break
           }
@@ -148,9 +164,11 @@ export function applyMetadataPolicyToMetadata({
             const targetValue = resolvedLeafMetadata.getPropertyValue<PolicyValue>(serviceKey, servicePropertyKey)
             if (isNullOrUndefined(targetValue))
               throw new PolicyValidationError('The policy is required to have a value', {
-                path,
-                policyValue: valueFromPolicy,
-                targetValue,
+                details: {
+                  path,
+                  policyValue: valueFromPolicy,
+                  targetValue,
+                },
               })
             // An empty array, for example after subset_of, is present (Section 6.1.3.1.8, Table 1)
             break

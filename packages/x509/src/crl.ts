@@ -141,7 +141,7 @@ export function parseCrl(input: CrlInput, options: ParseCrlOptions = {}): Crl {
       berOptions: { maxNodes: 1_000 + maxEntries * NODES_PER_ENTRY, ...berOptions },
     })
   } catch (error) {
-    throw new X509Error('Invalid CRL', error)
+    throw new X509Error('Invalid CRL', { cause: error })
   }
   if (!crl.tbsCertListRaw) throw new X509Error('Unable to extract the TBSCertList')
 

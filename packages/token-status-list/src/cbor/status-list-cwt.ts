@@ -131,7 +131,7 @@ export class StatusListCwt extends Cwt<StatusListCwtPayload, StatusListCwtProtec
       if (error instanceof CwtDetachedPayloadError) {
         throw new StatusListError(
           'Cwt does not contain payload, detached payload is not supported for status list CWT',
-          error
+          { cause: error }
         )
       }
 
@@ -139,13 +139,13 @@ export class StatusListCwt extends Cwt<StatusListCwtPayload, StatusListCwtProtec
         const cause = error.cause
         throw new StatusListError(
           `Unable to decode status list CWT payload: ${cause instanceof Error ? cause.message : String(cause)}`,
-          error
+          { cause: error }
         )
       }
 
       throw new StatusListError(
         `Unable to decode status list CWT: ${error instanceof Error ? error.message : String(error)}`,
-        error
+        { cause: error }
       )
     }
   }

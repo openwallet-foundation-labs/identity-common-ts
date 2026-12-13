@@ -95,7 +95,7 @@ export function assertValidLote<M extends LoteValidationMode = 'strict'>(
   options: { mode?: M } = {}
 ): asserts loteDocument is ModeLoteDocument<M> {
   const result = validateLote(loteDocument, options)
-  if (!result.valid) throw new LoteValidationError('Invalid LoTE document', result.issues)
+  if (!result.valid) throw new LoteValidationError('Invalid LoTE document', { issues: result.issues })
 }
 
 /**

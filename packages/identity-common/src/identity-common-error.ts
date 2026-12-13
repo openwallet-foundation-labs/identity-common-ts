@@ -1,11 +1,7 @@
 import { IdentityError } from './identity-error'
+import type { CommonValidationCode, ValidationIssueOf } from './validation'
 
 /**
  * IdentityCommonError is a custom error class for identity-common-related errors.
  */
-export class IdentityCommonError extends IdentityError {
-  constructor(message: string, details?: unknown) {
-    super(message, details)
-    this.name = 'IdentityCommonError'
-  }
-}
+export class IdentityCommonError extends IdentityError<ValidationIssueOf<CommonValidationCode>> {}

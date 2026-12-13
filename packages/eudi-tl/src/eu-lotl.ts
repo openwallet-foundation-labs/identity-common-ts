@@ -58,6 +58,7 @@ export async function loadEuLotl(
   await verifyEuLotlSignature(xml, options)
   const lotl = parseTrustedList(xml, options)
   const profile = validateTrustedListProfile(lotl, TrustedListProfiles.euLotl)
-  if (!profile.valid) throw new TrustedListValidationError('Not a conforming EU List of Trusted Lists', profile.issues)
+  if (!profile.valid)
+    throw new TrustedListValidationError('Not a conforming EU List of Trusted Lists', { issues: profile.issues })
   return lotl
 }

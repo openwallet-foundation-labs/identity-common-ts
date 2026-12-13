@@ -102,7 +102,8 @@ function assertInput(options: PrepareAccessCertificateOptions): void {
     : subjectIdentifierIssue('natural', options.subject.serialNumber, ['subject'])
   if (identifierIssue) issues.add(identifierIssue)
   const result = issues.result()
-  if (!result.valid) throw new AccessCertificateValidationError('Invalid access certificate options', result.issues)
+  if (!result.valid)
+    throw new AccessCertificateValidationError('Invalid access certificate options', { issues: result.issues })
 }
 
 /** Map access certificate options to a generic `@owf/x509` certificate template. */
@@ -185,7 +186,7 @@ export async function createAccessCertificate(options: CreateAccessCertificateOp
 
   const result = validateAccessCertificate(accessCertificate, { now: false })
   if (!result.valid) {
-    throw new AccessCertificateValidationError('Created access certificate does not conform', result.issues)
+    throw new AccessCertificateValidationError('Created access certificate does not conform', { issues: result.issues })
   }
   return accessCertificate
 }

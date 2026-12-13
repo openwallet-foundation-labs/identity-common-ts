@@ -839,10 +839,10 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
             const details: StatusListVerificationErrorDetails = { uri }
             // The original exception stays reachable as `cause`, e.g. a JwtTimeClaimError with the
             // exp the status list token was rejected for.
-            throw Object.assign(
-              new StatusListError(`Status List JWT verification failed: ${ensureError(err).message}`, details),
-              { cause: err }
-            )
+            throw new StatusListError(`Status List JWT verification failed: ${ensureError(err).message}`, {
+              details,
+              cause: err,
+            })
           })
 
         // check the claims required for a Status List Token, e.g. that `sub` matches the referenced uri

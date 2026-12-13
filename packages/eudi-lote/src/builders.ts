@@ -119,7 +119,7 @@ export class TrustedEntityBuilder {
     )
 
     if (!result.success) {
-      throw new LoteValidationError('Invalid TrustedEntity', result.issues)
+      throw new LoteValidationError('Invalid TrustedEntity', { issues: result.issues })
     }
 
     return result.data
@@ -268,7 +268,7 @@ export class ServiceBuilder {
     const result = parseWithSchema(zTrustedEntityService, data, { codes: LOTE_VALIDATION_CODES })
 
     if (!result.success) {
-      throw new LoteValidationError('Invalid TrustedEntityService', result.issues)
+      throw new LoteValidationError('Invalid TrustedEntityService', { issues: result.issues })
     }
 
     return result.data

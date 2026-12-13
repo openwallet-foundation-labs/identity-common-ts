@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { setIdentityCommonConfig } from '../config'
 import { IdentityCommonError } from '../identity-common-error'
 import { IdentityError } from '../identity-error'
+import type { ValidationIssueOf } from '../validation'
 
 /**
  * `IdentityError` sets the prototype from `new.target`, so that `instanceof` holds for every
@@ -65,27 +66,50 @@ describe('IdentityError', () => {
 
   it('keeps the name a class sets itself for a subclass of it that sets none', () => {
     expect(new NestedCustom('x').name).toBe('Custom')
-    expect(new NestedCommon('x').name).toBe('IdentityCommonError')
   })
 
   it('reports the name of a subclass that does not set one in the full message', () => {
-    expect(new Unnamed('something is off', { claim: 'iss' }).getFullMessage()).toBe(
+    expect(new Unnamed('something is off', { details: { claim: 'iss' } }).getFullMessage()).toBe(
       'Unnamed: something is off - {"claim":"iss"}'
     )
   })
 
   it('keeps the details and reports them in the full message', () => {
-    const error = new IdentityCommonError('something is off', { claim: 'iss' })
+    const error = new IdentityCommonError('something is off', { details: { claim: 'iss' } })
 
     expect(error.details).toEqual({ claim: 'iss' })
     expect(error.getFullMessage()).toBe('IdentityCommonError: something is off - {"claim":"iss"}')
+  })
+
+  const expired: ValidationIssueOf<'expired'> = {
+    severity: 'error',
+    code: 'expired',
+    path: ['exp'],
+    message: 'The token has expired',
+    context: { expiredAt: new Date(0) },
+  }
+
+  it('lists the errors among its issues in the message, and keeps its cause', () => {
+    const cause = new Error('clock skew')
+    const error = new IdentityError('Invalid token', { issues: [expired], cause })
+
+    expect(error.message).toBe('Invalid token\n  - exp: The token has expired (expired)')
+    expect(error.issues).toEqual([expired])
+    expect(error.cause).toBe(cause)
+  })
+
+  it('finds the issue with a code', () => {
+    const error = new IdentityCommonError('Invalid token', { issues: [expired] })
+
+    expect(error.findIssue('expired')).toBe(expired)
+    expect(error.findIssue('invalid_typ')).toBeUndefined()
   })
 
   describe('sensitive values', () => {
     afterEach(() => setIdentityCommonConfig({ includeSensitiveErrorDetails: false }))
 
     it('keeps them out of the message and the serialized error, but on the error', () => {
-      const error = new IdentityError('state does not match', undefined, { sensitive: { expected: 'secret-state' } })
+      const error = new IdentityError('state does not match', { sensitive: { expected: 'secret-state' } })
 
       expect(error.message).toBe('state does not match')
       expect(error.sensitive).toEqual({ expected: 'secret-state' })
@@ -96,7 +120,7 @@ describe('IdentityError', () => {
     it('adds them to the message when sensitive error details are enabled', () => {
       setIdentityCommonConfig({ includeSensitiveErrorDetails: true })
 
-      const error = new IdentityError('state does not match', undefined, { sensitive: { expected: 'secret-state' } })
+      const error = new IdentityError('state does not match', { sensitive: { expected: 'secret-state' } })
 
       expect(error.message).toBe('state does not match {"expected":"secret-state"}')
     })

@@ -39,22 +39,28 @@ export function combineExistingMetadataPolicyOperators({
         if (Array.isArray(existingPolicyRuleValue) && Array.isArray(newPolicyRuleValue)) {
           if (existingPolicyRuleValue.length !== newPolicyRuleValue.length)
             throw new PolicyOperatorMergeError('Policy rule values are not equal', {
-              path: contextPath,
-              operatorA: existingPolicyRules,
-              operatorB: newPolicyRules,
+              details: {
+                path: contextPath,
+                operatorA: existingPolicyRules,
+                operatorB: newPolicyRules,
+              },
             })
 
           if (existingPolicyRuleValue.some((value, i) => value !== newPolicyRuleValue[i]))
             throw new PolicyOperatorMergeError('Policy rule values are not equal', {
-              path: contextPath,
-              operatorA: existingPolicyRules,
-              operatorB: newPolicyRules,
+              details: {
+                path: contextPath,
+                operatorA: existingPolicyRules,
+                operatorB: newPolicyRules,
+              },
             })
         } else if (existingPolicyRuleValue !== newPolicyRuleValue) {
           throw new PolicyOperatorMergeError('Policy rule values are not equal', {
-            path: contextPath,
-            operatorA: existingPolicyRules,
-            operatorB: newPolicyRules,
+            details: {
+              path: contextPath,
+              operatorA: existingPolicyRules,
+              operatorB: newPolicyRules,
+            },
           })
         }
 
@@ -63,9 +69,11 @@ export function combineExistingMetadataPolicyOperators({
       case MetadataMergeStrategy.Union:
         if (!Array.isArray(existingPolicyRuleValue) || !Array.isArray(newPolicyRuleValue)) {
           throw new PolicyOperatorMergeError('Operator values are not an array', {
-            path: contextPath,
-            operatorA: existingPolicyRules,
-            operatorB: newPolicyRules,
+            details: {
+              path: contextPath,
+              operatorA: existingPolicyRules,
+              operatorB: newPolicyRules,
+            },
           })
         }
 
@@ -75,17 +83,21 @@ export function combineExistingMetadataPolicyOperators({
       case MetadataMergeStrategy.IntersectionMayBeEmpty: {
         if (!Array.isArray(existingPolicyRuleValue) || !Array.isArray(newPolicyRuleValue)) {
           throw new PolicyOperatorMergeError('Existing policy rule value is not an array', {
-            path: contextPath,
-            operatorA: existingPolicyRules,
-            operatorB: newPolicyRules,
+            details: {
+              path: contextPath,
+              operatorA: existingPolicyRules,
+              operatorB: newPolicyRules,
+            },
           })
         }
         const intersection = intersect(existingPolicyRuleValue, newPolicyRuleValue)
         if (intersection.length === 0 && operator.mergeStrategy === MetadataMergeStrategy.Intersection) {
           throw new PolicyOperatorMergeError('Intersection is empty', {
-            path: contextPath,
-            operatorA: existingPolicyRules,
-            operatorB: newPolicyRules,
+            details: {
+              path: contextPath,
+              operatorA: existingPolicyRules,
+              operatorB: newPolicyRules,
+            },
           })
         }
 
@@ -96,9 +108,11 @@ export function combineExistingMetadataPolicyOperators({
       case MetadataMergeStrategy.LogicalOr:
         if (typeof existingPolicyRuleValue !== 'boolean' || typeof newPolicyRuleValue !== 'boolean') {
           throw new PolicyOperatorMergeError('Existing policy rule value is not a boolean', {
-            path: contextPath,
-            operatorA: existingPolicyRules,
-            operatorB: newPolicyRules,
+            details: {
+              path: contextPath,
+              operatorA: existingPolicyRules,
+              operatorB: newPolicyRules,
+            },
           })
         }
         combinedPolicyRules[policyPropertyKey] = existingPolicyRuleValue || newPolicyRuleValue
@@ -106,9 +120,11 @@ export function combineExistingMetadataPolicyOperators({
 
       default:
         throw new PolicyOperatorMergeError(`Unknown merge strategy: ${operator.mergeStrategy}`, {
-          path: contextPath,
-          operatorA: existingPolicyRules,
-          operatorB: newPolicyRules,
+          details: {
+            path: contextPath,
+            operatorA: existingPolicyRules,
+            operatorB: newPolicyRules,
+          },
         })
     }
   }

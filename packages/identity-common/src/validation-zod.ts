@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { isJwtTyp } from './content-type'
 import { IdentityCommonError } from './identity-common-error'
+import { ValidationError } from './identity-error'
 import {
   type CommonValidationCode,
   SCHEMA_VALIDATION_CODES,
   type SchemaValidationCode,
   VALIDATION_CODES,
-  ValidationError,
   type ValidationIssue,
   type ValidationIssueInput,
   type ValidationIssueOf,
@@ -297,11 +297,11 @@ export function parseWithErrorHandling<Schema extends z.ZodType>(
   message = 'Error validating structure',
   ErrorClass: new (
     message: string,
-    issues: ValidationIssueOf<CommonValidationCode | SchemaValidationCode>[]
+    options: { issues: ValidationIssueOf<CommonValidationCode | SchemaValidationCode>[] }
   ) => ValidationError = ValidationError
 ): z.output<Schema> {
   const result = parseWithSchema(schema, value)
-  if (!result.success) throw new ErrorClass(message, result.issues)
+  if (!result.success) throw new ErrorClass(message, { issues: result.issues })
   return result.data
 }
 

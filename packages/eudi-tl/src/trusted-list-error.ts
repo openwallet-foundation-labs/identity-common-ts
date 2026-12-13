@@ -6,27 +6,12 @@ import type { TrustedListValidationIssue } from './validate'
  *
  * Extends `IdentityError`, the base every error in these packages shares.
  */
-export class TrustedListError extends IdentityError {
-  // NOTE: declared explicitly rather than passing `{ cause }` to `super`, as the
-  // project targets ES2020 and `Error.cause` was only added in ES2022.
-  public readonly cause?: unknown
-
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message)
-    this.name = new.target.name
-    this.cause = options?.cause
-  }
-}
+export class TrustedListError extends IdentityError {}
 
 /**
  * The XML could not be parsed as an ETSI TS 119 612 `TrustServiceStatusList`.
  */
-export class TrustedListParseError extends TrustedListError {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options)
-    this.name = 'TrustedListParseError'
-  }
-}
+export class TrustedListParseError extends TrustedListError {}
 
 /**
  * The parsed list does not conform to the TS 119 612 schema or to a profile, with the
@@ -40,9 +25,4 @@ export class TrustedListValidationError extends ValidationError<TrustedListValid
  * a trusted list whose authenticity cannot be established must not be used to
  * trust credentials.
  */
-export class TrustedListSignatureError extends TrustedListError {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options)
-    this.name = 'TrustedListSignatureError'
-  }
-}
+export class TrustedListSignatureError extends TrustedListError {}

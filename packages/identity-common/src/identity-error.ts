@@ -1,7 +1,14 @@
 import { getIdentityCommonConfig } from './config'
+import { type ValidationIssue, validationErrorMessage } from './validation'
 
-export interface IdentityErrorOptions {
+export interface IdentityErrorOptions<Issue extends ValidationIssue = ValidationIssue> {
+  /** Structured detail about the failure, e.g. the zod issues of a schema that did not match */
+  details?: unknown
   sensitive?: Record<string, unknown>
+  /** The issues of the failure. The message lists the errors among them, see {@link validationErrorMessage}. */
+  issues?: Issue[]
+  /** The error this one was thrown for, e.g. the `TypeError` of a failed `fetch` */
+  cause?: unknown
 }
 
 /**
@@ -9,15 +16,22 @@ export interface IdentityErrorOptions {
  *
  * Package-specific error classes should extend this class.
  */
-export class IdentityError extends Error {
+export class IdentityError<Issue extends ValidationIssue = ValidationIssue> extends Error {
   public details?: unknown
   declare public readonly sensitive?: Record<string, unknown>
+  /** The issues of the failure, to branch on by their `code`, e.g. `fetch_failed`. Empty when it has none. */
+  public readonly issues: Issue[]
+  // NOTE: declared here rather than passed to `super`, as the project targets ES2020 and `Error.cause` is ES2022.
+  public readonly cause?: unknown
 
-  constructor(message: string, details?: unknown, options?: IdentityErrorOptions) {
+  constructor(message: string = new.target.name, options?: IdentityErrorOptions<Issue>) {
     super(
-      options?.sensitive && getIdentityCommonConfig().includeSensitiveErrorDetails
-        ? `${message} ${JSON.stringify(options.sensitive)}`
-        : message
+      validationErrorMessage(
+        options?.sensitive && getIdentityCommonConfig().includeSensitiveErrorDetails
+          ? `${message} ${JSON.stringify(options.sensitive)}`
+          : message,
+        options?.issues ?? []
+      )
     )
 
     // NOTE: `new.target` is the class that was constructed, so `instanceof` holds for every
@@ -32,10 +46,27 @@ export class IdentityError extends Error {
     // Named after the class that was constructed for the same reason, so a subclass that does not
     // set a name is not reported as an `IdentityError`. One that does set it overrides this.
     this.name = new.target.name
-    this.details = details
+    this.details = options?.details
+    this.issues = options?.issues ?? []
+    this.cause = options?.cause
     if (options?.sensitive) {
       Object.defineProperty(this, 'sensitive', { value: options.sensitive, enumerable: false })
     }
+  }
+
+  /**
+   * The first issue with `code`, typed by its code, or `undefined` when there is none
+   *
+   * @example
+   * ```typescript
+   * const expired = error.findIssue('expired')
+   * if (expired) console.log(expired.context.expiredAt)
+   * ```
+   */
+  findIssue<Code extends this['issues'][number]['code']>(
+    code: Code
+  ): (this['issues'][number] & { code: Code }) | undefined {
+    return this.issues.find((issue): issue is this['issues'][number] & { code: Code } => issue.code === code)
   }
 
   getFullMessage(): string {
@@ -67,4 +98,14 @@ export function errorMessageValue(value: string | number, maxLength = 200): stri
       : character
   }
   return escaped
+}
+
+/**
+ * Thrown when a value does not validate, with the `issues` of the validation. The message
+ * lists the errors among them, see {@link validationErrorMessage}.
+ */
+export class ValidationError<Issue extends ValidationIssue = ValidationIssue> extends IdentityError<Issue> {
+  constructor(message: string, options: IdentityErrorOptions<Issue> & { issues: Issue[] }) {
+    super(message, options)
+  }
 }

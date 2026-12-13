@@ -60,7 +60,9 @@ export async function fetchWellKnownMetadata<Schema extends BaseSchema>(
   }
 
   if (!result?.success) {
-    throw new ValidationError(`Validation of metadata from '${wellKnownMetadataUrl}' failed`, result?.issues ?? [])
+    throw new ValidationError(`Validation of metadata from '${wellKnownMetadataUrl}' failed`, {
+      issues: result?.issues ?? [],
+    })
   }
 
   return result.data

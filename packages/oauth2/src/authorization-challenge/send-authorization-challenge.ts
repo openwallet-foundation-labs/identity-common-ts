@@ -183,7 +183,7 @@ export async function sendAuthorizationChallengeRequest(options: SendAuthorizati
       }
 
       if (!result.success) {
-        throw new ValidationError('Error validating authorization challenge response', result.issues)
+        throw new ValidationError('Error validating authorization challenge response', { issues: result.issues })
       }
 
       const dpopNonce = extractDpopNonceFromHeaders(response.headers) ?? undefined

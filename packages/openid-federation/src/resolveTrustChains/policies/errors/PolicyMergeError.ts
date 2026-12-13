@@ -1,4 +1,4 @@
-import { IdentityError } from '@owf/identity-common'
+import { IdentityError, type IdentityErrorOptions } from '@owf/identity-common'
 import type { MetadataPolicyOperator } from '../../../metadata'
 
 export type PolicyOperatorMergeErrorDetails = {
@@ -8,10 +8,9 @@ export type PolicyOperatorMergeErrorDetails = {
 }
 
 export class PolicyOperatorMergeError extends IdentityError {
-  public readonly details: PolicyOperatorMergeErrorDetails
+  declare public readonly details: PolicyOperatorMergeErrorDetails
 
-  constructor(message: string, details: PolicyOperatorMergeErrorDetails) {
-    super(message)
-    this.details = details
+  constructor(message: string, options: IdentityErrorOptions & { details: PolicyOperatorMergeErrorDetails }) {
+    super(message, options)
   }
 }
