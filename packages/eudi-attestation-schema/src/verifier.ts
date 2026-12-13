@@ -1,5 +1,5 @@
-import { decodeJwt } from '@owf/identity-common'
-import { SchemaMetaError } from './schema-meta-error'
+import { decodeJwt, errorMessageValue } from '@owf/identity-common'
+import { parseWithSchemaMetaError, SchemaMetaError } from './schema-meta-error'
 import { zSchemaMeta } from './schemas'
 import type { VerifiedSchemaMeta, VerifyOptions } from './types'
 
@@ -36,14 +36,12 @@ export async function verifySchemaMeta(options: VerifyOptions): Promise<Verified
 
   // The typ signSchemaMeta sets, so that another JWT signed with the same key is not taken for a SchemaMeta
   if (header.typ !== 'attestation-schema+jwt') {
-    throw new SchemaMetaError(`Invalid typ header '${String(header.typ)}': it must be 'attestation-schema+jwt'`)
+    throw new SchemaMetaError(
+      `Invalid typ header '${errorMessageValue(String(header.typ))}': it must be 'attestation-schema+jwt'`
+    )
   }
 
-  const parsed = zSchemaMeta.safeParse(payload)
-  if (!parsed.success) {
-    const messages = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n')
-    throw new SchemaMetaError(`Invalid SchemaMeta payload:\n${messages}`)
-  }
+  const schemaMeta = parseWithSchemaMetaError(zSchemaMeta, payload, 'Invalid SchemaMeta payload')
 
   return {
     header: {
@@ -52,7 +50,7 @@ export async function verifySchemaMeta(options: VerifyOptions): Promise<Verified
       kid: header.kid as string,
       x5c: header.x5c as string[],
     },
-    payload: parsed.data,
-    iat: parsed.data.iat || Math.floor(Date.now() / 1000),
+    payload: schemaMeta,
+    iat: schemaMeta.iat || Math.floor(Date.now() / 1000),
   }
 }

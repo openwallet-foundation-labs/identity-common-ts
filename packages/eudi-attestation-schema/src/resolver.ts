@@ -1,6 +1,6 @@
 import { hasher } from '@owf/crypto'
-import { base64, compareBytes } from '@owf/identity-common'
-import { SchemaMetaError } from './schema-meta-error'
+import { base64, compareBytes, errorMessageValue } from '@owf/identity-common'
+import { parseWithSchemaMetaError, SchemaMetaError } from './schema-meta-error'
 import { mergeTypeMetadata, type TypeMetadata, zTypeMetadata } from './type-metadata'
 import type { ResolvedSchemaReference, ResolverContent, ResolveSchemaReferencesOptions, SchemaUri } from './types'
 
@@ -20,14 +20,14 @@ function parseSri(integrity: string): { algorithm: 'sha256'; digest: Uint8Array 
   const separatorIndex = token.indexOf('-')
 
   if (separatorIndex <= 0 || separatorIndex >= token.length - 1) {
-    throw new SchemaMetaError(`integrity invalid format '${integrity}'`)
+    throw new SchemaMetaError(`integrity invalid format '${errorMessageValue(integrity)}'`)
   }
 
   const algorithm = token.slice(0, separatorIndex)
   const digestValue = token.slice(separatorIndex + 1)
 
   if (algorithm !== 'sha256') {
-    throw new SchemaMetaError(`integrity unsupported algorithm '${algorithm}'`)
+    throw new SchemaMetaError(`integrity unsupported algorithm '${errorMessageValue(algorithm)}'`)
   }
 
   let digest: Uint8Array
@@ -112,14 +112,7 @@ async function fetchDocument(
 }
 
 function parseTypeMetadata(document: unknown, context: string): TypeMetadata {
-  const result = zTypeMetadata.safeParse(document)
-
-  if (!result.success) {
-    const messages = result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')
-    throw new SchemaMetaError(`${context} is not valid SD-JWT VC Type Metadata: ${messages}`)
-  }
-
-  return result.data
+  return parseWithSchemaMetaError(zTypeMetadata, document, `${context} is not valid SD-JWT VC Type Metadata`)
 }
 
 /**
@@ -141,7 +134,7 @@ async function resolveExtendsChain(
     }
 
     if (options.visited.has(current.extends)) {
-      throw new SchemaMetaError(`${context}.extends forms a cycle at '${current.extends}'`)
+      throw new SchemaMetaError(`${context}.extends forms a cycle at '${errorMessageValue(current.extends)}'`)
     }
 
     options.visited.add(current.extends)
@@ -175,7 +168,7 @@ async function resolveSdJwtReference(
 
   if (typeMetadata.vct !== schemaUri.meta.vct) {
     throw new SchemaMetaError(
-      `${context}.vct '${typeMetadata.vct}' does not match the catalogue entry vct '${schemaUri.meta.vct}'`
+      `${context}.vct '${errorMessageValue(typeMetadata.vct)}' does not match the catalogue entry vct '${errorMessageValue(schemaUri.meta.vct)}'`
     )
   }
 

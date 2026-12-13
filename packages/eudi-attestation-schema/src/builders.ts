@@ -1,4 +1,4 @@
-import { SchemaMetaError } from './schema-meta-error'
+import { parseWithSchemaMetaError, SchemaMetaError } from './schema-meta-error'
 import { zSchemaMeta, zSchemaUri, zTrustAuthority } from './schemas'
 import type {
   AttestationFormat,
@@ -52,14 +52,7 @@ export class TrustAuthorityBuilder {
    * Build the TrustAuthority object
    */
   build(): TrustAuthority {
-    const result = zTrustAuthority.safeParse(this.data)
-
-    if (!result.success) {
-      const messages = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n')
-      throw new SchemaMetaError(`Invalid TrustAuthority:\n${messages}`)
-    }
-
-    return result.data
+    return parseWithSchemaMetaError(zTrustAuthority, this.data, 'Invalid TrustAuthority')
   }
 }
 
@@ -131,14 +124,7 @@ export class SchemaUriBuilder {
    * Build the SchemaUri object
    */
   build(): SchemaUri {
-    const result = zSchemaUri.safeParse(this.data)
-
-    if (!result.success) {
-      const messages = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n')
-      throw new SchemaMetaError(`Invalid SchemaURI:\n${messages}`)
-    }
-
-    return result.data
+    return parseWithSchemaMetaError(zSchemaUri, this.data, 'Invalid SchemaURI')
   }
 }
 
@@ -226,14 +212,7 @@ export class SchemaMetaBuilder {
    * Build the SchemaMeta object
    */
   build(): SchemaMeta {
-    const result = zSchemaMeta.safeParse(this.data)
-
-    if (!result.success) {
-      const messages = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n')
-      throw new SchemaMetaError(`Invalid SchemaMeta:\n${messages}`)
-    }
-
-    return result.data
+    return parseWithSchemaMetaError(zSchemaMeta, this.data, 'Invalid SchemaMeta')
   }
 }
 
