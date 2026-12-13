@@ -17,7 +17,9 @@ import {
   FrenchSandboxPubEAAProvidersJWT,
   FrenchSandboxWRPACProvidersJWT,
   FrenchSandboxWRPRCProvidersJWT,
+  GermanPIDProviders2026_12JWT,
   GermanPIDProvidersJWT,
+  GermanSandboxWalletProviders2026_12JWT,
   GermanSandboxWalletProvidersJWT,
   LP26PIDProvidersEmptyJWT,
   LP26WRPRCProvidersEmptyJWT,
@@ -823,6 +825,21 @@ describe('LoTE Validator', () => {
       ])
     })
 
+    it('should reject a SchemeTypeCommunityRules element with another URI', () => {
+      const { payload: lote } = decodeJwt<any, LoteDocument>(EUPIDProvidersJWT)
+      lote.LoTE.ListAndSchemeInformation.SchemeTypeCommunityRules?.push({
+        lang: 'de',
+        uriValue: 'https://example.com/schemerules/DE',
+      })
+
+      expect(
+        validateLoteProfile(lote, LoteProfile.EuPidProvidersList).issues.map(({ code, path }) => ({
+          code,
+          path: path.join('.'),
+        }))
+      ).toEqual([{ code: 'invalid_value', path: 'LoTE.ListAndSchemeInformation.SchemeTypeCommunityRules' }])
+    })
+
     it('should validate an EC list without trusted entities against EuPidProvidersList profile', () => {
       const { payload: lote } = decodeJwt<any, LoteDocument>(LP26PIDProvidersEmptyJWT)
 
@@ -1089,6 +1106,34 @@ describe('LoTE Validator', () => {
         valid: true,
         issues: [],
       })
+    })
+
+    it('should accept the current German lists only in compat mode with territory DE', () => {
+      for (const [jwt, profile] of [
+        [GermanPIDProviders2026_12JWT, LoteProfile.EuPidProvidersList],
+        [GermanSandboxWalletProviders2026_12JWT, LoteProfile.EuWalletProvidersList],
+      ] as const) {
+        const lote = decodeJwt<any, LoteDocument>(jwt).payload
+
+        // The same URI in English and German, which TS 119 602 6.1.4 allows
+        expect(lote.LoTE.ListAndSchemeInformation.SchemeTypeCommunityRules?.map(({ lang }) => lang)).toEqual([
+          'en',
+          'de',
+        ])
+        expect(validateLoteProfile(lote, profile).issues).toEqual([
+          {
+            severity: 'error',
+            code: 'invalid_value',
+            path: ['LoTE', 'ListAndSchemeInformation', 'SchemeTerritory'],
+            message: `Profile ${profile}: SchemeTerritory must be EU`,
+            context: { allowed: ['EU'] },
+          },
+        ])
+        expect(validateLoteProfile(lote, profile, { mode: 'compat', allowedTerritories: ['DE'] })).toMatchObject({
+          valid: true,
+          issues: [],
+        })
+      }
     })
 
     it('should accept the Norwegian sandbox lists only in compat mode with territory NO', () => {

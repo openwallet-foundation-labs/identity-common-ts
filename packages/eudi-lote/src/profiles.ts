@@ -212,14 +212,16 @@ const listAndSchemeInformationRefinement =
       })
     }
 
+    // TS 119 602 6.1.4: the same pointer can be given once per language
+    const communityRules = info.SchemeTypeCommunityRules ?? []
     if (
-      info.SchemeTypeCommunityRules?.length !== 1 ||
-      info.SchemeTypeCommunityRules[0].uriValue !== schemeTypeCommunityRulesUri
+      communityRules.length === 0 ||
+      communityRules.some(({ uriValue }) => uriValue !== schemeTypeCommunityRulesUri)
     ) {
       addValidationIssue(ctx, {
         code: 'invalid_value',
         context: {},
-        message: `SchemeTypeCommunityRules must contain a single element with uriValue of ${schemeTypeCommunityRulesUri}`,
+        message: `SchemeTypeCommunityRules must contain one or more elements, each with uriValue of ${schemeTypeCommunityRulesUri}`,
         path: [...path, 'SchemeTypeCommunityRules'],
       })
     }
