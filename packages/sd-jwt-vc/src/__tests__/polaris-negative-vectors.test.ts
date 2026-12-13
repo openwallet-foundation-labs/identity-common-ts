@@ -45,7 +45,7 @@ const reasons: Record<string, string> = {
   'issuer-sig-der': 'Verify Error: Invalid JWT Signature',
   'kb-aud-missing': 'Invalid Key Binding Jwt',
   'kb-nonce-missing': 'Invalid Key Binding Jwt',
-  'status-list-unreachable': 'Could not fetch either a JWT or CWT as status list. Failed to fetch',
+  'status-list-unreachable': 'Could not fetch either a JWT or CWT as status list. fetch failed',
   'status-list-not-a-token': 'Unable to parse the JWS, a compact JWS must consist of exactly three parts',
   'status-list-lst-truncated': 'The status list cannot be decompressed',
   'status-list-wrong-key': 'Status List JWT verification failed: Verify Error: Invalid JWT Signature',
@@ -56,7 +56,7 @@ const reasons: Record<string, string> = {
 
 // Each status list vector states what its uri answers: a Status List Token, another body, or nothing
 const server = setupServer()
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
