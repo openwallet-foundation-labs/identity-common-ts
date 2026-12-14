@@ -442,4 +442,35 @@ describe('Credential Issuer Metadata', () => {
       issues: [{ code: 'missing_value', path: ['credentials_supported', 0, 'id'], context: { expected: 'string' } }],
     })
   })
+
+  test('copies logo and background_image uri to url in draft 11 credentials_supported', () => {
+    const result = parseWithSchema(zCredentialIssuerMetadataWithDraft11, {
+      credential_issuer: 'https://credential-issuer.com',
+      credential_endpoint: 'https://credential-issuer.com/credential',
+      credential_configurations_supported: {
+        'some-id': {
+          format: 'jwt_vc_json',
+          credential_definition: { type: ['VerifiableCredential'] },
+          credential_metadata: {
+            display: [
+              {
+                name: 'Credential',
+                logo: { uri: 'https://credential-issuer.com/logo.png', alt_text: 'Logo' },
+                background_image: { uri: 'https://credential-issuer.com/background.png' },
+              },
+            ],
+          },
+        },
+      },
+    })
+
+    expect(result.success).toBe(true)
+    expect(result.success && result.data.credentials_supported[0].display).toEqual([
+      {
+        name: 'Credential',
+        logo: { url: 'https://credential-issuer.com/logo.png', alt_text: 'Logo' },
+        background_image: { url: 'https://credential-issuer.com/background.png' },
+      },
+    ])
+  })
 })
