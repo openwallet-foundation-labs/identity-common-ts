@@ -343,12 +343,12 @@ Anything that does not verify throws a `RegistrationCertificateValidationError` 
 
 - `invalid_signature`, when a signature does not verify or the callback does not trust its signer.
 - `expired` and `not_yet_valid` from the claims, with the time as context, at the name of the claim of a JWT and at the key of the claim of a CWT.
-- `status_list_unavailable`, when the status list cannot be fetched, and `invalid_status_list`, when it does not verify. Either way no statement about the status can be made.
+- `fetch_failed`, when the status list cannot be fetched, with what failed as context (see `fetch_failed` of `@owf/identity-common`), and `invalid_status_list`, when it does not verify. Either way no statement about the status can be made.
 - `revoked`, with the `status` as context. ETSI TS 119 475 only defines valid and revoked (REV-6.2.6.2-04), so any status other than valid is revoked.
 
 `verifyRegistrationCertificateStatus` checks the status on its own, with the same callbacks.
 
-The status list response and the list it inflates to are each limited to 16 MiB, as a status list could otherwise exhaust the memory of the verifier. `fetchLimits` of the callbacks sets another limit for the response (see `FetchLimits` of `@owf/identity-common`), and `maxStatusListDecompressedBytes` of `verifyRegistrationCertificate` or `maxDecompressedBytes` of `verifyRegistrationCertificateStatus` for the list. A larger response is reported as `status_list_unavailable`, and a larger list as `invalid_status_list`.
+The status list response and the list it inflates to are each limited to 16 MiB, as a status list could otherwise exhaust the memory of the verifier. `fetchLimits` of the callbacks sets another limit for the response (see `FetchLimits` of `@owf/identity-common`), and `maxStatusListDecompressedBytes` of `verifyRegistrationCertificate` or `maxDecompressedBytes` of `verifyRegistrationCertificateStatus` for the list. A larger response is reported as `fetch_failed`, and a larger list as `invalid_status_list`.
 
 ### Validating a registration certificate
 

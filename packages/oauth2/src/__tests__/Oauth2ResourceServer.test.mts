@@ -334,6 +334,69 @@ describe('Oauth2ResourceServer', () => {
     expect(jwksRequestCount).toEqual(0)
   })
 
+  // What the authorization server responded with, or how the request to it failed, stays with the resource server
+  test.each([
+    [
+      'the jwks_uri cannot be fetched',
+      http.get(authorizationServerMetadata.jwks_uri, () => HttpResponse.error()),
+      authorizationServerMetadata,
+      { issues: [{ code: 'fetch_failed', context: { failure: 'request' } }] },
+    ],
+    [
+      'the jwks does not match its schema',
+      http.get(authorizationServerMetadata.jwks_uri, () =>
+        HttpResponse.json({ keys: 'not-an-array' }, { headers: { 'Content-Type': CommonMediaTypes.JwkSet } })
+      ),
+      authorizationServerMetadata,
+      { message: expect.stringContaining('Validation of JWKs') },
+    ],
+    [
+      'the metadata of the authorization server is for another issuer',
+      http.get(`${authorizationServerMetadata.issuer}/.well-known/oauth-authorization-server`, () =>
+        HttpResponse.json({ ...authorizationServerMetadata, issuer: 'https://other-authorization-server.com' })
+      ),
+      { issuer: authorizationServerMetadata.issuer, allowIntrospection: false },
+      { message: expect.stringContaining('does not match the provided issuer') },
+    ],
+  ])('gives the client a generic description when %s', async (_description, handler, authorizationServer, cause) => {
+    server.resetHandlers(handler)
+
+    const resourceServer = new Oauth2ResourceServer({ callbacks: { ...callbacks, fetch } })
+
+    const { jwt } = await createAccessTokenJwt({
+      audience: 'https://resource-server.com',
+      authorizationServer: authorizationServerMetadata.issuer,
+      callbacks: {
+        ...callbacks,
+        signJws: getSignJwsCallback([accessTokenSignerJwk]),
+      },
+      expiresInSeconds: 300,
+      signer: {
+        method: 'custom',
+        alg: 'ES256',
+        kid: accessTokenSignerJwkPublic.kid,
+      },
+      subject: 'pre-auth-code',
+      now: new Date('2024-10-01'),
+    })
+
+    await expect(
+      resourceServer.verifyResourceRequest({
+        authorizationServers: [authorizationServer],
+        request: {
+          method: 'POST',
+          url: 'https://resource-server.com/endpoint',
+          headers: new Headers({ Authorization: `Bearer ${jwt}` }),
+        },
+        now: new Date('2024-10-01'),
+        resourceServer: 'https://resource-server.com',
+      })
+    ).rejects.toMatchObject({
+      wwwAuthenticateHeaders: [{ error: 'invalid_token', error_description: 'Invalid access token' }],
+      cause,
+    })
+  })
+
   test('falls back to fetching the jwks_uri if the getJwks callback returns undefined', async () => {
     let jwksRequestCount = 0
     server.resetHandlers(
@@ -666,7 +729,15 @@ describe('Oauth2ResourceServer', () => {
           now,
           resourceServer: 'https://resource-server.com',
         })
-      ).rejects.toMatchObject({ wwwAuthenticateHeaders: [expect.objectContaining({ error: 'invalid_token' })] })
+      ).rejects.toMatchObject({
+        // An error about the token itself is described to the client
+        wwwAuthenticateHeaders: [
+          expect.objectContaining({
+            error: 'invalid_token',
+            error_description: expect.stringContaining('Error during verification of access token jwt.'),
+          }),
+        ],
+      })
       expect(introspectionCount).toBe(0)
     })
   })

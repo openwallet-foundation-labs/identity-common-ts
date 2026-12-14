@@ -47,6 +47,11 @@ export interface ValidationResult<Issue = ValidationIssue> {
  * every package. Each comes with the context in {@link ValidationIssueContexts}.
  */
 export const VALIDATION_CODES = {
+  /**
+   * An external resource the check needs could not be fetched, e.g. a status list, with what was fetched and how it
+   * failed as context. Not about the validated value: a retry may succeed
+   */
+  FETCH_FAILED: 'fetch_failed',
   /** `typ` is missing or not one of the expected media types */
   INVALID_TYP: 'invalid_typ',
   /** The validity period has ended, e.g. `exp` or `notAfter` is in the past */
@@ -99,6 +104,18 @@ export type SchemaValidationCode = (typeof SCHEMA_VALIDATION_CODES)[keyof typeof
 
 /** The context of the issues with a code of {@link VALIDATION_CODES} or {@link SCHEMA_VALIDATION_CODES} */
 export interface ValidationIssueContexts {
+  fetch_failed: {
+    /** What was fetched, the `type` a fetch callback gets, e.g. `statusList` */
+    type: string
+    url: string
+    /**
+     * How the fetch failed: the request itself (e.g. DNS, connection or timeout), an error `status`, a response
+     * larger than its limit, or one that is not of the expected content type
+     */
+    failure: 'request' | 'status' | 'too_large' | 'content_type'
+    /** The HTTP status of the response, for the failure `status` */
+    status?: number
+  }
   invalid_typ: { expected: string[]; actual: unknown }
   expired: { expiredAt: Date }
   not_yet_valid: { validFrom: Date }

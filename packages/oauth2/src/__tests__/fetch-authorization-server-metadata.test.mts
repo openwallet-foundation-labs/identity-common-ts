@@ -141,4 +141,19 @@ describe('fetchAuthorizationServerMetadata', () => {
       })
     ).rejects.toThrow(Oauth2Error)
   })
+
+  test('tries the legacy well-known url when the request to the first one fails, e.g. as a CORS-policy blocks it', async () => {
+    const issuerWithPath = 'https://authorization-server.com/tenant'
+    const metadata = { ...authorizationServerMetadata, issuer: issuerWithPath }
+    server.resetHandlers(
+      http.get('https://authorization-server.com/.well-known/oauth-authorization-server/tenant', () =>
+        HttpResponse.error()
+      ),
+      http.get('https://authorization-server.com/tenant/.well-known/oauth-authorization-server', () =>
+        HttpResponse.json(metadata)
+      )
+    )
+
+    await expect(fetchAuthorizationServerMetadata(issuerWithPath, { fetch })).resolves.toEqual(metadata)
+  })
 })
