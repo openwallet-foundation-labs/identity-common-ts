@@ -71,6 +71,11 @@ export const VALIDATION_CODES = {
   INVALID_CRIT: 'invalid_crit',
   /** `crit` lists a header parameter the recipient does not understand (RFC 7515 section 4.1.11) */
   UNSUPPORTED_CRIT: 'unsupported_crit',
+  /**
+   * A value or feature the library does not implement, which may be valid elsewhere, e.g. a credential format, with
+   * the `supported` values as context when there is a list of them
+   */
+  UNSUPPORTED: 'unsupported',
 } as const
 
 /** A code of {@link VALIDATION_CODES} */
@@ -124,6 +129,7 @@ export interface ValidationIssueContexts {
   /** The header parameter that `crit` lists, when the issue is about one */
   invalid_crit: { parameter?: string }
   unsupported_crit: { parameter: string; understood: string[] }
+  unsupported: { supported?: unknown[] }
   missing_value: { expected: string }
   invalid_type: { expected: string }
   /**

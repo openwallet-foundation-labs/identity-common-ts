@@ -304,27 +304,26 @@ describe('DCQL Query With Json Transform', () => {
                     {
                       severity: 'error',
                       code: 'claims_path_not_found',
-                      path: ['last_name'],
+                      path: ['namespaces', 'last_name'],
                       message: "Expected claim 'last_name' to be defined",
                     },
                     {
                       severity: 'error',
                       code: 'claims_path_not_found',
-                      path: ['first_name'],
+                      path: ['namespaces', 'first_name'],
                       message: "Expected claim 'first_name' to be defined",
                     },
                     {
                       severity: 'error',
                       code: 'claims_path_not_found',
-                      path: ['address'],
+                      path: ['namespaces', 'address'],
                       message: "Expected claim 'address'.'street_address' to be defined",
                     },
                     {
                       severity: 'error',
                       code: 'claim_values_mismatch',
-                      path: ['org.iso.7367.1', 'vehicle_holder'],
-                      message:
-                        "Expected claim 'org.iso.7367.1'.'vehicle_holder' to be 'Timo Glastra' but received 'Martin Auer'",
+                      path: ['namespaces', 'org.iso.7367.1', 'vehicle_holder'],
+                      message: "Expected claim 'org.iso.7367.1'.'vehicle_holder' to be 'Timo Glastra'",
                       context: { actual: 'Martin Auer', expected: ['Timo Glastra'] },
                     },
                   ],
@@ -340,7 +339,7 @@ describe('DCQL Query With Json Transform', () => {
                     {
                       severity: 'error',
                       code: 'claims_path_not_found',
-                      path: ['last_name'],
+                      path: ['namespaces', 'last_name'],
                       message: "Expected claim 'last_name' to be defined",
                     },
                   ],
@@ -353,7 +352,7 @@ describe('DCQL Query With Json Transform', () => {
                     {
                       severity: 'error',
                       code: 'claims_path_not_found',
-                      path: ['first_name'],
+                      path: ['namespaces', 'first_name'],
                       message: "Expected claim 'first_name' to be defined",
                     },
                   ],
@@ -366,7 +365,7 @@ describe('DCQL Query With Json Transform', () => {
                     {
                       severity: 'error',
                       code: 'claims_path_not_found',
-                      path: ['address'],
+                      path: ['namespaces', 'address'],
                       message: "Expected claim 'address'.'street_address' to be defined",
                     },
                   ],
@@ -379,9 +378,8 @@ describe('DCQL Query With Json Transform', () => {
                     {
                       severity: 'error',
                       code: 'claim_values_mismatch',
-                      path: ['org.iso.7367.1', 'vehicle_holder'],
-                      message:
-                        "Expected claim 'org.iso.7367.1'.'vehicle_holder' to be 'Timo Glastra' but received 'Martin Auer'",
+                      path: ['namespaces', 'org.iso.7367.1', 'vehicle_holder'],
+                      message: "Expected claim 'org.iso.7367.1'.'vehicle_holder' to be 'Timo Glastra'",
                       context: { actual: 'Martin Auer', expected: ['Timo Glastra'] },
                     },
                   ],
