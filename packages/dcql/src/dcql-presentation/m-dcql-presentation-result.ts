@@ -29,17 +29,17 @@ export namespace DcqlPresentationResult {
    * Query if the presentation record can be satisfied by the provided presentations
    * considering the dcql query
    *
-   * A claims path that selects an array element by its index (e.g. `['nationalities', 0]`) matches any element of the
-   * array in a presentation, as undisclosed elements are removed from it, so its other elements move. With
-   * `rejectIndexedClaimsPaths`, such a claims query fails with a `claims_path_index_unverifiable` issue instead.
+   * A claims path that selects an array element by its index matches an element at that index or a lower one, as
+   * undisclosed elements are removed from a presentation. Give undisclosed elements as {@link DcqlNotDisclosed} to keep
+   * the positions, so that only the element at the index is checked.
    *
    * @throws {DcqlValidationError} with the issue of a presentation that the query does not allow
    */
   export const fromDcqlPresentation = (
     dcqlPresentation: Record<string, DcqlCredentialPresentation | DcqlCredentialPresentation[]>,
-    ctx: { dcqlQuery: DcqlQuery; rejectIndexedClaimsPaths?: boolean }
+    ctx: { dcqlQuery: DcqlQuery }
   ): Output => {
-    const { dcqlQuery, rejectIndexedClaimsPaths } = ctx
+    const { dcqlQuery } = ctx
 
     const queriesResults = Object.entries(dcqlPresentation).map(([credentialQueryId, presentations]) => {
       const { credentialQuery, issue } = getCredentialQueryById(dcqlQuery, credentialQueryId)
@@ -65,7 +65,6 @@ export namespace DcqlPresentationResult {
 
       return runCredentialQuery(credentialQuery, {
         presentation: true,
-        rejectIndexedClaimsPaths,
         credentials: presentations ? (Array.isArray(presentations) ? presentations : [presentations]) : [],
       })
     })

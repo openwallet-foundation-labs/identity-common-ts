@@ -4,6 +4,8 @@ import { DcqlPresentation } from '../../dcql-presentation/m-dcql-presentation'
 import { DcqlPresentationResult } from '../../dcql-presentation/m-dcql-presentation-result'
 import { DcqlQuery } from '../../dcql-query'
 import type { DcqlClaimsQuery } from '../../dcql-query/m-dcql-claims-query'
+import { type DcqlClaimValue, DcqlNotDisclosed } from '../../u-dcql'
+import type { DcqlSdJwtVcCredential } from '../../u-dcql-credential'
 
 describe('DCQL presentation with claim sets', () => {
   test('Correctly handles a presentation with one credential but the query requested two', () => {
@@ -1512,13 +1514,9 @@ describe('DCQL presentation with a DCQL query', () => {
   })
 })
 
-// Issue #512: undisclosed array elements are removed from a presentation, so an index can't be verified in it
+// Issue #512: undisclosed array elements are removed from a presentation, so the other elements move
 describe('DCQL presentation with a claims path that selects an array element by its index', () => {
-  const checkPresentation = (
-    claims: DcqlClaimsQuery.W3cAndSdJwtVc[],
-    data: Record<string, unknown>,
-    options: { rejectIndexedClaimsPaths?: boolean } = {}
-  ) => {
+  const checkPresentation = (claims: DcqlClaimsQuery.W3cAndSdJwtVc[], data: DcqlSdJwtVcCredential.Claims) => {
     const dcqlQuery = DcqlQuery.parse({
       credentials: [{ id: 'pid', format: 'dc+sd-jwt', meta: { vct_values: ['urn:example:pid'] }, claims }],
     })
@@ -1535,31 +1533,37 @@ describe('DCQL presentation with a claims path that selects an array element by 
           },
         ],
       },
-      { dcqlQuery, ...options }
+      { dcqlQuery }
     )
     return { dcqlQuery, result }
   }
 
-  test('matches any element of the array by default', () => {
+  test('matches an element at the index or a lower one', () => {
     // A wallet asked for the second nationality discloses only that one, which is then the first element
     expect(checkPresentation([{ path: ['nationalities', 1] }], { nationalities: ['DE'] }).result.can_be_satisfied).toBe(
       true
     )
     expect(
-      checkPresentation([{ path: ['nationalities', 0], values: ['DE'] }], { nationalities: ['FR', 'DE'] }).result
+      checkPresentation([{ path: ['nationalities', 1], values: ['DE'] }], { nationalities: ['DE', 'FR'] }).result
         .can_be_satisfied
     ).toBe(true)
   })
 
-  test.each<{ claims: DcqlClaimsQuery.W3cAndSdJwtVc[]; data: Record<string, unknown>; array: string }>([
-    {
-      claims: [{ path: ['nationalities', 0], values: ['DE'] }],
-      data: { nationalities: ['DE'] },
-      array: 'nationalities',
-    },
-    { claims: [{ path: ['addresses', 0, 'country'] }], data: { addresses: [{ country: 'DE' }] }, array: 'addresses' },
-  ])('fails the claims path $claims.0.path with rejectIndexedClaimsPaths', ({ claims, data, array }) => {
-    const { dcqlQuery, result } = checkPresentation(claims, data, { rejectIndexedClaimsPaths: true })
+  test.each<{ claims: DcqlClaimsQuery.W3cAndSdJwtVc[]; data: DcqlSdJwtVcCredential.Claims; path: (string | number)[] }>(
+    [
+      {
+        claims: [{ path: ['nationalities', 0], values: ['DE'] }],
+        data: { nationalities: ['FR', 'DE'] },
+        path: ['nationalities', 0],
+      },
+      {
+        claims: [{ path: ['addresses', 0, 'country'] }],
+        data: { addresses: [{}, { country: 'DE' }] },
+        path: ['addresses', 0, 'country'],
+      },
+    ]
+  )('does not match an element at a higher index for $claims.0.path', ({ claims, data, path }) => {
+    const { dcqlQuery, result } = checkPresentation(claims, data)
     expect(result.can_be_satisfied).toBe(false)
 
     try {
@@ -1567,18 +1571,23 @@ describe('DCQL presentation with a claims path that selects an array element by 
       expect.unreachable()
     } catch (error) {
       assert(error instanceof DcqlValidationError)
-      expect(error.issues).toMatchObject([
-        { code: 'claims_path_index_unverifiable', path: ['pid', 0, 'claims', array] },
-      ])
+      expect(error.issues).toMatchObject([{ path: ['pid', 0, 'claims', ...path] }])
     }
   })
 
-  test('still matches a claims path without an index with rejectIndexedClaimsPaths', () => {
-    const { result } = checkPresentation(
-      [{ path: ['nationalities', null], values: ['DE'] }],
-      { nationalities: ['FR', 'DE'] },
-      { rejectIndexedClaimsPaths: true }
-    )
-    expect(result.can_be_satisfied).toBe(true)
+  test('matches only the element at the index when undisclosed elements are DcqlNotDisclosed', () => {
+    const nationalities: Array<DcqlClaimValue | DcqlNotDisclosed> = [DcqlNotDisclosed, 'DE', DcqlNotDisclosed]
+
+    expect(
+      checkPresentation([{ path: ['nationalities', 1], values: ['DE'] }], { nationalities }).result.can_be_satisfied
+    ).toBe(true)
+    expect(
+      checkPresentation([{ path: ['nationalities', 2], values: ['DE'] }], { nationalities }).result.can_be_satisfied
+    ).toBe(false)
+    expect(checkPresentation([{ path: ['nationalities', 0] }], { nationalities }).result.can_be_satisfied).toBe(false)
+    expect(checkPresentation([{ path: ['nationalities', 3] }], { nationalities }).result.can_be_satisfied).toBe(false)
+    expect(
+      checkPresentation([{ path: ['nationalities', null], values: ['DE'] }], { nationalities }).result.can_be_satisfied
+    ).toBe(true)
   })
 })

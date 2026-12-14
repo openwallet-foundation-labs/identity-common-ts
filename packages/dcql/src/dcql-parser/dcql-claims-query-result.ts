@@ -9,6 +9,7 @@ import {
   asNonEmptyArrayOrUndefined,
   DCQL_VALIDATION_CODES,
   DcqlNotDisclosed,
+  hasOwn,
   isNonEmptyArray,
   isObject,
   parseDcql,
@@ -42,9 +43,24 @@ const arrayIssue = (issue: z.core.$ZodIssue, array: unknown[]) => {
 
 const claimsPathNotFound = (message: string) => () => ({ code: DCQL_VALIDATION_CODES.CLAIMS_PATH_NOT_FOUND, message })
 
-// An object or array along the claims path pointer, which is missing when the value is of another type
-const zClaimObject = (shape: z.core.$ZodShape, message: string) =>
-  zMatch<Record<string, unknown>>(isObject, claimsPathNotFound(message)).pipe(z.object(shape))
+// An object or array along the claims path pointer, which is missing when the value is of another type.
+// OpenID4VP 1.0 Section 7.1.1: a key selects an element only if it exists, so only own properties are read: a key
+// inherited from `Object.prototype` (e.g. `constructor`) is not a claim. `z.object` is not used, as it reads inherited
+// properties and skips a `__proto__` key.
+const zClaimObject = (shape: Record<string, z.ZodType>, message: string) =>
+  zMatch<Record<string, unknown>>(isObject, claimsPathNotFound(message)).transform((value, payload) => {
+    const output: Record<string, unknown> = {}
+    for (const [key, schema] of Object.entries(shape)) {
+      const result = schema.safeParse(hasOwn(value, key) ? value[key] : undefined, { reportInput: true })
+      if (!result.success) {
+        payload.issues.push(...result.error.issues.map((issue) => nestedIssue(issue, [key])))
+        return z.NEVER
+      }
+      // A `__proto__` claim is set as a property, not as the prototype of the output
+      Object.defineProperty(output, key, { value: result.data, enumerable: true, writable: true, configurable: true })
+    }
+    return output
+  })
 const zClaimArray = (message: string) => zMatch<unknown[]>(Array.isArray, claimsPathNotFound(message))
 
 const getClaimParser = (path: Array<string | number | null>, values?: DcqlClaimsQuery.ClaimValue[]) =>
@@ -83,9 +99,9 @@ export const getMdocClaimParser = (claimQuery: DcqlClaimsQuery.Mdoc) => {
 
 export const getJsonClaimParser = (
   claimQuery: DcqlClaimsQuery.W3cAndSdJwtVc,
-  ctx: { index: number; presentation: boolean; rejectIndexedClaimsPaths?: boolean }
+  ctx: { index: number; presentation: boolean }
 ): z.ZodType => {
-  const { index, presentation, rejectIndexedClaimsPaths } = ctx
+  const { index, presentation } = ctx
   const pathElement = claimQuery.path[index]
   const isLast = index === claimQuery.path.length - 1
 
@@ -95,23 +111,18 @@ export const getJsonClaimParser = (
   if (typeof pathElement === 'number') {
     const elementParser = isLast ? claimParser : getJsonClaimParser(claimQuery, { ...ctx, index: index + 1 })
 
-    if (presentation && rejectIndexedClaimsPaths) {
-      return zArray.superRefine((_value, ctx) => {
-        addDcqlIssue(ctx, {
-          code: DCQL_VALIDATION_CODES.CLAIMS_PATH_INDEX_UNVERIFIABLE,
-          message: `Can't verify the index of ${pathToString(claimQuery.path.slice(0, index + 1))} in a presentation`,
-        })
-      })
-    }
-
-    // Undisclosed array elements are removed from a presentation, so the element at the index in the credential can be
-    // at another index in the presentation. Any element that matches is accepted, unless `rejectIndexedClaimsPaths`.
     if (presentation) {
       return zArray.superRefine((value, ctx) => {
         const arrayPath = pathToString(claimQuery.path.slice(0, index + 1))
+        // Undisclosed array elements are removed from a presentation, so the element at the index in the credential can
+        // be at that index or, when elements before it were not disclosed, at a lower one, never at a higher one. When
+        // the undisclosed elements are given as `DcqlNotDisclosed`, the positions are those of the credential.
+        const itemIndexes = value.includes(DcqlNotDisclosed)
+          ? [pathElement]
+          : value.slice(0, pathElement + 1).map((_, itemIndex) => itemIndex)
         const issues = []
-        for (const [itemIndex, item] of value.entries()) {
-          const itemResult = elementParser.safeParse(item, { reportInput: true })
+        for (const itemIndex of itemIndexes) {
+          const itemResult = elementParser.safeParse(value[itemIndex], { reportInput: true })
 
           if (itemResult.success) return
 
@@ -185,7 +196,6 @@ export const runClaimsQuery = (
   ctx: {
     credential: DcqlCredential
     presentation: boolean
-    rejectIndexedClaimsPaths?: boolean
   }
 ): DcqlClaimsResult => {
   // No claims, always matches
@@ -222,7 +232,6 @@ export const runClaimsQuery = (
         : getJsonClaimParser(claimQuery as DcqlClaimsQuery.W3cAndSdJwtVc, {
             index: 0,
             presentation: ctx.presentation,
-            rejectIndexedClaimsPaths: ctx.rejectIndexedClaimsPaths,
           })
 
     const parseResult = parseDcql(parser, claims)

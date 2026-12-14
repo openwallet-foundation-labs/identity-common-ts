@@ -158,15 +158,19 @@ const presentations = DcqlPresentation.parse(vpToken, { dcqlQuery: parsedQuery }
 
 ### Array indices in claims paths
 
-A claims path can select an array element by its index, e.g. `['nationalities', 0]` (OpenID4VP 1.0 Section 7.1.1). In a presentation, the index can't be verified: a holder can leave array elements undisclosed, for example in an SD-JWT, and these are removed from the presentation, so the other elements move. A wallet asked for `['nationalities', 1]` discloses only that element, which is then the first one. `DcqlPresentationResult.fromDcqlPresentation` therefore accepts any element of the array that matches the rest of the claims query.
+A claims path can select an array element by its index, e.g. `['nationalities', 1]` (OpenID4VP 1.0 Section 7.1.1). A holder can leave array elements undisclosed, for example in an SD-JWT, and these are removed from the presentation, so the elements after them move to a lower index. A wallet asked for `['nationalities', 1]` discloses only that element, which is then the first one. `DcqlPresentationResult.fromDcqlPresentation` therefore accepts an element at the index or at a lower one, never at a higher one.
 
-A verifier that relies on the position can pass `rejectIndexedClaimsPaths`. A claims query with an index in its path then fails, with a `claims_path_index_unverifiable` issue:
+A verifier that knows which elements were not disclosed, e.g. from the array digests of an SD-JWT, can keep their positions by giving them as `DcqlNotDisclosed`. Only the element at the index is then checked:
 
 ```ts
-const presentationQueryResult = DcqlPresentationResult.fromDcqlPresentation(presentations, {
-  dcqlQuery: parsedQuery,
-  rejectIndexedClaimsPaths: true,
-})
+import { DcqlNotDisclosed } from 'dcql'
+
+const presentation = {
+  credential_format: 'dc+sd-jwt',
+  vct: 'urn:example:pid',
+  claims: { vct: 'urn:example:pid', nationalities: [DcqlNotDisclosed, 'DE'] },
+  cryptographic_holder_binding: true,
+}
 ```
 
 `DcqlQuery.query`, which matches credentials before they are presented, always checks the element at the index.
