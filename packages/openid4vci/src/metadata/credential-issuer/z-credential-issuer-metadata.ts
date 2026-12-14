@@ -368,7 +368,9 @@ const zCredentialConfigurationSupportedV1ToDraft11 = zCredentialConfigurationSup
                 // draft 11 uses url, draft 13/14 uses uri
                 ...(logoUri ? { logo: { url: logoUri, ...logoRest } } : {}),
                 // draft 11 uses url, draft 13/14 uses uri
-                ...(backgroundImageUri ? { logo: { url: backgroundImageUri, ...backgroundImageRest } } : {}),
+                ...(backgroundImageUri
+                  ? { background_image: { url: backgroundImageUri, ...backgroundImageRest } }
+                  : {}),
               }
             }),
           }

@@ -60,4 +60,16 @@ describe('Mdoc Claim Parser', () => {
       "Expected claim 'org.iso.18013.5.1'.'family_name' to be 'NotDent' | 'WhyDent'"
     )
   })
+
+  it('does not resolve a key inherited from Object.prototype as a claim', () => {
+    const parser = getMdocClaimParser({ path: ['org.iso.18013.5.1', 'constructor'] })
+    const res = parser.safeParse(claimsPathPointerExample)
+
+    expect(res.error?.issues).toMatchObject([
+      {
+        path: ['org.iso.18013.5.1', 'constructor'],
+        message: "Expected claim 'org.iso.18013.5.1'.'constructor' to be defined",
+      },
+    ])
+  })
 })
