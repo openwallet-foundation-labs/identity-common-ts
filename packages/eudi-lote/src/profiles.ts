@@ -568,9 +568,12 @@ export const createProfileSchema = <const D extends ProfileDefinition, M extends
   const serviceTypeIdentifiers = entities.serviceTypeIdentifiers as D['entities']['serviceTypeIdentifiers']
   const service = zTrustedEntityService.extend({
     ServiceInformation: zServiceInformation.extend({
-      ServiceTypeIdentifier: z.enum(serviceTypeIdentifiers, {
-        error: `ServiceTypeIdentifier must be one of the following: ${serviceTypeIdentifiers.join(', ')}`,
-      }),
+      // TS 119 602 6.6.0 NOTE 2: without it, all services of the list are of the same type
+      ServiceTypeIdentifier: z
+        .enum(serviceTypeIdentifiers, {
+          error: `ServiceTypeIdentifier must be one of the following: ${serviceTypeIdentifiers.join(', ')}`,
+        })
+        .optional(),
       ServiceStatus: entities.serviceStatus[mode] as D['entities']['serviceStatus'][M],
     }),
   })
