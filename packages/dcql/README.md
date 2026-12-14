@@ -156,6 +156,21 @@ A verifier can check the `vp_token` of a response against the query before it ve
 const presentations = DcqlPresentation.parse(vpToken, { dcqlQuery: parsedQuery })
 ```
 
+### Array indices in claims paths
+
+A claims path can select an array element by its index, e.g. `['nationalities', 0]` (OpenID4VP 1.0 Section 7.1.1). In a presentation, the index can't be verified: a holder can leave array elements undisclosed, for example in an SD-JWT, and these are removed from the presentation, so the other elements move. A wallet asked for `['nationalities', 1]` discloses only that element, which is then the first one. `DcqlPresentationResult.fromDcqlPresentation` therefore accepts any element of the array that matches the rest of the claims query.
+
+A verifier that relies on the position can pass `rejectIndexedClaimsPaths`. A claims query with an index in its path then fails, with a `claims_path_index_unverifiable` issue:
+
+```ts
+const presentationQueryResult = DcqlPresentationResult.fromDcqlPresentation(presentations, {
+  dcqlQuery: parsedQuery,
+  rejectIndexedClaimsPaths: true,
+})
+```
+
+`DcqlQuery.query`, which matches credentials before they are presented, always checks the element at the index.
+
 ## Dependencies
 
 - [zod](https://www.npmjs.com/package/zod)

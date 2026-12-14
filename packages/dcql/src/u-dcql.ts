@@ -77,6 +77,12 @@ export const DCQL_VALIDATION_CODES = {
   CLAIMS_PATH_NOT_FOUND: 'claims_path_not_found',
   /** The claim is not one of the `values` of the claims query */
   CLAIM_VALUES_MISMATCH: 'claim_values_mismatch',
+  /**
+   * A presentation is checked against a claims path that selects an array element by its index, with
+   * `rejectIndexedClaimsPaths`. The index can't be verified, as undisclosed array elements are removed from a
+   * presentation, so its other elements move.
+   */
+  CLAIMS_PATH_INDEX_UNVERIFIABLE: 'claims_path_index_unverifiable',
   /** The credential format is not the `format` of the credential query */
   CREDENTIAL_FORMAT_MISMATCH: 'credential_format_mismatch',
   /** The doctype is not the `doctype_value` of the credential query */

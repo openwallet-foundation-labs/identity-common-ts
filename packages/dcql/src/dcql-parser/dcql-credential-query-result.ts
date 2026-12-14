@@ -11,16 +11,17 @@ export const runCredentialQuery = (
   ctx: {
     credentials: DcqlCredential[]
     presentation: boolean
+    rejectIndexedClaimsPaths?: boolean
   }
 ): DcqlQueryResult.CredentialQueryItemResult => {
-  const { credentials, presentation } = ctx
+  const { credentials, presentation, rejectIndexedClaimsPaths } = ctx
 
   const validCredentials: DcqlQueryResult.CredentialQueryItemCredentialSuccessResult[] = []
   const failedCredentials: DcqlQueryResult.CredentialQueryItemCredentialFailureResult[] = []
 
   for (const [credentialIndex, credential] of credentials.entries()) {
     const trustedAuthorityResult = runTrustedAuthoritiesQuery(credentialQuery, credential)
-    const claimsResult = runClaimsQuery(credentialQuery, { credential, presentation })
+    const claimsResult = runClaimsQuery(credentialQuery, { credential, presentation, rejectIndexedClaimsPaths })
     const metaResult = runMetaQuery(credentialQuery, credential)
 
     // if we found a valid claim set and trusted authority, the credential succeeded processing

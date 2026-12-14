@@ -83,9 +83,9 @@ export const getMdocClaimParser = (claimQuery: DcqlClaimsQuery.Mdoc) => {
 
 export const getJsonClaimParser = (
   claimQuery: DcqlClaimsQuery.W3cAndSdJwtVc,
-  ctx: { index: number; presentation: boolean }
+  ctx: { index: number; presentation: boolean; rejectIndexedClaimsPaths?: boolean }
 ): z.ZodType => {
-  const { index, presentation } = ctx
+  const { index, presentation, rejectIndexedClaimsPaths } = ctx
   const pathElement = claimQuery.path[index]
   const isLast = index === claimQuery.path.length - 1
 
@@ -95,6 +95,17 @@ export const getJsonClaimParser = (
   if (typeof pathElement === 'number') {
     const elementParser = isLast ? claimParser : getJsonClaimParser(claimQuery, { ...ctx, index: index + 1 })
 
+    if (presentation && rejectIndexedClaimsPaths) {
+      return zArray.superRefine((_value, ctx) => {
+        addDcqlIssue(ctx, {
+          code: DCQL_VALIDATION_CODES.CLAIMS_PATH_INDEX_UNVERIFIABLE,
+          message: `Can't verify the index of ${pathToString(claimQuery.path.slice(0, index + 1))} in a presentation`,
+        })
+      })
+    }
+
+    // Undisclosed array elements are removed from a presentation, so the element at the index in the credential can be
+    // at another index in the presentation. Any element that matches is accepted, unless `rejectIndexedClaimsPaths`.
     if (presentation) {
       return zArray.superRefine((value, ctx) => {
         const arrayPath = pathToString(claimQuery.path.slice(0, index + 1))
@@ -174,6 +185,7 @@ export const runClaimsQuery = (
   ctx: {
     credential: DcqlCredential
     presentation: boolean
+    rejectIndexedClaimsPaths?: boolean
   }
 ): DcqlClaimsResult => {
   // No claims, always matches
@@ -210,6 +222,7 @@ export const runClaimsQuery = (
         : getJsonClaimParser(claimQuery as DcqlClaimsQuery.W3cAndSdJwtVc, {
             index: 0,
             presentation: ctx.presentation,
+            rejectIndexedClaimsPaths: ctx.rejectIndexedClaimsPaths,
           })
 
     const parseResult = parseDcql(parser, claims)
