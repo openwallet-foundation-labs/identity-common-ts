@@ -173,6 +173,15 @@ const presentation = {
 }
 ```
 
+When the arrays of the presentations keep the positions of the credential, also those without `DcqlNotDisclosed`, such as an array of which every element was disclosed, pass `strictArrayIndices`. Only the element at the index is then checked in every array:
+
+```ts
+const presentationQueryResult = DcqlPresentationResult.fromDcqlPresentation(presentations, {
+  dcqlQuery: parsedQuery,
+  strictArrayIndices: true,
+})
+```
+
 `DcqlQuery.query`, which matches credentials before they are presented, always checks the element at the index.
 
 ## Dependencies

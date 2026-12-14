@@ -99,9 +99,9 @@ export const getMdocClaimParser = (claimQuery: DcqlClaimsQuery.Mdoc) => {
 
 export const getJsonClaimParser = (
   claimQuery: DcqlClaimsQuery.W3cAndSdJwtVc,
-  ctx: { index: number; presentation: boolean }
+  ctx: { index: number; presentation: boolean; strictArrayIndices?: boolean }
 ): z.ZodType => {
-  const { index, presentation } = ctx
+  const { index, presentation, strictArrayIndices } = ctx
   const pathElement = claimQuery.path[index]
   const isLast = index === claimQuery.path.length - 1
 
@@ -116,10 +116,12 @@ export const getJsonClaimParser = (
         const arrayPath = pathToString(claimQuery.path.slice(0, index + 1))
         // Undisclosed array elements are removed from a presentation, so the element at the index in the credential can
         // be at that index or, when elements before it were not disclosed, at a lower one, never at a higher one. When
-        // the undisclosed elements are given as `DcqlNotDisclosed`, the positions are those of the credential.
-        const itemIndexes = value.includes(DcqlNotDisclosed)
-          ? [pathElement]
-          : value.slice(0, pathElement + 1).map((_, itemIndex) => itemIndex)
+        // the undisclosed elements are given as `DcqlNotDisclosed`, or with `strictArrayIndices`, the positions are
+        // those of the credential.
+        const itemIndexes =
+          strictArrayIndices || value.includes(DcqlNotDisclosed)
+            ? [pathElement]
+            : value.slice(0, pathElement + 1).map((_, itemIndex) => itemIndex)
         const issues = []
         for (const itemIndex of itemIndexes) {
           const itemResult = elementParser.safeParse(value[itemIndex], { reportInput: true })
@@ -196,6 +198,7 @@ export const runClaimsQuery = (
   ctx: {
     credential: DcqlCredential
     presentation: boolean
+    strictArrayIndices?: boolean
   }
 ): DcqlClaimsResult => {
   // No claims, always matches
@@ -232,6 +235,7 @@ export const runClaimsQuery = (
         : getJsonClaimParser(claimQuery as DcqlClaimsQuery.W3cAndSdJwtVc, {
             index: 0,
             presentation: ctx.presentation,
+            strictArrayIndices: ctx.strictArrayIndices,
           })
 
     const parseResult = parseDcql(parser, claims)

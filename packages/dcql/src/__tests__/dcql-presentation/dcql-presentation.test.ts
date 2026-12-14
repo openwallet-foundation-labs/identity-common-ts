@@ -1516,7 +1516,11 @@ describe('DCQL presentation with a DCQL query', () => {
 
 // Issue #512: undisclosed array elements are removed from a presentation, so the other elements move
 describe('DCQL presentation with a claims path that selects an array element by its index', () => {
-  const checkPresentation = (claims: DcqlClaimsQuery.W3cAndSdJwtVc[], data: DcqlSdJwtVcCredential.Claims) => {
+  const checkPresentation = (
+    claims: DcqlClaimsQuery.W3cAndSdJwtVc[],
+    data: DcqlSdJwtVcCredential.Claims,
+    options: { strictArrayIndices?: boolean } = {}
+  ) => {
     const dcqlQuery = DcqlQuery.parse({
       credentials: [{ id: 'pid', format: 'dc+sd-jwt', meta: { vct_values: ['urn:example:pid'] }, claims }],
     })
@@ -1533,7 +1537,7 @@ describe('DCQL presentation with a claims path that selects an array element by 
           },
         ],
       },
-      { dcqlQuery }
+      { dcqlQuery, ...options }
     )
     return { dcqlQuery, result }
   }
@@ -1589,5 +1593,23 @@ describe('DCQL presentation with a claims path that selects an array element by 
     expect(
       checkPresentation([{ path: ['nationalities', null], values: ['DE'] }], { nationalities }).result.can_be_satisfied
     ).toBe(true)
+  })
+
+  test('matches only the element at the index of an array without DcqlNotDisclosed with strictArrayIndices', () => {
+    // Both nationalities were disclosed, so the second one is at index 1
+    const data = { nationalities: ['DE', 'FR'] }
+
+    expect(checkPresentation([{ path: ['nationalities', 1], values: ['DE'] }], data).result.can_be_satisfied).toBe(true)
+    expect(
+      checkPresentation([{ path: ['nationalities', 1], values: ['DE'] }], data, { strictArrayIndices: true }).result
+        .can_be_satisfied
+    ).toBe(false)
+    expect(
+      checkPresentation([{ path: ['nationalities', 1], values: ['FR'] }], data, { strictArrayIndices: true }).result
+        .can_be_satisfied
+    ).toBe(true)
+    expect(
+      checkPresentation([{ path: ['nationalities', 2] }], data, { strictArrayIndices: true }).result.can_be_satisfied
+    ).toBe(false)
   })
 })

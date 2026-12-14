@@ -31,15 +31,17 @@ export namespace DcqlPresentationResult {
    *
    * A claims path that selects an array element by its index matches an element at that index or a lower one, as
    * undisclosed elements are removed from a presentation. Give undisclosed elements as {@link DcqlNotDisclosed} to keep
-   * the positions, so that only the element at the index is checked.
+   * the positions, so that only the element at the index is checked. With `strictArrayIndices`, the arrays of all
+   * presentations keep the positions of the credential, also those without `DcqlNotDisclosed`, such as an array of
+   * which every element was disclosed.
    *
    * @throws {DcqlValidationError} with the issue of a presentation that the query does not allow
    */
   export const fromDcqlPresentation = (
     dcqlPresentation: Record<string, DcqlCredentialPresentation | DcqlCredentialPresentation[]>,
-    ctx: { dcqlQuery: DcqlQuery }
+    ctx: { dcqlQuery: DcqlQuery; strictArrayIndices?: boolean }
   ): Output => {
-    const { dcqlQuery } = ctx
+    const { dcqlQuery, strictArrayIndices } = ctx
 
     const queriesResults = Object.entries(dcqlPresentation).map(([credentialQueryId, presentations]) => {
       const { credentialQuery, issue } = getCredentialQueryById(dcqlQuery, credentialQueryId)
@@ -65,6 +67,7 @@ export namespace DcqlPresentationResult {
 
       return runCredentialQuery(credentialQuery, {
         presentation: true,
+        strictArrayIndices,
         credentials: presentations ? (Array.isArray(presentations) ? presentations : [presentations]) : [],
       })
     })
