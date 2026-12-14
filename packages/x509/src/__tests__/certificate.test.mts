@@ -1,5 +1,7 @@
 import { digest } from '@owf/crypto'
 import { base64 } from '@owf/identity-common'
+import { AsnConvert } from '@peculiar/asn1-schema'
+import { Certificate as AsnCertificate } from '@peculiar/asn1-x509'
 import { describe, expect, it } from 'vitest'
 import {
   ATTRIBUTE_TYPES,
@@ -17,7 +19,12 @@ import {
   X509Error,
 } from '../index'
 import { generateSubjectKey, webCryptoSigner, webCryptoVerifier } from './crypto.mjs'
-import { CA_CERTIFICATE_PEM, CA_PRIVATE_JWK, OPENSSL_LEAF_CERTIFICATE_PEM } from './fixtures.mjs'
+import {
+  CA_CERTIFICATE_PEM,
+  CA_PRIVATE_JWK,
+  OPENSSL_LEAF_CERTIFICATE_PEM,
+  UTF8_QC_PDS_LANGUAGE_CERTIFICATE_PEM,
+} from './fixtures.mjs'
 
 describe('parseCertificate', () => {
   const cert = parseCertificate(OPENSSL_LEAF_CERTIFICATE_PEM)
@@ -95,6 +102,32 @@ describe('parseCertificate', () => {
     expect(() => parseCertificate(new Uint8Array([0x30, 0x03, 0x02, 0x01, 0x01]))).toThrow(X509Error)
     expect(() => parseCertificate('-----BEGIN X509 CRL-----\nAAAA\n-----END X509 CRL-----')).toThrow(
       /No PEM block with label "CERTIFICATE"/
+    )
+  })
+
+  // RFC 5280 Section 4.2: a relying party may ignore a non-critical extension it cannot process.
+  it('ignores a malformed QcPDS in a non-critical qcStatements extension', () => {
+    const signer = parseCertificate(UTF8_QC_PDS_LANGUAGE_CERTIFICATE_PEM)
+    expect(signer.subject.commonName).toBe('Common Codes GmbH')
+    expect(signer.extensions.find((e) => e.oid === '1.3.6.1.5.5.7.1.3')?.critical).toBe(false)
+    expect(signer.qcStatements).toEqual({
+      statementIds: ['0.4.0.1862.1.1', '0.4.0.1862.1.4', '0.4.0.1862.1.5', '0.4.0.1862.1.6'],
+      qcCompliance: true,
+      qcSSCD: true,
+      qcTypes: ['eseal'],
+      pds: [],
+      legislationCountries: [],
+    })
+  })
+
+  it('rejects a malformed QcPDS in a critical qcStatements extension', () => {
+    const asn = AsnConvert.parse(toDer(UTF8_QC_PDS_LANGUAGE_CERTIFICATE_PEM), AsnCertificate)
+    const qcStatements = asn.tbsCertificate.extensions?.find((e) => e.extnID === '1.3.6.1.5.5.7.1.3')
+    if (!qcStatements) throw new Error('qcStatements extension missing')
+    qcStatements.critical = true
+
+    expect(() => parseCertificate(new Uint8Array(AsnConvert.serialize(asn)))).toThrow(
+      /Invalid statementInfo for QCStatement 0.4.0.1862.1.5/
     )
   })
 })
