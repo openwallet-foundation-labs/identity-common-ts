@@ -275,7 +275,7 @@ describe('App', () => {
     _sd: ['firstname'],
   }
 
-  beforeAll(() => server.listen({ onUnhandledRequest: 'warn' }))
+  beforeAll(() => server.listen({ onUnhandledFrame: 'warn' }))
 
   afterAll(() => server.close())
 

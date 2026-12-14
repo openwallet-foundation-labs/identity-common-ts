@@ -31,9 +31,11 @@ suite('StatusListCbor', () => {
       sl.getBitsPerStatus(),
       sl.aggregationUri
     )
-    // A decompressed list reads its statuses from its bytes until `statusList` decodes them
     expect(decompressed.statusList).toEqual(sl.statusList)
-    expect(sl).toStrictEqual(decompressed)
+    // The statuses are in a private field, which an equality of the two lists does not compare
+    expect(decompressed.encodeStatusListIntoByteArray()).toEqual(sl.encodeStatusListIntoByteArray())
+    expect(decompressed.getBitsPerStatus()).toBe(sl.getBitsPerStatus())
+    expect(decompressed.aggregationUri).toBe(sl.aggregationUri)
 
     const encoded = statusListCbor.encode()
     const fromEncoded = StatusListCbor.decode(encoded)

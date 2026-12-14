@@ -30,7 +30,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup NodeJS
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: "pnpm"
@@ -83,7 +83,7 @@ jobs:
       # Each group gets a release only when it was published, so a release branch doesn't touch the other groups' releases
       - name: Create Github Release
         if: "startsWith(github.event.head_commit.message, 'chore(release): new version') && contains(steps.changesets.outputs.published-packages, '\"name\":\"@owf/identity-common\"')"
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: identity-common-v${{ steps.get_version.outputs.current_package_version }}
           target_commitish: ${{ github.sha }}
@@ -93,7 +93,7 @@ jobs:
       # @sd-jwt/* packages are versioned separately from @owf/*, so they get their own tag prefix
       - name: Create SD-JWT Github Release
         if: "startsWith(github.event.head_commit.message, 'chore(release): new version') && contains(steps.changesets.outputs.published-packages, '\"name\":\"@sd-jwt/core\"')"
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: sd-jwt-v${{ steps.get_version.outputs.sd_jwt_package_version }}
           target_commitish: ${{ github.sha }}
@@ -103,7 +103,7 @@ jobs:
       # @owf/mdoc is versioned separately from the other @owf/* packages, so it gets its own tag prefix
       - name: Create mDOC Github Release
         if: "startsWith(github.event.head_commit.message, 'chore(release): new version') && contains(steps.changesets.outputs.published-packages, '\"name\":\"@owf/mdoc\"')"
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: mdoc-v${{ steps.get_version.outputs.mdoc_package_version }}
           target_commitish: ${{ github.sha }}
@@ -113,7 +113,7 @@ jobs:
       # dcql is versioned separately from the other packages, so it gets its own tag prefix
       - name: Create DCQL Github Release
         if: "startsWith(github.event.head_commit.message, 'chore(release): new version') && contains(steps.changesets.outputs.published-packages, '\"name\":\"dcql\"')"
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: dcql-v${{ steps.get_version.outputs.dcql_package_version }}
           target_commitish: ${{ github.sha }}
@@ -123,7 +123,7 @@ jobs:
       # @openid4vc/* packages are versioned separately from the other packages, so they get their own tag prefix
       - name: Create OpenID4VC Github Release
         if: "startsWith(github.event.head_commit.message, 'chore(release): new version') && contains(steps.changesets.outputs.published-packages, '\"name\":\"@openid4vc/oauth2\"')"
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: openid4vc-v${{ steps.get_version.outputs.openid4vc_package_version }}
           target_commitish: ${{ github.sha }}
@@ -148,7 +148,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup NodeJS
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: "pnpm"
