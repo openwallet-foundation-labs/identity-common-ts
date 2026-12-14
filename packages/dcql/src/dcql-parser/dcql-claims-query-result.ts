@@ -9,6 +9,7 @@ import {
   asNonEmptyArrayOrUndefined,
   DCQL_VALIDATION_CODES,
   DcqlNotDisclosed,
+  hasOwn,
   isNonEmptyArray,
   isObject,
   parseDcql,
@@ -42,9 +43,24 @@ const arrayIssue = (issue: z.core.$ZodIssue, array: unknown[]) => {
 
 const claimsPathNotFound = (message: string) => () => ({ code: DCQL_VALIDATION_CODES.CLAIMS_PATH_NOT_FOUND, message })
 
-// An object or array along the claims path pointer, which is missing when the value is of another type
-const zClaimObject = (shape: z.core.$ZodShape, message: string) =>
-  zMatch<Record<string, unknown>>(isObject, claimsPathNotFound(message)).pipe(z.object(shape))
+// An object or array along the claims path pointer, which is missing when the value is of another type.
+// OpenID4VP 1.0 Section 7.1.1: a key selects an element only if it exists, so only own properties are read: a key
+// inherited from `Object.prototype` (e.g. `constructor`) is not a claim. `z.object` is not used, as it reads inherited
+// properties and skips a `__proto__` key.
+const zClaimObject = (shape: Record<string, z.ZodType>, message: string) =>
+  zMatch<Record<string, unknown>>(isObject, claimsPathNotFound(message)).transform((value, payload) => {
+    const output: Record<string, unknown> = {}
+    for (const [key, schema] of Object.entries(shape)) {
+      const result = schema.safeParse(hasOwn(value, key) ? value[key] : undefined, { reportInput: true })
+      if (!result.success) {
+        payload.issues.push(...result.error.issues.map((issue) => nestedIssue(issue, [key])))
+        return z.NEVER
+      }
+      // A `__proto__` claim is set as a property, not as the prototype of the output
+      Object.defineProperty(output, key, { value: result.data, enumerable: true, writable: true, configurable: true })
+    }
+    return output
+  })
 const zClaimArray = (message: string) => zMatch<unknown[]>(Array.isArray, claimsPathNotFound(message))
 
 const getClaimParser = (path: Array<string | number | null>, values?: DcqlClaimsQuery.ClaimValue[]) =>

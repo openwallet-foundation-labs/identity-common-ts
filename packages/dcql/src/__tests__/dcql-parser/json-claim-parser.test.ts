@@ -193,4 +193,31 @@ describe('Json Claim Parser', () => {
       },
     ])
   })
+
+  // OpenID4VP 1.0 Section 7.1.1: a key that does not exist selects no element
+  it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+    'does not resolve %s inherited from Object.prototype as a claim',
+    (key) => {
+      for (const presentation of [false, true]) {
+        const parser = getJsonClaimParser({ path: ['address', key] }, { presentation, index: 0 })
+        const res = parser.safeParse(claimsPathPointerExample)
+
+        expect(res.error?.issues).toMatchObject([
+          { path: ['address', key], message: `Expected claim 'address'.'${key}' to be defined` },
+        ])
+      }
+    }
+  )
+
+  it('resolves an own __proto__ claim as a property and checks its values', () => {
+    const claims = JSON.parse('{"__proto__": "value"}')
+    const parser = getJsonClaimParser({ path: ['__proto__'], values: ['value'] }, { presentation: true, index: 0 })
+
+    const res = parser.parse(claims)
+    expect(Object.getPrototypeOf(res)).toBe(Object.prototype)
+    expect(Object.getOwnPropertyDescriptor(res, '__proto__')?.value).toEqual('value')
+
+    const mismatch = getJsonClaimParser({ path: ['__proto__'], values: ['other'] }, { presentation: true, index: 0 })
+    expect(mismatch.safeParse(claims).success).toBe(false)
+  })
 })
