@@ -4,7 +4,13 @@ import {
   Oauth2ServerErrorResponseError,
   zAuthorizationDetail,
 } from '@openid4vc/oauth2'
-import { addValidationIssue, parseWithSchema, validationErrorMessage, zNonEmptyString } from '@owf/identity-common'
+import {
+  addValidationIssue,
+  errorMessageValue,
+  parseWithSchema,
+  validationErrorMessage,
+  zNonEmptyString,
+} from '@owf/identity-common'
 import z from 'zod'
 import { zIssuerMetadataClaimsDescription } from './metadata/credential-issuer/z-claims-description'
 import type { CredentialConfigurationsSupportedWithFormats } from './metadata/credential-issuer/z-credential-issuer-metadata'
@@ -61,12 +67,17 @@ export function parseOpenid4vciAuthorizationDetails(
     )
   }
 
-  // OpenID4VCI 1.0 Section 5.1.1: locations scopes the authorization detail to a Credential Issuer.
-  const credentialIssuer = issuerMetadata.credentialIssuer.credential_issuer
-  if (parsedAuthorizationDetails.data.some(({ locations }) => locations && !locations.includes(credentialIssuer))) {
-    throw invalidAuthorizationDetails(
-      "Each 'authorization_details' entry with 'locations' must include the Credential Issuer Identifier"
-    )
+  // OpenID4VCI 1.0 Section 5.1.1: locations scopes the authorization detail to a Credential Issuer, and must be
+  // set to the Credential Issuer Identifier when the Credential Issuer metadata contains authorization_servers.
+  const { credential_issuer: credentialIssuer, authorization_servers } = issuerMetadata.credentialIssuer
+  for (const { locations } of parsedAuthorizationDetails.data) {
+    if (locations ? !locations.includes(credentialIssuer) : authorization_servers) {
+      throw invalidAuthorizationDetails(
+        authorization_servers
+          ? "Each 'authorization_details' entry must have 'locations' with the Credential Issuer Identifier"
+          : "Each 'authorization_details' entry with 'locations' must include the Credential Issuer Identifier"
+      )
+    }
   }
 
   return parsedAuthorizationDetails.data
@@ -94,7 +105,7 @@ export function getCredentialConfigurationsForAuthorizationDetails<
       )?.value
       if (!configuration) {
         throw invalidAuthorizationDetails(
-          `Credential configuration '${credential_configuration_id}' is not available for issuance`
+          `Credential configuration '${errorMessageValue(credential_configuration_id)}' is not available for issuance`
         )
       }
       return [credential_configuration_id, configuration]

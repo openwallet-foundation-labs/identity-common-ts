@@ -61,6 +61,41 @@ describe('OpenID4VCI authorization details', () => {
     expect(parseAuthorizationDetails(authorizationDetails)).toEqual(authorizationDetails)
   })
 
+  describe('with authorization_servers in the Credential Issuer metadata', () => {
+    const metadataWithAuthorizationServers = {
+      ...issuerMetadata,
+      credentialIssuer: { ...issuerMetadata.credentialIssuer, authorization_servers: ['https://auth.example.com'] },
+    }
+
+    // OpenID4VCI 1.0 Section 5.1.1: locations MUST be set to the Credential Issuer Identifier
+    test('parses an authorization detail located at this issuer', () => {
+      const authorizationDetails = [
+        {
+          type: 'openid_credential',
+          credential_configuration_id: 'employee',
+          locations: [issuerMetadata.credentialIssuer.credential_issuer],
+        },
+      ]
+
+      expect(parseOpenid4vciAuthorizationDetails(authorizationDetails, metadataWithAuthorizationServers)).toEqual(
+        authorizationDetails
+      )
+    })
+
+    test('rejects an authorization detail without locations', () => {
+      expect(() =>
+        parseOpenid4vciAuthorizationDetails(
+          [{ type: 'openid_credential', credential_configuration_id: 'employee' }],
+          metadataWithAuthorizationServers
+        )
+      ).toThrow(
+        expect.objectContaining({
+          errorResponse: expect.objectContaining({ error: Oauth2ErrorCodes.InvalidAuthorizationDetails }),
+        })
+      )
+    })
+  })
+
   test('returns undefined without authorization details', () => {
     expect(parseOpenid4vciAuthorizationDetails(undefined, issuerMetadata)).toBeUndefined()
   })
@@ -140,6 +175,21 @@ describe('OpenID4VCI authorization details', () => {
         errorResponse: expect.objectContaining({
           error: Oauth2ErrorCodes.InvalidAuthorizationDetails,
           error_description: "Credential configuration 'employee' is not available for issuance",
+        }),
+      })
+    )
+  })
+
+  test('escapes the credential configuration identifier in the error description', () => {
+    expect(() =>
+      getCredentialConfigurationsForAuthorizationDetails(
+        [{ type: 'openid_credential', credential_configuration_id: 'employee\nINFO forged log line' }],
+        credentialConfigurationsSupported
+      )
+    ).toThrow(
+      expect.objectContaining({
+        errorResponse: expect.objectContaining({
+          error_description: "Credential configuration 'employee\\nINFO forged log line' is not available for issuance",
         }),
       })
     )
