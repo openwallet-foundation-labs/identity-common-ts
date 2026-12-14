@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getJsonClaimParser } from '../../dcql-parser/dcql-claims-query-result.js'
+import type { DcqlClaimsQuery } from '../../dcql-query/m-dcql-claims-query.js'
 import { DcqlNotDisclosed } from '../../u-dcql.js'
 
 const claimsPathPointerExample = {
@@ -192,5 +193,24 @@ describe('Json Claim Parser', () => {
         message: "Expected any element in array 'nationalities'.0 to match, but the array is empty",
       },
     ])
+  })
+
+  // OpenID4VP 1.0 Section 7.1.1: null selects all elements of the array, so an empty array selects no claim
+  it.each<{ path: DcqlClaimsQuery.W3cAndSdJwtVc['path']; values?: string[]; claims: object }>([
+    { path: ['nationalities', null], values: ['DE'], claims: { nationalities: [] } },
+    { path: ['nationalities', null], claims: { nationalities: [] } },
+    { path: ['addresses', null, 'country'], claims: { addresses: [] } },
+  ])('fails for an empty array selected by null in $path', ({ path, values, claims }) => {
+    for (const presentation of [true, false]) {
+      const parser = getJsonClaimParser({ path, values }, { presentation, index: 0 })
+      const res = parser.safeParse(claims)
+
+      expect(res.error?.issues).toMatchObject([
+        {
+          path: [path[0]],
+          message: `Expected path '${path[0]}'.null to select at least one element, but the array is empty`,
+        },
+      ])
+    }
   })
 })

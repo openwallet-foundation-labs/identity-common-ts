@@ -133,6 +133,17 @@ export const getJsonClaimParser = (
 
   const itemParser = isLast ? claimParser : getJsonClaimParser(claimQuery, { ...ctx, index: index + 1 })
   return zArray.transform((value, payload) => {
+    // OpenID4VP 1.0 Section 7.1.1: null selects all elements, so an empty array selects no claim
+    if (value.length === 0) {
+      addDcqlIssue(
+        payload,
+        claimsPathNotFound(
+          `Expected path ${pathToString(claimQuery.path.slice(0, index + 1))} to select at least one element, but the array is empty`
+        )()
+      )
+      return z.NEVER
+    }
+
     const mapped = value.map((item) => itemParser.safeParse(item, { reportInput: true }))
 
     if (mapped.every((parsed) => !parsed.success)) {

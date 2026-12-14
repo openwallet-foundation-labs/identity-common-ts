@@ -2,7 +2,7 @@ import { assert, describe, expect, test } from 'vitest'
 import { DcqlPresentationResultError } from '../../dcql-error'
 import { DcqlPresentation } from '../../dcql-presentation/m-dcql-presentation'
 import { DcqlPresentationResult } from '../../dcql-presentation/m-dcql-presentation-result'
-import { DcqlQuery } from '../../dcql-query'
+import { type DcqlClaimsQuery, DcqlQuery } from '../../dcql-query'
 
 describe('DCQL presentation with claim sets', () => {
   test('Correctly handles a presentation with one credential but the query requested two', () => {
@@ -1235,5 +1235,40 @@ describe('DCQL presentation with a DCQL query', () => {
         ],
       })
     )
+  })
+})
+
+describe('DCQL presentation with an empty array selected by null', () => {
+  // OpenID4VP 1.0 Section 7.1.1: null selects all elements of the array, so an empty array selects no claim
+  const canBeSatisfied = (claims: DcqlClaimsQuery.W3cAndSdJwtVc[], data: object) =>
+    DcqlPresentationResult.fromDcqlPresentation(
+      {
+        pid: [
+          {
+            credential_format: 'dc+sd-jwt',
+            vct: 'urn:example:pid',
+            claims: { vct: 'urn:example:pid', ...data },
+            cryptographic_holder_binding: true,
+          },
+        ],
+      },
+      {
+        dcqlQuery: DcqlQuery.parse({
+          credentials: [{ id: 'pid', format: 'dc+sd-jwt', meta: { vct_values: ['urn:example:pid'] }, claims }],
+        }),
+      }
+    ).can_be_satisfied
+
+  test('is not satisfied by an empty array', () => {
+    expect(canBeSatisfied([{ path: ['nationalities', null], values: ['DE'] }], { nationalities: [] })).toBe(false)
+    expect(canBeSatisfied([{ path: ['nationalities', null] }], { nationalities: [] })).toBe(false)
+    expect(canBeSatisfied([{ path: ['addresses', null, 'country'] }], { addresses: [] })).toBe(false)
+  })
+
+  test('is satisfied by an array with a matching element', () => {
+    expect(canBeSatisfied([{ path: ['nationalities', null], values: ['DE'] }], { nationalities: ['FR', 'DE'] })).toBe(
+      true
+    )
+    expect(canBeSatisfied([{ path: ['nationalities', null], values: ['DE'] }], { nationalities: ['FR'] })).toBe(false)
   })
 })
