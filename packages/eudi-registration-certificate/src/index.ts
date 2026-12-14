@@ -55,6 +55,14 @@ export {
   mdocRegistrationCertificateExtension,
   openid4vpRegistrationCertificateVerifierInfo,
 } from './presentation-request'
+// Provided attestations
+export type {
+  OfferedCredentialConfiguration,
+  ProvidedAttestationsCode,
+  ProvidedAttestationsIssue,
+  ProvidedAttestationsResult,
+} from './provided-attestations'
+export { checkProvidedAttestations, PROVIDED_ATTESTATIONS_CODES } from './provided-attestations'
 // Error
 export { RegistrationCertificateValidationError } from './registration-certificate-error'
 // Schemas
