@@ -919,6 +919,26 @@ describe('LoTE Validator', () => {
 
       expect(validateLoteProfile(lote, LoteProfile.EuPubEaaProvidersList)).toMatchObject({ valid: true, issues: [] })
 
+      // One type besides the untyped services is still the same type for all
+      const [first, second] = lote.LoTE.TrustedEntitiesList?.map((e) => e.TrustedEntityServices[0]) ?? []
+      if (!first || !second) throw new Error('The PubEAA list has fewer than two services')
+      first.ServiceInformation.ServiceTypeIdentifier = 'http://uri.etsi.org/19602/SvcType/PubEAA/Issuance'
+      expect(validateLoteProfile(lote, LoteProfile.EuPubEaaProvidersList)).toMatchObject({ valid: true, issues: [] })
+
+      // Different types: a service without one has no type
+      second.ServiceInformation.ServiceTypeIdentifier = 'http://uri.etsi.org/19602/SvcType/PubEAA/Revocation'
+      const untyped = validateLoteProfile(lote, LoteProfile.EuPubEaaProvidersList)
+      expect(untyped.valid).toBe(false)
+      expect(untyped.issues.length).toBeGreaterThan(0)
+      expect(untyped.issues.map((issue) => issue.message)).toEqual(
+        untyped.issues.map(
+          () =>
+            'Profile EuPubEaaProvidersList: ServiceTypeIdentifier must be present when the services of the list are of different types'
+        )
+      )
+      delete first.ServiceInformation.ServiceTypeIdentifier
+      delete second.ServiceInformation.ServiceTypeIdentifier
+
       const information = lote.LoTE.TrustedEntitiesList?.[0]?.TrustedEntityServices[0]?.ServiceInformation
       if (!information) throw new Error('The PubEAA list has no service')
       information.ServiceTypeIdentifier = 'http://uri.etsi.org/19602/SvcType/PID/Issuance'
