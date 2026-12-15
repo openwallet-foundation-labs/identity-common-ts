@@ -1,6 +1,7 @@
 import {
   type CreateKeyAttestationJwtOptions,
   createKeyAttestationJwt,
+  parseKeyAttestationJwt,
   type VerifyKeyAttestationJwtOptions,
   verifyKeyAttestationJwt,
 } from '../../../key-attestation/key-attestation'
@@ -45,6 +46,11 @@ export interface VerifyCredentialRequestAttestationProofOptions extends Omit<Ver
 export async function verifyCredentialRequestAttestationProof(options: VerifyCredentialRequestAttestationProofOptions) {
   const { credentialConfiguration, ...keyAttestationOptions } = options
   const supportedProofType = getSupportedProofType(credentialConfiguration, 'attestation')
+  const { header } = parseKeyAttestationJwt({
+    keyAttestationJwt: keyAttestationOptions.keyAttestationJwt,
+    use: 'proof_type.attestation',
+  })
+  verifyProofSigningAlgSupported(supportedProofType, 'attestation', header.alg)
 
   const verificationResult = await verifyKeyAttestationJwt({
     ...keyAttestationOptions,
@@ -52,7 +58,6 @@ export async function verifyCredentialRequestAttestationProof(options: VerifyCre
     use: 'proof_type.attestation',
   })
 
-  verifyProofSigningAlgSupported(supportedProofType, 'attestation', verificationResult.header.alg)
   verifyBindingMethodSupported(credentialConfiguration, { method: 'jwk' })
 
   return verificationResult

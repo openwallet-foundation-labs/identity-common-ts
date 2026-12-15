@@ -16,7 +16,10 @@ import {
   createCredentialRequestJwtProof,
   verifyCredentialRequestJwtProof,
 } from '../../../formats/proof-type/jwt/jwt-proof-type'
-import { verifyBindingMethodSupported } from '../../../formats/proof-type/verify-proof-type-supported'
+import {
+  verifyBindingMethodSupported,
+  verifyProofSigningAlgSupported,
+} from '../../../formats/proof-type/verify-proof-type-supported'
 
 const credentialIssuer = 'https://credential-issuer.com'
 
@@ -106,9 +109,9 @@ describe('verifying credential request proofs against the credential configurati
       await expect(
         verifyJwtProof(didProof, { cryptographic_binding_methods_supported: ['did:jwk'] })
       ).resolves.toBeDefined()
-      await expect(
-        verifyJwtProof(didProof, { cryptographic_binding_methods_supported: ['did'] })
-      ).resolves.toBeDefined()
+      await expect(verifyJwtProof(didProof, { cryptographic_binding_methods_supported: ['did'] })).rejects.toThrow(
+        "Proof key binding method 'did:jwk' is not supported for the credential configuration"
+      )
       await expect(
         verifyJwtProof(didProof, { cryptographic_binding_methods_supported: ['did:key', 'jwk'] })
       ).rejects.toThrow("Proof key binding method 'did:jwk' is not supported for the credential configuration")
@@ -161,6 +164,24 @@ describe('verifying credential request proofs against the credential configurati
       ).rejects.toThrow("Proof signing alg value 'ES256' is not supported for proof type 'attestation'")
     })
 
+    test('checks the attestation alg before verifying its signature', async () => {
+      await expect(
+        verifyCredentialRequestAttestationProof({
+          callbacks: {
+            ...callbacks,
+            verifyJws: async () => {
+              throw new Error('signature verified')
+            },
+          },
+          keyAttestationJwt: attestationProof,
+          expectedNonce: 'nonce',
+          credentialConfiguration: {
+            proof_types_supported: { attestation: { proof_signing_alg_values_supported: ['EdDSA'] } },
+          },
+        })
+      ).rejects.toThrow("Proof signing alg value 'ES256' is not supported for proof type 'attestation'")
+    })
+
     test('rejects an attestation proof when only did binding methods are supported', async () => {
       await expect(verifyAttestationProof({ cryptographic_binding_methods_supported: ['did:key'] })).rejects.toThrow(
         "Proof key binding method 'jwk' is not supported for the credential configuration"
@@ -183,6 +204,28 @@ describe('verifying credential request proofs against the credential configurati
       expect(() =>
         verifyBindingMethodSupported({}, { method: 'x5c', alg: 'ES256', x5c: ['certificate'] })
       ).not.toThrow()
+    })
+
+    test('escapes and cuts off untrusted values in the error description', () => {
+      expect(() =>
+        verifyProofSigningAlgSupported(
+          { proof_signing_alg_values_supported: ['ES256'] },
+          'jwt',
+          `ES256\nfake log line${'a'.repeat(300)}`
+        )
+      ).toThrow(
+        expect.objectContaining({
+          errorResponse: expect.objectContaining({
+            error_description: `Proof signing alg value 'ES256\\nfake log line${'a'.repeat(181)}...' is not supported for proof type 'jwt' in the credential configuration`,
+          }),
+        })
+      )
+      expect(() =>
+        verifyBindingMethodSupported(
+          { cryptographic_binding_methods_supported: ['did:key'] },
+          { method: 'did', alg: 'ES256', didUrl: 'did:ke\ry:z6Mk#0' }
+        )
+      ).toThrow("Proof key binding method 'did:ke\\ry' is not supported for the credential configuration")
     })
 
     test('throws an invalid_proof error response', () => {
