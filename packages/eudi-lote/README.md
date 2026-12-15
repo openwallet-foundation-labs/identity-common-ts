@@ -301,6 +301,8 @@ Type assertion that throws `LoteValidationError`, a `ValidationError` of `@owf/i
 
 Validates a LoTE document against a known LoTE Profile, such as EU PID Providers List, mDL Providers List, etc. Returns `{ valid, issues }` like `validateLote`. A document whose `LoTEType` matches none of the profiles gets an `unexpected_lote_type` issue for each profile.
 
+`LoteProfile.EuEaaProvidersList` is not an ETSI profile. ETSI TS 119 602 V1.1.1 defines no EAA providers list: Annex C.2 registers no list type, status determination approach or scheme rules for it, and the profile annexes no service types. The profile uses identifiers of this library (`http://uri.etsi.org/19602/LoTEType/EUEAAProvidersList`, `http://uri.etsi.org/19602/EAAProvidersList/StatusDetn/EU`, `http://uri.etsi.org/19602/EAAProvidersList/schemerules/EU`, `http://uri.etsi.org/19602/SvcType/EAA/Issuance` and `.../Revocation`), so an EAA list published with other identifiers doesn't match it. Use `validateLote` for such lists.
+
 When valid, the result has the LoTEType of the profile the document matches as `loteType`, and the document as `lote`, typed as the `LoteProfileDocument` of that profile: its `LoTEType`, `ServiceTypeIdentifier` and `ServiceStatus` are the values the profile allows. Check `valid` and then `loteType` to narrow `lote` to one profile.
 
 ```typescript
