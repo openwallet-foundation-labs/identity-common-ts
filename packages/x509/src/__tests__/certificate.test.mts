@@ -1,6 +1,8 @@
 import { digest } from '@owf/crypto'
 import { base64 } from '@owf/identity-common'
+import { QCStatement, QCStatements } from '@peculiar/asn1-x509-qualified'
 import { describe, expect, it } from 'vitest'
+import { QC_STATEMENTS } from '../constants'
 import {
   ATTRIBUTE_TYPES,
   assembleCertificate,
@@ -16,8 +18,14 @@ import {
   verifyCertificateSignature,
   X509Error,
 } from '../index'
+import { parseQcStatements } from '../qc-statements'
 import { generateSubjectKey, webCryptoSigner, webCryptoVerifier } from './crypto.mjs'
-import { CA_CERTIFICATE_PEM, CA_PRIVATE_JWK, OPENSSL_LEAF_CERTIFICATE_PEM } from './fixtures.mjs'
+import {
+  CA_CERTIFICATE_PEM,
+  CA_PRIVATE_JWK,
+  OPENSSL_LEAF_CERTIFICATE_PEM,
+  QC_PDS_UTF8_LANGUAGE_CERTIFICATE_PEM,
+} from './fixtures.mjs'
 
 describe('parseCertificate', () => {
   const cert = parseCertificate(OPENSSL_LEAF_CERTIFICATE_PEM)
@@ -68,12 +76,44 @@ describe('parseCertificate', () => {
     expect(cert.subjectKeyIdentifier).toMatch(/^[0-9a-f]{40}$/)
     expect(cert.qcStatements).toEqual({
       statementIds: ['0.4.0.1862.1.1', '0.4.0.1862.1.6'],
+      invalidStatementIds: [],
       qcCompliance: true,
       qcSSCD: false,
       qcTypes: ['eseal'],
       pds: [],
       legislationCountries: [],
     })
+  })
+
+  // ETSI EN 319 412-5 Section 4.3.4, RFC 5280 Section 4.2
+  it('skips a malformed QC statement in a non-critical extension', () => {
+    const signer = parseCertificate(QC_PDS_UTF8_LANGUAGE_CERTIFICATE_PEM)
+
+    expect(signer.subject.rfc4514).toContain('CN=Common Codes GmbH')
+    expect(signer.extensions.find((e) => e.oid === QC_STATEMENTS.extension)?.critical).toBe(false)
+    expect(signer.qcStatements).toEqual({
+      statementIds: [QC_STATEMENTS.qcCompliance, QC_STATEMENTS.qcSSCD, QC_STATEMENTS.qcPDS, QC_STATEMENTS.qcType],
+      invalidStatementIds: [QC_STATEMENTS.qcPDS],
+      qcCompliance: true,
+      qcSSCD: true,
+      qcTypes: ['eseal'],
+      pds: [],
+      legislationCountries: [],
+    })
+  })
+
+  it('rejects a malformed QC statement in a critical extension', () => {
+    const malformedPds = Object.assign(new QCStatement(), {
+      statementId: QC_STATEMENTS.qcPDS,
+      statementInfo: new Uint8Array([0x0c, 0x02, 0x44, 0x45]).buffer,
+    })
+    const statements = new QCStatements([malformedPds])
+
+    expect(parseQcStatements(statements).invalidStatementIds).toEqual([QC_STATEMENTS.qcPDS])
+    expect(() => parseQcStatements(statements, true)).toThrow(X509Error)
+    expect(() => parseQcStatements(statements, true)).toThrow(
+      `Invalid statementInfo for QCStatement ${QC_STATEMENTS.qcPDS}`
+    )
   })
 
   it('parses a CA certificate', () => {
