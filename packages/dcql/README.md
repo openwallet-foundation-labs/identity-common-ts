@@ -182,6 +182,8 @@ const presentationQueryResult = DcqlPresentationResult.fromDcqlPresentation(pres
 })
 ```
 
+Don't pass it for presentations whose undisclosed array elements were removed: a wallet asked for `['nationalities', 1]` discloses only that element, which is then at index 0, so the strict check would reject a valid presentation.
+
 `DcqlQuery.query`, which matches credentials before they are presented, always checks the element at the index.
 
 ## Dependencies
