@@ -461,7 +461,9 @@ export async function validateOpenid4vpClientId(
       })
     }
 
-    const [did] = jar.signer.didUrl.split('#')
+    // The key can be named by a path, query or fragment (DID Core Section 3.2, OpenID4VP 1.0 Section 5.9.3)
+    const didEnd = jar.signer.didUrl.search(/[/?#]/)
+    const did = didEnd === -1 ? jar.signer.didUrl : jar.signer.didUrl.slice(0, didEnd)
     if (clientIdIdentifier !== did) {
       throw new Oauth2ServerErrorResponseError({
         error: Oauth2ErrorCodes.InvalidRequest,
