@@ -106,7 +106,10 @@ export interface QcStatements {
   qcSSCD: boolean
   /** Known QcType values; unknown type OIDs are returned as-is */
   qcTypes: (QcType | string)[]
-  /** PKI disclosure statements */
+  /**
+   * PKI disclosure statements. Empty when a non-critical extension holds a malformed QcPDS,
+   * whose id is still listed in `statementIds`.
+   */
   pds: { url: string; language: string }[]
   /** QcCClegislation country codes */
   legislationCountries: string[]

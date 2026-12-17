@@ -21,8 +21,12 @@ function statementInfo<T>(statement: QCStatement, type: new () => T): T {
   }
 }
 
-/** Convert a decoded QCStatements extension (RFC 3739, ETSI EN 319 412-5). */
-export function parseQcStatements(statements: QCStatements): QcStatements {
+/**
+ * Convert a decoded QCStatements extension (RFC 3739, ETSI EN 319 412-5).
+ *
+ * @param critical whether the extension is marked critical
+ */
+export function parseQcStatements(statements: QCStatements, critical: boolean): QcStatements {
   const result: QcStatements = {
     statementIds: [],
     qcCompliance: false,
@@ -47,11 +51,22 @@ export function parseQcStatements(statements: QCStatements): QcStatements {
           result.qcTypes.push(QC_TYPE_BY_OID.get(oid) ?? oid)
         }
         break
-      case QC_STATEMENTS.qcPDS:
-        for (const { url, language } of statementInfo(statement, QcEuPDS)) {
+      case QC_STATEMENTS.qcPDS: {
+        // A QcPDS only points to disclosure statements and no check depends on it, so in a
+        // non-critical extension a malformed one (e.g. a UTF8String instead of the PrintableString
+        // language of ETSI EN 319 412-5 Section 4.3.4) is ignored, as RFC 5280 Section 4.2 allows.
+        let pds: QcEuPDS
+        try {
+          pds = statementInfo(statement, QcEuPDS)
+        } catch (error) {
+          if (critical) throw error
+          break
+        }
+        for (const { url, language } of pds) {
           result.pds.push({ url, language })
         }
         break
+      }
       case QC_STATEMENTS.qcCClegislation:
         result.legislationCountries.push(...statementInfo(statement, QcCClegislation))
         break
