@@ -1,5 +1,20 @@
 # @owf/eudi-access-certificate
 
+## 0.9.0
+
+### Minor Changes
+
+- 5310b14: An access certificate of a natural person is invalid without a semantic identifier `serialNumber` (ETSI TS 119 475 GEN-5.1.5-01). `missing_serial_number` and `invalid_serial_number` are errors instead of warnings.
+  
+  **Breaking:** `getAccessCertificateSubjectIdentifier` throws where it returned `undefined`, and creating a certificate for a natural person requires such a `serialNumber`.
+
+### Patch Changes
+
+- c4d856b: `validateAccessCertificate` accepts `acceptedPolicyOids: 'any'`, which accepts any certificate policy OID as the TSP allocated OID that ETSI TS 119 411-8 GEN-6.6.1-03 allows. Use it when the holder of a certificate checks its profile without knowing which OIDs its TSP allocates. A certificate without any policy OID is still rejected, and without the option only the TS 119 411-8 OIDs and the listed OIDs are accepted.
+- Updated dependencies [620dce6]
+  - @owf/identity-common@0.9.1
+  - @owf/x509@0.9.1
+
 ## 0.8.0
 
 ### Minor Changes

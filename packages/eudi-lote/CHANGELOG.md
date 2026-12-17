@@ -1,5 +1,13 @@
 # @owf/eudi-lote
 
+## 0.9.0
+
+### Patch Changes
+
+- Updated dependencies [620dce6]
+  - @owf/identity-common@0.9.1
+  - @owf/crypto@0.9.1
+
 ## 0.8.0
 
 ### Patch Changes

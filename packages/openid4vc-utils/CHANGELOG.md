@@ -1,5 +1,12 @@
 # @openid4vc/utils
 
+## 0.12.0
+
+### Patch Changes
+
+- Updated dependencies [620dce6]
+  - @owf/identity-common@0.9.1
+
 ## 0.11.0
 
 ### Patch Changes
