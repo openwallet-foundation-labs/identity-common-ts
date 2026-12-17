@@ -1,5 +1,12 @@
 import { type FetchHeaders, URL } from '@openid4vc/utils'
-import { base64url, dateToSeconds, IdentityError, type OrPromise, parseWithErrorHandling } from '@owf/identity-common'
+import {
+  base64url,
+  dateToSeconds,
+  errorMessageValue,
+  IdentityError,
+  type OrPromise,
+  parseWithErrorHandling,
+} from '@owf/identity-common'
 import {
   calculateJwkThumbprint,
   type DecodeJwtResult,
@@ -107,7 +114,8 @@ export interface DpopVerificationOptions {
   /**
    * Allowed dpop signing alg values. If not provided
    * any alg values are allowed and it's up to the `verifyJwsCallback`
-   * to handle the alg.
+   * to handle the alg. The token, pushed authorization and authorization challenge
+   * request verification default to `dpop_signing_alg_values_supported` of the authorization server metadata.
    */
   allowedSigningAlgs?: string[]
 
@@ -196,7 +204,7 @@ export async function verifyDpopJwt(options: VerifyDpopJwtOptions) {
 
     if (options.allowedSigningAlgs && !options.allowedSigningAlgs.includes(header.alg)) {
       throw new Oauth2Error(
-        `dpop jwt uses alg value '${header.alg}' but allowed dpop signging alg values are ${options.allowedSigningAlgs.join(', ')}.`
+        `dpop jwt uses alg value '${errorMessageValue(header.alg)}' but allowed dpop signging alg values are ${options.allowedSigningAlgs.join(', ')}.`
       )
     }
 
