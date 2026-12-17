@@ -382,6 +382,27 @@ const trustedEntitiesListRefinement =
         }
       })
     })
+
+    // TS 119 602 6.6.0 NOTE 2: a service without ServiceTypeIdentifier means that all services of
+    // the list are of the same type, so the list can't also have services of different types
+    const services = (LoTE.TrustedEntitiesList ?? []).flatMap((entity, index) =>
+      entity.TrustedEntityServices.map((service, serviceIndex) => ({
+        type: service.ServiceInformation.ServiceTypeIdentifier,
+        path: ['LoTE', 'TrustedEntitiesList', index.toString(), 'TrustedEntityServices', serviceIndex.toString()],
+      }))
+    )
+    const types = new Set(services.flatMap(({ type }) => (type === undefined ? [] : [type])))
+    if (types.size > 1) {
+      for (const { type, path } of services) {
+        if (type !== undefined) continue
+        addValidationIssue(ctx, {
+          code: 'missing_value',
+          message: 'ServiceTypeIdentifier must be present when the services of the list are of different types',
+          path: [...path, 'ServiceInformation', 'ServiceTypeIdentifier'],
+          context: { expected: [...types].join(' or ') },
+        })
+      }
+    }
   }
 
 type ProfileDefinition = {
@@ -568,9 +589,12 @@ export const createProfileSchema = <const D extends ProfileDefinition, M extends
   const serviceTypeIdentifiers = entities.serviceTypeIdentifiers as D['entities']['serviceTypeIdentifiers']
   const service = zTrustedEntityService.extend({
     ServiceInformation: zServiceInformation.extend({
-      ServiceTypeIdentifier: z.enum(serviceTypeIdentifiers, {
-        error: `ServiceTypeIdentifier must be one of the following: ${serviceTypeIdentifiers.join(', ')}`,
-      }),
+      // TS 119 602 6.6.0 NOTE 2: without it, all services of the list are of the same type
+      ServiceTypeIdentifier: z
+        .enum(serviceTypeIdentifiers, {
+          error: `ServiceTypeIdentifier must be one of the following: ${serviceTypeIdentifiers.join(', ')}`,
+        })
+        .optional(),
       ServiceStatus: entities.serviceStatus[mode] as D['entities']['serviceStatus'][M],
     }),
   })
