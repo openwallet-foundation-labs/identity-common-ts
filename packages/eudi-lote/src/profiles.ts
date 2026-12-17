@@ -172,6 +172,7 @@ export const LOTE_TYPES = {
   EuWalletProvidersList: 'http://uri.etsi.org/19602/LoTEType/EUWalletProvidersList',
   EuWrpacProvidersList: 'http://uri.etsi.org/19602/LoTEType/EUWRPACProvidersList',
   EuWrprcProvidersList: 'http://uri.etsi.org/19602/LoTEType/EUWRPRCProvidersList',
+  /** Not an ETSI identifier: TS 119 602 V1.1.1 Annex C.2.1 registers no EAA providers list type */
   EuEaaProvidersList: 'http://uri.etsi.org/19602/LoTEType/EUEAAProvidersList',
   EuPubEaaProvidersList: 'http://uri.etsi.org/19602/LoTEType/EUPubEAAProvidersList',
   MdlProvidersList: 'http://trust.ec.europa.eu/lists/mDL/mDLProvidersListType',
@@ -487,6 +488,9 @@ export const profileDefinitions = {
     },
   },
 
+  // Not an ETSI profile. TS 119 602 V1.1.1 defines no EAA providers list: Annex C.2 registers no
+  // list type, status determination approach or scheme rules for it, and Annexes D to I no
+  // service types. These identifiers are this library's own, not ones a published list uses.
   EuEaaProvidersList: {
     list: {
       loteType: LOTE_TYPES.EuEaaProvidersList,
@@ -602,6 +606,10 @@ export const zEuPidProvidersList = createProfileSchema(profileDefinitions.EuPidP
 export const zEuWalletProvidersList = createProfileSchema(profileDefinitions.EuWalletProvidersList)
 export const zEuWrpacProvidersList = createProfileSchema(profileDefinitions.EuWrpacProvidersList)
 export const zEuWrprcProvidersList = createProfileSchema(profileDefinitions.EuWrprcProvidersList)
+/**
+ * The schema of the EAA Providers List profile. Not defined by ETSI TS 119 602 V1.1.1: its
+ * identifiers are this library's own (see `LoteProfile.EuEaaProvidersList`).
+ */
 export const zEuEaaProvidersList = createProfileSchema(profileDefinitions.EuEaaProvidersList)
 export const zEuPubEaaProvidersList = createProfileSchema(profileDefinitions.EuPubEaaProvidersList)
 export const zMdlProvidersList = createProfileSchema(profileDefinitions.MdlProvidersList)
