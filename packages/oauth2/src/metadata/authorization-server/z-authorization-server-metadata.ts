@@ -1,5 +1,5 @@
 import { zHttpsUrl } from '@openid4vc/utils'
-import { addValidationIssue } from '@owf/identity-common'
+import { addValidationIssue, zNonEmptyString } from '@owf/identity-common'
 import { zJwsAlg } from '@owf/jose'
 import z from 'zod'
 
@@ -20,6 +20,9 @@ export const zAuthorizationServerMetadata = z
     authorization_endpoint: z.optional(zHttpsUrl),
     jwks_uri: z.optional(zHttpsUrl),
     grant_types_supported: z.optional(z.array(z.string())),
+
+    // RFC 9396
+    authorization_details_types_supported: z.optional(z.array(zNonEmptyString)),
 
     // RFC7636
     code_challenge_methods_supported: z.optional(z.array(z.string())),

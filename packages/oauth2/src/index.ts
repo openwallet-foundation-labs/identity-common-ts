@@ -133,6 +133,12 @@ export {
 } from './client-authentication'
 // TODO: should we move this to oauth2-utils?
 export { isJwkInSet } from './common/jwk/jwks'
+export {
+  type AuthorizationDetail,
+  type AuthorizationDetails,
+  zAuthorizationDetail,
+  zAuthorizationDetails,
+} from './common/z-authorization-details'
 export type { RequestLike } from './common/z-common'
 export {
   Oauth2ErrorCodes,
