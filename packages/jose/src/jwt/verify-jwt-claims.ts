@@ -189,7 +189,7 @@ export function verifyJwtClaims(
     }
   }
 
-  if (issues.issues.length) throw new JoseValidationError(errorMessage, issues.issues)
+  if (issues.issues.length) throw new JoseValidationError(errorMessage, { issues: issues.issues })
 }
 
 /** A required claim is absent. A claim is reported once, however many checks need it. */

@@ -285,6 +285,32 @@ describe('Correctly parses the client identifier', () => {
       })
     })
 
+    // `kid` can name a key of the DID by a path, query or fragment (DID Core Section 3.2, OpenID4VP 1.0 Section 5.9.3)
+    test.each(['did:example:123/keys/1', 'did:example:123?key=1', 'did:example:123#key-1'])(
+      `accepts client id prefix 'decentralized_identifier' signed with the key '%s'`,
+      async (didUrl) => {
+        const client = await validateOpenid4vpClientId({
+          jar: {
+            signer: {
+              method: 'did',
+              didUrl,
+              // @ts-expect-error
+              publicJwk: { kid: didUrl },
+            },
+          },
+          authorizationRequestPayload: {
+            response_mode: 'direct_post',
+            client_id: 'decentralized_identifier:did:example:123',
+            nonce: 'nonce',
+            response_type: 'vp_token',
+          },
+          callbacks,
+        })
+
+        expect(client).toMatchObject({ identifier: 'did:example:123', didUrl })
+      }
+    )
+
     test(`correctly handles client id prefix 'x509_san_dns'`, async () => {
       const client = await validateOpenid4vpClientId({
         // @ts-expect-error

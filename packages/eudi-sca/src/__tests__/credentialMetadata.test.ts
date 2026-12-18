@@ -146,7 +146,7 @@ suite('fetch credential metadata', () => {
       HttpResponse.text(credentialMetadataJwt)
     )
   )
-  beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+  beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
   afterAll(() => server.close())
 
   // Expired metadata, with the transaction data types shown for SCA consent, could be replayed by whoever serves it

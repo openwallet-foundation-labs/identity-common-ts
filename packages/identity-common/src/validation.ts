@@ -1,4 +1,4 @@
-import { errorMessageValue, IdentityError } from './identity-error'
+import { errorMessageValue } from './identity-error'
 
 /**
  * A common shape for the outcome of a validation, so the validators of different packages
@@ -47,6 +47,11 @@ export interface ValidationResult<Issue = ValidationIssue> {
  * every package. Each comes with the context in {@link ValidationIssueContexts}.
  */
 export const VALIDATION_CODES = {
+  /**
+   * An external resource the check needs could not be fetched, e.g. a status list, with what was fetched and how it
+   * failed as context. Not about the validated value: a retry may succeed
+   */
+  FETCH_FAILED: 'fetch_failed',
   /** `typ` is missing or not one of the expected media types */
   INVALID_TYP: 'invalid_typ',
   /** The validity period has ended, e.g. `exp` or `notAfter` is in the past */
@@ -66,6 +71,11 @@ export const VALIDATION_CODES = {
   INVALID_CRIT: 'invalid_crit',
   /** `crit` lists a header parameter the recipient does not understand (RFC 7515 section 4.1.11) */
   UNSUPPORTED_CRIT: 'unsupported_crit',
+  /**
+   * A value or feature the library does not implement, which may be valid elsewhere, e.g. a credential format, with
+   * the `supported` values as context when there is a list of them
+   */
+  UNSUPPORTED: 'unsupported',
 } as const
 
 /** A code of {@link VALIDATION_CODES} */
@@ -99,6 +109,18 @@ export type SchemaValidationCode = (typeof SCHEMA_VALIDATION_CODES)[keyof typeof
 
 /** The context of the issues with a code of {@link VALIDATION_CODES} or {@link SCHEMA_VALIDATION_CODES} */
 export interface ValidationIssueContexts {
+  fetch_failed: {
+    /** What was fetched, the `type` a fetch callback gets, e.g. `statusList` */
+    type: string
+    url: string
+    /**
+     * How the fetch failed: the request itself (e.g. DNS, connection or timeout), an error `status`, a response
+     * larger than its limit, or one that is not of the expected content type
+     */
+    failure: 'request' | 'status' | 'too_large' | 'content_type'
+    /** The HTTP status of the response, for the failure `status` */
+    status?: number
+  }
   invalid_typ: { expected: string[]; actual: unknown }
   expired: { expiredAt: Date }
   not_yet_valid: { validFrom: Date }
@@ -107,6 +129,7 @@ export interface ValidationIssueContexts {
   /** The header parameter that `crit` lists, when the issue is about one */
   invalid_crit: { parameter?: string }
   unsupported_crit: { parameter: string; understood: string[] }
+  unsupported: { supported?: unknown[] }
   missing_value: { expected: string }
   invalid_type: { expected: string }
   /**
@@ -299,30 +322,4 @@ export function prefixIssuePaths<Issue extends ValidationIssue>(
     path: [prefix, ...issue.path],
     ...(issue.pathLabels ? { pathLabels: [prefix, ...issue.pathLabels] } : {}),
   }))
-}
-
-/**
- * Thrown when a value does not validate, with the `issues` of the validation. The message
- * lists the errors among them, see {@link validationErrorMessage}.
- */
-export class ValidationError<Issue extends ValidationIssue = ValidationIssue> extends IdentityError {
-  readonly issues: Issue[]
-
-  constructor(message: string, issues: Issue[]) {
-    super(validationErrorMessage(message, issues))
-    this.issues = issues
-  }
-
-  /**
-   * The first issue with `code`, typed by its code, or `undefined` when there is none
-   *
-   * @example
-   * ```typescript
-   * const expired = error.findIssue('expired')
-   * if (expired) console.log(expired.context.expiredAt)
-   * ```
-   */
-  findIssue<Code extends Issue['code']>(code: Code): (Issue & { code: Code }) | undefined {
-    return this.issues.find((issue): issue is Issue & { code: Code } => issue.code === code)
-  }
 }

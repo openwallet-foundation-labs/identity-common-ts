@@ -34,7 +34,7 @@ export function decodeExtension<T>(
   try {
     return AsnConvert.parse(toArrayBuffer(extension.value), type)
   } catch (error) {
-    throw new X509Error(`Invalid ${name} extension`, error)
+    throw new X509Error(`Invalid ${name} extension`, { cause: error })
   }
 }
 

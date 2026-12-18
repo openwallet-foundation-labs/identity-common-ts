@@ -39,7 +39,7 @@ const x5tOf = async (cert: Uint8Array) => [
 // covered by the tests of `getIntegrityProtectedX5Chain` in @owf/cose.
 suite('verifyStatusListToken with an x5chain in the unprotected header', () => {
   const server = setupServer()
-  beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+  beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
   afterEach(() => server.resetHandlers())
   afterAll(() => server.close())
 
@@ -230,7 +230,7 @@ suite('verifyStatusListToken with an entry that is not Valid', () => {
 // accepted as a fallback, to the same rules.
 suite('verifyStatusListToken with a status list in JWT format', () => {
   const server = setupServer()
-  beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+  beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
   afterEach(() => server.resetHandlers())
   afterAll(() => server.close())
 
@@ -482,7 +482,7 @@ suite('verifyIdentifierListToken with a response larger than its limit', () => {
 // The Multipaz test issuer signs its identifier list with it.
 suite('revocation lists signed with ESP256', () => {
   const server = setupServer()
-  beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+  beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
   afterEach(() => server.resetHandlers())
   afterAll(() => server.close())
 

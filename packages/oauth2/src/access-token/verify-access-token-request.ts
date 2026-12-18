@@ -154,7 +154,13 @@ export async function verifyPreAuthorizedCodeAccessTokenRequest(
   await verifyAccessTokenRequestPkce(options.pkce, options.accessTokenRequest, options.callbacks)
 
   const dpopResult = options.dpop
-    ? await verifyAccessTokenRequestDpop(options.dpop, options.request, options.callbacks, options.now)
+    ? await verifyAccessTokenRequestDpop(
+        options.dpop,
+        options.authorizationServerMetadata,
+        options.request,
+        options.callbacks,
+        options.now
+      )
     : undefined
 
   const clientAttestationResult = options.clientAttestation
@@ -251,7 +257,13 @@ export async function verifyAuthorizationCodeAccessTokenRequest(
   await verifyAccessTokenRequestPkce(options.pkce, options.accessTokenRequest, options.callbacks)
 
   const dpopResult = options.dpop
-    ? await verifyAccessTokenRequestDpop(options.dpop, options.request, options.callbacks, options.now)
+    ? await verifyAccessTokenRequestDpop(
+        options.dpop,
+        options.authorizationServerMetadata,
+        options.request,
+        options.callbacks,
+        options.now
+      )
     : undefined
 
   const clientAttestationResult = options.clientAttestation
@@ -328,7 +340,13 @@ export async function verifyRefreshTokenAccessTokenRequest(
   await verifyAccessTokenRequestPkce(options.pkce, options.accessTokenRequest, options.callbacks)
 
   const dpopResult = options.dpop
-    ? await verifyAccessTokenRequestDpop(options.dpop, options.request, options.callbacks, options.now)
+    ? await verifyAccessTokenRequestDpop(
+        options.dpop,
+        options.authorizationServerMetadata,
+        options.request,
+        options.callbacks,
+        options.now
+      )
     : undefined
 
   const clientAttestationResult = options.clientAttestation
@@ -391,7 +409,13 @@ export async function verifyClientCredentialsAccessTokenRequest(
   options: VerifyClientCredentialsAccessTokenRequestOptions
 ): Promise<VerifyAccessTokenRequestReturn> {
   const dpopResult = options.dpop
-    ? await verifyAccessTokenRequestDpop(options.dpop, options.request, options.callbacks, options.now)
+    ? await verifyAccessTokenRequestDpop(
+        options.dpop,
+        options.authorizationServerMetadata,
+        options.request,
+        options.callbacks,
+        options.now
+      )
     : undefined
 
   const clientAttestationResult = options.clientAttestation
@@ -533,6 +557,7 @@ function assertConfirmationKeyMatchesDpopKey(confirmationJwkThumbprint: string, 
 
 async function verifyAccessTokenRequestDpop(
   options: VerifyAccessTokenRequestDpop,
+  authorizationServerMetadata: AuthorizationServerMetadata,
   request: RequestLike,
   callbacks: Pick<CallbackContext, 'verifyJws' | 'hash'>,
   now?: Date
@@ -550,7 +575,7 @@ async function verifyAccessTokenRequestDpop(
     callbacks,
     dpopJwt: options.jwt,
     request,
-    allowedSigningAlgs: options.allowedSigningAlgs,
+    allowedSigningAlgs: options.allowedSigningAlgs ?? authorizationServerMetadata.dpop_signing_alg_values_supported,
     expectedJwkThumbprint: options.expectedJwkThumbprint,
     expectedNonce: options.expectedNonce,
     maxProofAgeSeconds: options.maxProofAgeSeconds,

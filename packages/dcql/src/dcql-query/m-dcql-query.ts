@@ -63,7 +63,7 @@ export namespace DcqlQuery {
   /**
    * @deprecated `parse` checks that the credential query ids are unique and that the credential sets
    * only refer to them, and that the claim sets only refer to claims of their credential query.
-   * @throws {DcqlParseError} with the `issues` of the query
+   * @throws {DcqlValidationError} with the `issues` of the query
    */
   export const validate = (dcqlQuery: Output) => {
     parse(dcqlQuery)
@@ -75,7 +75,7 @@ export namespace DcqlQuery {
   /**
    * Parse a DCQL query
    *
-   * @throws {DcqlParseError} with the `issues` of the input when it is not a DCQL query
+   * @throws {DcqlValidationError} with the `issues` of the input when it is not a DCQL query
    */
   export const parse = (input: Input): Output => {
     return parseWithIssues(zModel, input, 'DCQL query')

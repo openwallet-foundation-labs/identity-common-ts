@@ -74,8 +74,11 @@ export const REGISTRATION_CERTIFICATE_VALIDATION_CODES = {
   ACCESS_CERTIFICATE_IDENTITY_MISMATCH: 'access_certificate_identity_mismatch',
   /** The signature does not verify, or the verification callback does not trust its signer (GEN-5.2.1-03) */
   INVALID_SIGNATURE: 'invalid_signature',
-  /** The status list cannot be fetched, so no statement about the status can be made (clause 6.2.6) */
-  STATUS_LIST_UNAVAILABLE: 'status_list_unavailable',
+  /**
+   * The status list cannot be fetched, with what failed as context, so no statement about the status can be made
+   * (clause 6.2.6)
+   */
+  FETCH_FAILED: VALIDATION_CODES.FETCH_FAILED,
   /** The status list does not verify, so no statement about the status can be made (clause 6.2.6) */
   INVALID_STATUS_LIST: 'invalid_status_list',
   /** The status list holds a status other than valid, with the `status` as context (REV-6.2.6.2-04) */
@@ -117,7 +120,7 @@ export function validationError(
     RegistrationCertificateValidationContexts
   >()
   issues.add(issue)
-  return new RegistrationCertificateValidationError(message, issues.issues)
+  return new RegistrationCertificateValidationError(message, { issues: issues.issues })
 }
 
 /**
@@ -131,7 +134,9 @@ export function asValidationError(
 ): RegistrationCertificateValidationError {
   if (error instanceof ValidationError) {
     const issues = path.reduceRight((prefixed, segment) => prefixIssuePaths(segment, prefixed), error.issues)
-    return new RegistrationCertificateValidationError(message, issues as RegistrationCertificateValidationIssue[])
+    return new RegistrationCertificateValidationError(message, {
+      issues: issues as RegistrationCertificateValidationIssue[],
+    })
   }
   return validationError(message, {
     ...issue,
@@ -490,7 +495,9 @@ export function assertValidRegistrationCertificatePayload(
 ): asserts payload is RegistrationCertificatePayload {
   const result = validateRegistrationCertificatePayload(payload, options)
   if (!result.valid)
-    throw new RegistrationCertificateValidationError('Invalid registration certificate payload', result.issues)
+    throw new RegistrationCertificateValidationError('Invalid registration certificate payload', {
+      issues: result.issues,
+    })
 }
 
 /**
@@ -515,5 +522,6 @@ export function assertValidRegistrationCertificate(
   options: AccessCertificateBinding | SkipAccessCertificateBinding
 ): void {
   const result = validateRegistrationCertificate(header, payload, options)
-  if (!result.valid) throw new RegistrationCertificateValidationError('Invalid registration certificate', result.issues)
+  if (!result.valid)
+    throw new RegistrationCertificateValidationError('Invalid registration certificate', { issues: result.issues })
 }

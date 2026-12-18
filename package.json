@@ -54,7 +54,7 @@
     "jose": "^6.2.19",
     "lint-staged": "^17.6.3",
     "markdownlint-cli2": "^0.24.2",
-    "msw": "^2.15.0",
+    "msw": "^3.0.10",
     "reflect-metadata": "^0.2.2",
     "tsdown": "0.23.8",
     "tsx": "^4.23.15",

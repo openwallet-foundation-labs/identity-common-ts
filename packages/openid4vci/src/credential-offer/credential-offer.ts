@@ -112,7 +112,7 @@ export async function resolveCredentialOffer(
   }
 
   if (!credentialOfferParseResult.success) {
-    throw new ValidationError('Error parsing the credential offer', credentialOfferParseResult.issues)
+    throw new ValidationError('Error parsing the credential offer', { issues: credentialOfferParseResult.issues })
   }
 
   return credentialOfferParseResult.data

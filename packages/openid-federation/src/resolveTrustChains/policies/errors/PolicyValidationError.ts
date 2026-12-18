@@ -1,4 +1,4 @@
-import { IdentityError } from '@owf/identity-common'
+import { IdentityError, type IdentityErrorOptions } from '@owf/identity-common'
 export type PolicyValidationErrorDetails = {
   path: string
   policyValue: unknown
@@ -6,10 +6,9 @@ export type PolicyValidationErrorDetails = {
 }
 
 export class PolicyValidationError extends IdentityError {
-  public readonly details: PolicyValidationErrorDetails
+  declare public readonly details: PolicyValidationErrorDetails
 
-  public constructor(message: string, details: PolicyValidationErrorDetails) {
-    super(message)
-    this.details = details
+  public constructor(message: string, options: IdentityErrorOptions & { details: PolicyValidationErrorDetails }) {
+    super(message, options)
   }
 }

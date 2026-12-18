@@ -8,7 +8,7 @@ import {
   verifyX5t,
   zUint8Array,
 } from '@owf/cose'
-import { compareBytes } from '@owf/identity-common'
+import { compareBytes, IdentityError } from '@owf/identity-common'
 import z from 'zod'
 import type { MdocContext } from '../../context.js'
 import {
@@ -335,6 +335,7 @@ export class IssuerAuth extends Sign1 {
           check: 'Status information must be valid',
           reason: `Verifying the ${lists} failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
           result: this.revocationResult(err),
+          issues: err instanceof IdentityError ? err.issues : undefined,
         })
       }
     }

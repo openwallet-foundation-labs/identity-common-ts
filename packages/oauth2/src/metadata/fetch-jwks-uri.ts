@@ -44,7 +44,7 @@ export async function fetchJwks(
   }
 
   if (!result?.success) {
-    throw new ValidationError(`Validation of JWKs from jwks_uri '${jwksUrl}' failed`, result?.issues ?? [])
+    throw new ValidationError(`Validation of JWKs from jwks_uri '${jwksUrl}' failed`, { issues: result?.issues ?? [] })
   }
 
   return result.data

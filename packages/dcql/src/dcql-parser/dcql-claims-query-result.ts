@@ -1,5 +1,6 @@
+import { prefixIssuePaths } from '@owf/identity-common'
 import { z } from 'zod'
-import { DcqlParseError } from '../dcql-error/e-dcql.js'
+import { DcqlValidationError } from '../dcql-error/e-dcql.js'
 import type { DcqlClaimsQuery } from '../dcql-query/m-dcql-claims-query.js'
 import type { DcqlCredentialQuery } from '../dcql-query/m-dcql-credential-query.js'
 import type { DcqlClaimsResult } from '../dcql-query-result/m-claims-result.js'
@@ -8,6 +9,7 @@ import {
   asNonEmptyArrayOrUndefined,
   DCQL_VALIDATION_CODES,
   DcqlNotDisclosed,
+  hasOwn,
   isNonEmptyArray,
   isObject,
   parseDcql,
@@ -26,21 +28,49 @@ const formatValue = (value: unknown) => (typeof value === 'string' ? `'${value}'
 const nestedIssue = (issue: z.core.$ZodIssue, path: PropertyKey[]) =>
   ({ ...issue, path: [...path, ...issue.path] }) as z.core.$ZodRawIssue
 
+// The issue of the first element at the path of the array, as each element fails the same claims query
+const arrayIssue = (issue: z.core.$ZodIssue, array: unknown[]) => {
+  const params = issue.code === 'custom' ? issue.params : undefined
+  return {
+    ...issue,
+    path: [],
+    // `actual` is the value at the path of the issue
+    ...(params?.context && 'actual' in params.context
+      ? { params: { ...params, context: { ...params.context, actual: array } } }
+      : {}),
+  } as z.core.$ZodRawIssue
+}
+
 const claimsPathNotFound = (message: string) => () => ({ code: DCQL_VALIDATION_CODES.CLAIMS_PATH_NOT_FOUND, message })
 
-// An object or array along the claims path pointer, which is missing when the value is of another type
-const zClaimObject = (shape: z.core.$ZodShape, message: string) =>
-  zMatch<Record<string, unknown>>(isObject, claimsPathNotFound(message)).pipe(z.object(shape))
+// An object or array along the claims path pointer, which is missing when the value is of another type.
+// OpenID4VP 1.0 Section 7.1.1: a key selects an element only if it exists, so only own properties are read: a key
+// inherited from `Object.prototype` (e.g. `constructor`) is not a claim. `z.object` is not used, as it reads inherited
+// properties and skips a `__proto__` key.
+const zClaimObject = (shape: Record<string, z.ZodType>, message: string) =>
+  zMatch<Record<string, unknown>>(isObject, claimsPathNotFound(message)).transform((value, payload) => {
+    const output: Record<string, unknown> = {}
+    for (const [key, schema] of Object.entries(shape)) {
+      const result = schema.safeParse(hasOwn(value, key) ? value[key] : undefined, { reportInput: true })
+      if (!result.success) {
+        payload.issues.push(...result.error.issues.map((issue) => nestedIssue(issue, [key])))
+        return z.NEVER
+      }
+      // A `__proto__` claim is set as a property, not as the prototype of the output
+      Object.defineProperty(output, key, { value: result.data, enumerable: true, writable: true, configurable: true })
+    }
+    return output
+  })
 const zClaimArray = (message: string) => zMatch<unknown[]>(Array.isArray, claimsPathNotFound(message))
 
 const getClaimParser = (path: Array<string | number | null>, values?: DcqlClaimsQuery.ClaimValue[]) =>
   z.custom().superRefine((value, ctx) => {
     if (value === undefined || value === DcqlNotDisclosed) {
-      addDcqlIssue(ctx, claimsPathNotFound(`Expected claim '${path.join("'.'")}' to be defined`)())
+      addDcqlIssue(ctx, claimsPathNotFound(`Expected claim ${pathToString(path)} to be defined`)())
     } else if (values && !values.includes(value as DcqlClaimsQuery.ClaimValue)) {
       addDcqlIssue(ctx, {
         code: DCQL_VALIDATION_CODES.CLAIM_VALUES_MISMATCH,
-        message: `Expected claim ${pathToString(path)} to be ${values.map(formatValue).join(' | ')} but received ${formatValue(value)}`,
+        message: `Expected claim ${pathToString(path)} to be ${values.map(formatValue).join(' | ')}`,
         context: { expected: values, actual: value },
       })
     }
@@ -135,13 +165,19 @@ export const getJsonClaimParser = (
   return zArray.transform((value, payload) => {
     const mapped = value.map((item) => itemParser.safeParse(item, { reportInput: true }))
 
-    if (mapped.every((parsed) => !parsed.success)) {
-      for (const [itemIndex, parsed] of mapped.entries()) {
-        for (const issue of parsed.error?.issues ?? []) {
-          payload.issues.push(nestedIssue(issue, [itemIndex]))
-        }
-      }
-
+    const issue = mapped.some((parsed) => parsed.success) ? undefined : mapped[0]?.error?.issues[0]
+    if (issue) {
+      payload.issues.push(arrayIssue(issue, value))
+      return z.NEVER
+    }
+    // OpenID4VP 1.0 Section 7.1.1: selecting no element is an error
+    if (mapped.length === 0) {
+      addDcqlIssue(
+        payload,
+        claimsPathNotFound(
+          `Expected any element in array ${pathToString(claimQuery.path.slice(0, index + 1))} to match, but the array is empty`
+        )()
+      )
       return z.NEVER
     }
 
@@ -174,6 +210,12 @@ export const runClaimsQuery = (
     }
   }
 
+  // The paths of the issues point into the credential
+  const { credential } = ctx
+  const isMdoc = credential.credential_format === 'mso_mdoc'
+  const claimsKey = isMdoc ? 'namespaces' : 'claims'
+  const claims = isMdoc ? credential.namespaces : credential.claims
+
   const failedClaims: Array<z.output<typeof DcqlClaimsResult.zClaimsEntryFailureResult>> = []
   const validClaims: Array<z.output<typeof DcqlClaimsResult.zClaimsEntrySuccessResult>> = []
 
@@ -186,10 +228,7 @@ export const runClaimsQuery = (
             presentation: ctx.presentation,
           })
 
-    const parseResult = parseDcql(
-      parser,
-      ctx.credential.credential_format === 'mso_mdoc' ? ctx.credential.namespaces : ctx.credential.claims
-    )
+    const parseResult = parseDcql(parser, claims)
 
     if (parseResult.success) {
       validClaims.push({
@@ -201,7 +240,7 @@ export const runClaimsQuery = (
     } else {
       failedClaims.push({
         success: false,
-        issues: parseResult.issues,
+        issues: prefixIssuePaths(claimsKey, parseResult.issues),
         claim_index: claimIndex,
         claim_id: claimQuery.id,
       })
@@ -212,12 +251,19 @@ export const runClaimsQuery = (
   const validClaimSets: z.output<typeof DcqlClaimsResult.zClaimSetSuccessResult>[] = []
 
   for (const [claimSetIndex, claimSet] of credentialQuery.claim_sets?.entries() ?? [[undefined, undefined]]) {
-    const claims = claimSet?.map((id) => {
+    const claims = claimSet?.map((id, index) => {
       const claim =
         validClaims.find((claim) => claim.claim_id === id) ?? failedClaims.find((claim) => claim.claim_id === id)
       if (!claim) {
-        throw new DcqlParseError({
-          message: `Claim with id '${id}' in query '${credentialQuery.id}' from claim set with index '${claimSetIndex}' not found in claims of claim`,
+        throw new DcqlValidationError(`Invalid DCQL credential query '${credentialQuery.id}'`, {
+          issues: [
+            {
+              severity: 'error',
+              code: DCQL_VALIDATION_CODES.UNKNOWN_CLAIM_ID,
+              path: ['claim_sets', claimSetIndex as number, index],
+              message: `Claim set ${claimSetIndex} refers to the claim id '${id}', which is not in 'claims'`,
+            },
+          ],
         })
       }
 

@@ -262,7 +262,8 @@ export function parseRegistrationCertificateCwt(
     ...prefixIssuePaths('header', validateRegistrationCertificateCwtHeader(header).issues),
     ...prefixIssuePaths('payload', validateRegistrationCertificatePayload(json, options).issues),
   ])
-  if (!result.valid) throw new RegistrationCertificateValidationError('Invalid registration certificate', result.issues)
+  if (!result.valid)
+    throw new RegistrationCertificateValidationError('Invalid registration certificate', { issues: result.issues })
 
   return {
     cwt,

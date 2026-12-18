@@ -139,7 +139,13 @@ export async function verifyAuthorizationRequest(
   }
 
   const dpopResult = options.dpop
-    ? await verifyAuthorizationRequestDpop(options.dpop, options.request, options.callbacks, options.now)
+    ? await verifyAuthorizationRequestDpop(
+        options.dpop,
+        options.authorizationServerMetadata,
+        options.request,
+        options.callbacks,
+        options.now
+      )
     : undefined
 
   const clientAttestationResult = options.clientAttestation
@@ -240,6 +246,7 @@ async function verifyAuthorizationRequestClientAttestation(
 
 async function verifyAuthorizationRequestDpop(
   options: VerifyAuthorizationRequestDpop,
+  authorizationServerMetadata: AuthorizationServerMetadata,
   request: RequestLike,
   callbacks: Pick<CallbackContext, 'verifyJws' | 'hash'>,
   now?: Date
@@ -256,7 +263,7 @@ async function verifyAuthorizationRequestDpop(
         callbacks,
         dpopJwt: options.jwt,
         request,
-        allowedSigningAlgs: options.allowedSigningAlgs,
+        allowedSigningAlgs: options.allowedSigningAlgs ?? authorizationServerMetadata.dpop_signing_alg_values_supported,
         expectedNonce: options.expectedNonce,
         maxProofAgeSeconds: options.maxProofAgeSeconds,
         allowedSkewInSeconds: options.allowedSkewInSeconds,

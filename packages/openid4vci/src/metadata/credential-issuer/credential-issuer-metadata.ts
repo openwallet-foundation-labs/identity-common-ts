@@ -1,6 +1,11 @@
 import { type CallbackContext, fetchWellKnownMetadata, Oauth2Error } from '@openid4vc/oauth2'
 import { joinUriParts, URL } from '@openid4vc/utils'
-import { CommonMediaTypes, IdentityError, parseWithErrorHandling } from '@owf/identity-common'
+import {
+  CommonMediaTypes,
+  IdentityError,
+  isFetchFailedRequestError,
+  parseWithErrorHandling,
+} from '@owf/identity-common'
 import { type DecodeJwtResult, decodeJwt, type JwsSignerWithJwk, verifyJwt, zCompactJwt } from '@owf/jose'
 import type { CredentialFormatIdentifier } from '../../formats/credential'
 import type { Openid4vciVersion } from '../../version'
@@ -129,12 +134,9 @@ export async function fetchCredentialIssuerMetadata(
       acceptedContentType,
     })
   } catch (error) {
-    // A library error, such as invalid metadata (a `ValidationError`) or an error response, is thrown.
-    // `ValidationError` is not an `Openid4vcBaseError`, so `IdentityError` is what covers both.
-    if (error instanceof IdentityError) throw error
-
-    // An exception occurs if a CORS-policy blocks the request, i.e. because the URL is invalid due to the legacy path being used
-    // The legacy path should still be tried therefore we store the first error to rethrow it later if needed
+    // An error response or metadata that does not validate is thrown. A failed request, e.g. because a CORS-policy
+    // blocked it, is kept, and thrown if the legacy url fails too.
+    if (error instanceof IdentityError && !isFetchFailedRequestError(error)) throw error
     firstError = error
   }
 

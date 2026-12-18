@@ -503,7 +503,7 @@ describe('Factory Functions', () => {
 describe('RegistrationCertificateValidationError', () => {
   it('should create an error with message and issues', () => {
     const issues = [{ severity: 'error' as const, code: 'invalid_signature' as const, path: [], message: 'Invalid' }]
-    const error = new RegistrationCertificateValidationError('Test error', issues)
+    const error = new RegistrationCertificateValidationError('Test error', { issues })
     expect(error.message).toBe('Test error\n  - Invalid (invalid_signature)')
     expect(error.name).toBe('RegistrationCertificateValidationError')
     expect(error.issues).toBe(issues)

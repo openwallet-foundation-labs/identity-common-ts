@@ -1,5 +1,15 @@
-import { bytesToString, type FetchCallback, type FetchLimits, fetchWithLimits, isMediaType } from '@owf/identity-common'
-import { StatusListError } from './status-list-error'
+import {
+  bytesToString,
+  type FetchCallback,
+  type FetchFailedIssue,
+  type FetchLimits,
+  fetchFailedIssue,
+  fetchWithLimits,
+  IdentityCommonError,
+  isMediaType,
+  VALIDATION_CODES,
+} from '@owf/identity-common'
+import { StatusListError, StatusListValidationError } from './status-list-error'
 import { StatusListMediaTypes } from './types'
 
 /**
@@ -27,36 +37,47 @@ export const fetchStatusList = async ({
    */
   fetchLimits?: FetchLimits<'statusList'>
 }): Promise<string | Uint8Array> => {
-  try {
-    if (acceptedFormats.length === 0) {
-      throw new StatusListError(`At least one accepted format (cwt, jwt) needs to be provided`)
-    }
+  if (acceptedFormats.length === 0) {
+    throw new StatusListError(`At least one accepted format (cwt, jwt) needs to be provided`)
+  }
 
-    const response = await fetchWithLimits(
+  const request = { type: 'statusList', url: uri } as const
+  const fetchFailed = (issues: FetchFailedIssue[], cause?: unknown) =>
+    new StatusListValidationError(`Could not fetch either a JWT or CWT as status list from '${uri}'`, {
+      issues,
+      cause,
+    })
+
+  let response: Response
+  try {
+    response = await fetchWithLimits(
       { fetch: customFetcher, fetchLimits },
       {
-        type: 'statusList',
-        url: uri,
+        ...request,
         defaultMaxResponseBytes: DEFAULT_MAX_RESPONSE_BYTES,
         accept: acceptedFormats.map((format) =>
           format === 'jwt' ? StatusListMediaTypes.StatusListJwt : StatusListMediaTypes.StatusListCwt
         ),
       }
     )
-
-    if (response.status > 399 || response.status <= 199) {
-      throw new Error(`Could not fetch status list, response status '${response.status}'`)
-    }
-
-    const contentType = response.headers.get('Content-Type')
-    if (isMediaType(contentType, StatusListMediaTypes.StatusListJwt)) {
-      return bytesToString(new Uint8Array(await response.arrayBuffer()))
-    } else if (isMediaType(contentType, StatusListMediaTypes.StatusListCwt)) {
-      return new Uint8Array(await response.arrayBuffer())
-    }
-
-    throw new StatusListError('Content type was either not provided in the response or invalid.')
-  } catch (e) {
-    throw new StatusListError(`Could not fetch either a JWT or CWT as status list. ${(e as Error).message}`)
+  } catch (error) {
+    const issue = error instanceof IdentityCommonError ? error.findIssue(VALIDATION_CODES.FETCH_FAILED) : undefined
+    if (issue) throw fetchFailed([issue], error)
+    throw error
   }
+
+  if (response.status > 399 || response.status <= 199) {
+    const message = `Could not fetch status list, response status '${response.status}'`
+    throw fetchFailed([fetchFailedIssue(request, 'status', message, response.status)])
+  }
+
+  const contentType = response.headers.get('Content-Type')
+  if (isMediaType(contentType, StatusListMediaTypes.StatusListJwt)) {
+    return bytesToString(new Uint8Array(await response.arrayBuffer()))
+  } else if (isMediaType(contentType, StatusListMediaTypes.StatusListCwt)) {
+    return new Uint8Array(await response.arrayBuffer())
+  }
+
+  const message = 'Content type was either not provided in the response or invalid.'
+  throw fetchFailed([fetchFailedIssue(request, 'content_type', message)])
 }
