@@ -61,6 +61,7 @@ identity-common-ts/
 │   ├── cose/                    # COSE/CWT implementation (@owf/cose)
 │   ├── x509/                    # X.509 certificate utilities (@owf/x509)
 │   ├── token-status-list/       # JWT/CWT Token Status List (@owf/token-status-list)
+│   ├── bitstring-status-list/   # W3C Bitstring Status List (@owf/bitstring-status-list)
 │   ├── openid-federation/       # OpenID Federation 1.0 (@owf/openid-federation)
 │   ├── sd-jwt-*/                # SD-JWT and SD-JWT VC packages (@sd-jwt/*)
 │   ├── mdoc/                    # ISO/IEC 18013-5 mDOC and mDL (@owf/mdoc)

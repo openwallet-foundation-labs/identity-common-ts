@@ -27,6 +27,9 @@ catalogs:
     cbor-x:
       specifier: ^1.6.9
       version: 1.6.9
+    pako:
+      specifier: ^3.0.3
+      version: 3.0.3
     typescript:
       specifier: ~7.0.2
       version: 7.0.2
@@ -135,6 +138,18 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.11)(msw@3.0.10(@types/node@26.6.11)(graphql@16.14.2)(typescript@7.0.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/bitstring-status-list:
+    dependencies:
+      '@owf/identity-common':
+        specifier: workspace:*
+        version: link:../identity-common
+      pako:
+        specifier: 'catalog:'
+        version: 3.0.3
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
 
   packages/cose:
     dependencies:
@@ -434,7 +449,7 @@ importers:
         specifier: 'catalog:'
         version: 1.6.9
       pako:
-        specifier: ^3.0.3
+        specifier: 'catalog:'
         version: 3.0.3
       zod:
         specifier: 'catalog:'
