@@ -57,6 +57,7 @@ Generic, reusable utilities that can be used across any identity solution:
 | [`@owf/identity-common`](./packages/identity-common) | Base types, base64url utilities, and JWT decoding | ✅ Available |
 | [`@owf/crypto`](./packages/crypto) | Web Crypto API wrappers + SHA hash functions (`@noble/hashes`) | ✅ Available |
 | [`@owf/token-status-list`](./packages/token-status-list) | Status list bitstring handling, JWT and CWT/CBOR transport | ✅ Available |
+| [`@owf/bitstring-status-list`](./packages/bitstring-status-list) | W3C Bitstring Status List v1.0: status lists, and the status of a credential in one | ✅ Available |
 | [`@owf/jose`](./packages/jose) | JOSE (JWK, JWA, JWS, JWT and JWE) with strict, schema based parsing and verification | ✅ Available |
 | `@owf/cose` | COSE/CWT implementation with common validation methods | 📋 Planned |
 | [`@owf/x509`](./packages/x509) | X.509 certificate and CRL parsing, creation, verification and revocation checking | ✅ Available |
@@ -164,6 +165,18 @@ npm install @owf/token-status-list
 ```
 
 📖 [View package documentation](./packages/token-status-list/README.md)
+
+### @owf/bitstring-status-list
+
+[![@owf/bitstring-status-list version](https://img.shields.io/npm/v/@owf/bitstring-status-list)](https://npmjs.com/package/@owf/bitstring-status-list)
+
+W3C Bitstring Status List v1.0: create and read status lists, and validate the status of a credential with the Validate Algorithm of the specification. Securing, fetching and verifying the status list credential is up to the caller.
+
+```bash
+npm install @owf/bitstring-status-list
+```
+
+📖 [View package documentation](./packages/bitstring-status-list/README.md)
 
 ### @owf/x509
 
