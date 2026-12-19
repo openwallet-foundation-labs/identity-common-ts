@@ -8,10 +8,12 @@ import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import {
+  didJwk,
   getSignJwsCallback,
   getVerifyJwsCallback,
   callbacks as partialCallbacks,
   signerWithOwnKey,
+  verifyJwsTrustingDids,
 } from '../../../oauth2/src/__tests__/util.mjs'
 import { type CredentialConfigurationSupportedWithFormats, Openid4vciClient, Openid4vciIssuer } from '../index.js'
 import { fetchCredentialIssuerMetadata } from '../metadata/credential-issuer/credential-issuer-metadata.js'
@@ -344,25 +346,50 @@ describe('Signed Credential Issuer Metadata', () => {
   })
 
   // OpenID4VCI 1.0 Section 12.2.3: the wallet must trust the signer of the metadata, but `verifyJws` accepts a key
-  // from a `jwk` header or a did:jwk, with which anyone could sign metadata for any credential issuer
-  test.each(['jwk', 'did'] as const)(
-    'rejects signed credential issuer metadata signed with a %s signer',
-    async (method) => {
-      serveSignedCredentialIssuerMetadata(
-        await issuer.createSignedCredentialIssuerMetadataJwt({
-          credentialIssuerMetadata,
-          signer: signerWithOwnKey(method, credentialIssuerJwkPublic),
-        })
-      )
+  // from a `jwk` header, with which anyone could sign metadata for any credential issuer
+  test('rejects signed credential issuer metadata signed with a jwk signer', async () => {
+    serveSignedCredentialIssuerMetadata(
+      await issuer.createSignedCredentialIssuerMetadataJwt({
+        credentialIssuerMetadata,
+        signer: signerWithOwnKey('jwk', credentialIssuerJwkPublic),
+      })
+    )
 
-      await expect(
-        fetchCredentialIssuerMetadata(credentialIssuerMetadata.credential_issuer, {
-          callbacks: { fetch, verifyJws: callbacks.verifyJws },
-          signedMetadata: 'required',
-        })
-      ).rejects.toThrow(`method ${method}`)
-    }
-  )
+    await expect(
+      fetchCredentialIssuerMetadata(credentialIssuerMetadata.credential_issuer, {
+        callbacks: { fetch, verifyJws: callbacks.verifyJws },
+        signedMetadata: 'required',
+      })
+    ).rejects.toThrow('method jwk')
+  })
+
+  // A credential issuer may sign its metadata with a DID, such as its did:web. It is passed to `verifyJws`, which
+  // decides whether the wallet trusts the DID (OpenID4VCI 1.0 Section 12.2.3)
+  test('verifies signed credential issuer metadata signed with a did signer only if verifyJws trusts the did', async () => {
+    const didUrl = `${didJwk(credentialIssuerJwkPublic)}#0`
+    serveSignedCredentialIssuerMetadata(
+      await issuer.createSignedCredentialIssuerMetadataJwt({
+        credentialIssuerMetadata,
+        signer: signerWithOwnKey('did', credentialIssuerJwkPublic),
+      })
+    )
+    const verifyJws = vi.fn(verifyJwsTrustingDids([didJwk(credentialIssuerJwkPublic)]))
+
+    const result = await fetchCredentialIssuerMetadata(credentialIssuerMetadata.credential_issuer, {
+      callbacks: { fetch, verifyJws },
+      signedMetadata: 'required',
+    })
+
+    expect(verifyJws).toHaveBeenCalledWith(expect.objectContaining({ method: 'did', didUrl }), expect.anything())
+    expect(result?.signed?.signer).toMatchObject({ method: 'did', didUrl })
+
+    await expect(
+      fetchCredentialIssuerMetadata(credentialIssuerMetadata.credential_issuer, {
+        callbacks: { fetch, verifyJws: verifyJwsTrustingDids([]) },
+        signedMetadata: 'required',
+      })
+    ).rejects.toThrow('Verification of the signed credential issuer metadata')
+  })
 
   describe('allowedSkewInSeconds', () => {
     const now = new Date('2026-01-01T00:00:00Z')
