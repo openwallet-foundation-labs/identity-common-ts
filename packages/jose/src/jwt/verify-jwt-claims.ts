@@ -1,5 +1,5 @@
 import { secondsToDate, ValidationIssues } from '@owf/identity-common'
-import { JoseInvalidArgumentError, JoseValidationError, type JoseValidationIssue } from '../error'
+import { JoseError, type JoseValidationIssue } from '../error'
 import { hasOwn } from '../utils/object'
 import type { JwtPayload } from './z-jwt'
 
@@ -97,12 +97,12 @@ type ClaimIssues = ValidationIssues<JoseValidationIssue['code']>
  * This checks the claims only. The signature over them is verified separately — `verifyJwt` does
  * both, and is what a verifier wants.
  *
- * @throws JoseValidationError with an issue for each claim that does not verify: `claim_missing` for a
+ * @throws JoseError with an issue for each claim that does not verify: `claim_missing` for a
  *   required claim that is absent, `claim_value_mismatch` for one that is not the expected value,
  *   `expired` or `not_yet_valid` for a token outside its validity window, and `invalid_type` for a
  *   time claim that is not a NumericDate.
- * @throws JoseInvalidArgumentError if `now` is not a valid date, or `skewSeconds` or `maxAgeSeconds`
- *   is not a finite number of at least 0.
+ * @throws JoseError with an `invalid_argument` issue if `now` is not a valid date, or `skewSeconds` or
+ *   `maxAgeSeconds` is not a finite number of at least 0, with the option as the `argument`.
  */
 export function verifyJwtClaims(
   payload: JwtPayload,
@@ -125,16 +125,21 @@ export function verifyJwtClaims(
   // comparison is false, which accepts the token rather than rejecting it. A negative skew or maximum
   // age means nothing, and an infinite one accepts any token.
   if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
-    throw new JoseInvalidArgumentError(`${errorMessage} The 'now' option must be a valid date.`)
+    throw new JoseError(`${errorMessage} The 'now' option must be a valid date.`, {
+      code: 'invalid_argument',
+      context: { argument: 'now' },
+    })
   }
   if (!isNonNegativeFiniteNumber(skewSeconds)) {
-    throw new JoseInvalidArgumentError(
-      `${errorMessage} The 'skewSeconds' option must be a finite number of at least 0, but is '${skewSeconds}'.`
+    throw new JoseError(
+      `${errorMessage} The 'skewSeconds' option must be a finite number of at least 0, but is '${skewSeconds}'.`,
+      { code: 'invalid_argument', context: { argument: 'skewSeconds' } }
     )
   }
   if (maxAgeSeconds !== undefined && !isNonNegativeFiniteNumber(maxAgeSeconds)) {
-    throw new JoseInvalidArgumentError(
-      `${errorMessage} The 'maxAgeSeconds' option must be a finite number of at least 0, but is '${maxAgeSeconds}'.`
+    throw new JoseError(
+      `${errorMessage} The 'maxAgeSeconds' option must be a finite number of at least 0, but is '${maxAgeSeconds}'.`,
+      { code: 'invalid_argument', context: { argument: 'maxAgeSeconds' } }
     )
   }
 
@@ -189,7 +194,7 @@ export function verifyJwtClaims(
     }
   }
 
-  if (issues.issues.length) throw new JoseValidationError(errorMessage, { issues: issues.issues })
+  if (issues.issues.length) throw new JoseError(errorMessage, { issues: issues.issues })
 }
 
 /** A required claim is absent. A claim is reported once, however many checks need it. */

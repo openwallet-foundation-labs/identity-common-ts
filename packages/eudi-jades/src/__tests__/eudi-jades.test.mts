@@ -1,13 +1,6 @@
 import { ES256, parseCertificateChain } from '@owf/crypto'
 import { base64urlEncode, bytesToString } from '@owf/identity-common'
-import {
-  JoseParseError,
-  JoseSignatureVerificationError,
-  JoseValidationError,
-  type JwsSigner,
-  type SignJwsCallback,
-  type VerifyJwsCallback,
-} from '@owf/jose'
+import { JoseError, type JwsSigner, type SignJwsCallback, type VerifyJwsCallback } from '@owf/jose'
 import { describe, expect, it } from 'vitest'
 import {
   DETACHED_MECHANISM_IDS,
@@ -178,9 +171,9 @@ describe('signing and verification', () => {
   it('rejects a signature that does not verify', async () => {
     const { jws } = await sign()
 
-    await expect(verifyJades({ jws, verifyJwsCallback: () => ({ verified: false }) })).rejects.toThrow(
-      JoseSignatureVerificationError
-    )
+    const error = await verifyJades({ jws, verifyJwsCallback: () => ({ verified: false }) }).catch((e) => e)
+    expect(error).toBeInstanceOf(JoseError)
+    expect(error.findIssue('invalid_signature')).toBeDefined()
   })
 
   it('marks sigD critical and signs an empty payload for ObjectIdByURIHash', async () => {
@@ -250,14 +243,14 @@ describe('signing and verification', () => {
     for (const header of [{ kid: 'x' }, { etsiU: 'abc' }, { etsiU: [null] }]) {
       expect(() => decodeJades({ jws: { ...jws, header } })).toThrow(JadesValidationError)
     }
-    expect(() => decodeJades({ jws: null as never })).toThrow(JoseParseError)
-    expect(() => decodeJades({ jws: { signatures: null } as never })).toThrow(JoseValidationError)
+    expect(() => decodeJades({ jws: null as never })).toThrow(JoseError)
+    expect(() => decodeJades({ jws: { signatures: null } as never })).toThrow(JoseError)
   })
 
   it('rejects critical extensions unless the verifier understands them', async () => {
     const { jws } = await sign({ protectedHeader: { crit: ['example'], example: true } })
 
-    await expect(verifyJades({ jws, verifyJwsCallback })).rejects.toThrow(JoseValidationError)
+    await expect(verifyJades({ jws, verifyJwsCallback })).rejects.toThrow(JoseError)
     await expect(
       verifyJades({ jws, verifyJwsCallback, understoodCriticalParameters: ['example'] })
     ).resolves.toBeDefined()
@@ -297,7 +290,7 @@ describe('signing and verification', () => {
     ).resolves.toMatchObject({ payload: { iss: 'https://issuer.example' } })
     await expect(
       verifyJadesJwt({ jwt: jws, verifyJwsCallback, now: new Date((claimedAt + 3600) * 1000) })
-    ).rejects.toThrow(JoseValidationError)
+    ).rejects.toThrow(JoseError)
   })
 })
 

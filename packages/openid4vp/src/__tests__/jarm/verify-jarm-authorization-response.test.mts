@@ -1,11 +1,5 @@
 import { Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
-import {
-  JoseInvalidArgumentError,
-  JoseSignatureVerificationError,
-  JoseValidationError,
-  type Jwk,
-  signJwt,
-} from '@owf/jose'
+import { JoseError, type Jwk, signJwt } from '@owf/jose'
 import * as jose from 'jose'
 import { describe, expect, test } from 'vitest'
 import { callbacks, getSignJwsCallback } from '../../../../oauth2/src/__tests__/util.mjs'
@@ -56,7 +50,7 @@ describe('verifyJarmAuthorizationResponse with a signed response', () => {
     expect(error.errorResponse.error).toBe('invalid_request')
     expect(error.errorResponse.error_description).toBe('Invalid JWS protected header')
     expect(error.status).toBe(400)
-    expect(error.cause).toBeInstanceOf(JoseValidationError)
+    expect(error.cause).toBeInstanceOf(JoseError)
     expect(error.cause.message).toContain(`'kid', 'jwk' or 'x5c'`)
   })
 
@@ -72,7 +66,7 @@ describe('verifyJarmAuthorizationResponse with a signed response', () => {
         now,
         allowedSkewInSeconds: -1,
       })
-    ).rejects.toBeInstanceOf(JoseInvalidArgumentError)
+    ).rejects.toMatchObject({ name: 'JoseError', issues: [expect.objectContaining({ code: 'invalid_argument' })] })
   })
 
   test('keeps the jose error as cause when the signature does not verify', async () => {
@@ -87,6 +81,7 @@ describe('verifyJarmAuthorizationResponse with a signed response', () => {
     const error = await verify(`${header}.${payload}.${otherSignature}`).catch((error) => error)
     expect(error).toBeInstanceOf(Oauth2ServerErrorResponseError)
     expect(error.errorResponse.error_description).toBe('The signature of the JARM authorization response is not valid.')
-    expect(error.cause).toBeInstanceOf(JoseSignatureVerificationError)
+    expect(error.cause).toBeInstanceOf(JoseError)
+    expect((error.cause as JoseError).findIssue('invalid_signature')).toBeDefined()
   })
 })

@@ -1,4 +1,4 @@
-import { JoseInvalidArgumentError, preAuthorizedCodeGrantIdentifier } from '@openid4vc/oauth2'
+import { preAuthorizedCodeGrantIdentifier } from '@openid4vc/oauth2'
 import { addSecondsToDate } from '@openid4vc/utils'
 import { CommonMediaTypes } from '@owf/identity-common'
 import { type JwsSigner, signJwt } from '@owf/jose'
@@ -548,7 +548,9 @@ describe('Openid4vciIssuer', () => {
           now,
           allowedSkewInSeconds: -1,
         })
-      ).rejects.toBeInstanceOf(JoseInvalidArgumentError)
+      ).rejects.toThrow(
+        expect.objectContaining({ name: 'JoseError', issues: [expect.objectContaining({ code: 'invalid_argument' })] })
+      )
     })
   })
 })

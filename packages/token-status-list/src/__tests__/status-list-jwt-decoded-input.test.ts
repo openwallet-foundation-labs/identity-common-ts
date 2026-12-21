@@ -1,8 +1,8 @@
-import { JoseSignatureVerificationError, JoseValidationError } from '@owf/jose'
+import { JoseError } from '@owf/jose'
 import { describe, expect, it } from 'vitest'
 import { decodeStatusListJwt, verifyStatusListJwt } from '../status-list-jwt'
 import { StatusType } from '../types'
-import { claimIssue, statusListIssue, verifyJws } from './context'
+import { claimIssue, joseIssue, statusListIssue, verifyJws } from './context'
 import {
   now,
   signStatusListToken,
@@ -49,7 +49,7 @@ describe('verifyStatusListJwt with a decoded token', () => {
       verifyJwsCallback: verifyJws,
     })
 
-    await expect(verification).rejects.toThrow(JoseValidationError)
+    await expect(verification).rejects.toThrow(JoseError)
     await expect(verification).rejects.toEqual(claimIssue('sub', 'claim_value_mismatch'))
   })
 
@@ -73,6 +73,6 @@ describe('verifyStatusListJwt with a decoded token', () => {
 
     await expect(
       verifyStatusListJwt({ jwt: withOtherCompact, uri, now, verifyJwsCallback: verifyJws })
-    ).rejects.toThrow(JoseSignatureVerificationError)
+    ).rejects.toThrow(joseIssue('invalid_signature'))
   })
 })

@@ -1,6 +1,6 @@
 import { parseWithErrorHandling, stringToBytes } from '@owf/identity-common'
 import type { VerifyJwsCallback } from '../callbacks'
-import { JoseAlgorithmNotAllowedError, JoseSignatureVerificationError, JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import { isJwaSignatureAlgorithmCaseVariant, isSymmetricSignatureAlgorithm } from '../jwa/algorithms'
 import { assertKeyAllowedForSignatureAlgorithm } from '../jwa/key-compatibility'
 import { zJwsAlg } from '../jwa/z-alg'
@@ -90,7 +90,8 @@ export interface AssertJwsAlgorithmAllowedOptions {
  * The algorithm policy of {@link verifyJwsSignature}, for code that verifies a signature without a
  * {@link VerifyJwsCallback}.
  *
- * @throws JoseAlgorithmNotAllowedError if the algorithm is not accepted.
+ * @throws JoseError with an `invalid_value` issue at `alg` if the algorithm is not accepted, with the
+ *   `allowed` algorithms when they are given.
  */
 export function assertJwsAlgorithmAllowed({
   alg,
@@ -98,21 +99,28 @@ export function assertJwsAlgorithmAllowed({
   allowSymmetricAlgorithms = false,
   errorMessage = 'Error during verification of the JWS.',
 }: AssertJwsAlgorithmAllowedOptions): void {
+  const notAllowed = (message: string) =>
+    new JoseError(message, {
+      code: 'invalid_value',
+      path: ['alg'],
+      context: allowedAlgorithms ? { allowed: [...allowedAlgorithms] } : {},
+    })
+
   // `alg` does not have to come from a parsed header
   if (!zJwsAlg.safeParse(alg).success) {
-    throw new JoseAlgorithmNotAllowedError(
+    throw notAllowed(
       `${errorMessage} The JWS uses alg '${alg}', which is not a signature algorithm. An unsecured JWS is never accepted.`
     )
   }
 
   if (isJwaSignatureAlgorithmCaseVariant(alg)) {
-    throw new JoseAlgorithmNotAllowedError(
+    throw notAllowed(
       `${errorMessage} The JWS uses alg '${alg}', which differs from a registered algorithm only in casing. Algorithm names are case-sensitive.`
     )
   }
 
   if (allowedAlgorithms && !allowedAlgorithms.includes(alg)) {
-    throw new JoseAlgorithmNotAllowedError(
+    throw notAllowed(
       `${errorMessage} The JWS uses alg '${alg}', but the allowed algorithms are ${allowedAlgorithms
         .map((allowed) => `'${allowed}'`)
         .join(', ')}.`
@@ -120,7 +128,7 @@ export function assertJwsAlgorithmAllowed({
   }
 
   if (isSymmetricSignatureAlgorithm(alg) && !allowSymmetricAlgorithms) {
-    throw new JoseAlgorithmNotAllowedError(
+    throw notAllowed(
       `${errorMessage} The JWS uses the symmetric algorithm '${alg}'. Set 'allowSymmetricAlgorithms' if a MAC is expected here.`
     )
   }
@@ -135,11 +143,16 @@ export interface VerifyJwsSignatureResult {
  * Verifies the signature over a parsed JWS: the algorithm policy before the callback, and the key the
  * callback returns against the algorithm after it.
  *
- * @throws JoseAlgorithmNotAllowedError if the algorithm is not accepted, or does not match the key or
- *   the `alg` of the given `signer`.
- * @throws JoseSignatureVerificationError if the signature does not verify.
- * @throws JoseSignerError if the signer cannot be established from the header.
- * @throws JoseValidationError if the JWS has no `registeredProtectedHeader`, and its `protectedHeader`
+ * @throws JoseError with an `invalid_value` issue at `alg` if the algorithm is not accepted, or does not
+ *   match the `alg` of the given `signer`, or at the member of the key, e.g. `['jwk', 'crv']`, if the key
+ *   it was verified with does not fit the algorithm.
+ * @throws JoseError with an `invalid_signature` issue if the signature does not verify, or the
+ *   verification callback throws, with the thrown error as `cause`.
+ * @throws JoseError with an `invalid_argument` issue if the callback reports the signature as verified
+ *   without the jwk it was verified with.
+ * @throws JoseError with a `key_not_found` or `claim_value_mismatch` issue if the signer cannot be
+ *   established from the header, see `jwsSignerFromHeader`.
+ * @throws JoseError if the JWS has no `registeredProtectedHeader`, and its `protectedHeader`
  *   is not a valid JWS protected header.
  */
 export async function verifyJwsSignature(options: VerifyJwsSignatureOptions): Promise<VerifyJwsSignatureResult> {
@@ -148,12 +161,7 @@ export async function verifyJwsSignature(options: VerifyJwsSignatureOptions): Pr
   // Security checks use the registered header, not what a caller's schema made of it
   const protectedHeader =
     options.jws.registeredProtectedHeader ??
-    parseWithErrorHandling(
-      zJwsProtectedHeader,
-      options.jws.protectedHeader,
-      'Invalid JWS protected header',
-      JoseValidationError
-    )
+    parseWithErrorHandling(zJwsProtectedHeader, options.jws.protectedHeader, 'Invalid JWS protected header', JoseError)
   const alg = protectedHeader.alg
 
   assertJwsAlgorithmAllowed({
@@ -165,8 +173,9 @@ export async function verifyJwsSignature(options: VerifyJwsSignatureOptions): Pr
 
   // The callback verifies with `signer.alg`, so it must be the alg the policy was applied to
   if (options.signer && options.signer.alg !== alg) {
-    throw new JoseAlgorithmNotAllowedError(
-      `${errorMessage} The JWS uses alg '${alg}', but the signer to verify against uses alg '${options.signer.alg}'.`
+    throw new JoseError(
+      `${errorMessage} The JWS uses alg '${alg}', but the signer to verify against uses alg '${options.signer.alg}'.`,
+      { code: 'invalid_value', path: ['alg'], context: { allowed: [options.signer.alg] } }
     )
   }
 
@@ -180,9 +189,9 @@ export async function verifyJwsSignature(options: VerifyJwsSignatureOptions): Pr
       allowDidKidIssuerMismatch: options.allowDidKidIssuerMismatch,
     })
 
-  let signerJwk: JwsSignerWithJwk['publicJwk']
+  let result: Awaited<ReturnType<VerifyJwsCallback>>
   try {
-    const result = await options.verifyJwsCallback(signer, {
+    result = await options.verifyJwsCallback(signer, {
       signingInput: options.jws.signingInput,
       signingInputBytes: stringToBytes(options.jws.signingInput),
       protectedHeader,
@@ -192,20 +201,21 @@ export async function verifyJwsSignature(options: VerifyJwsSignatureOptions): Pr
       signature: options.jws.signature,
       compact: options.jws.compact,
     })
-
-    if (!result.verified) throw new JoseSignatureVerificationError(errorMessage)
-
-    // Without the key, it cannot be checked against the algorithm below
-    if (!zJwk.safeParse(result.signerJwk).success) {
-      throw new JoseSignatureVerificationError(
-        `${errorMessage} The verification callback reported the signature as verified, but did not return the jwk it was verified with.`
-      )
-    }
-    signerJwk = result.signerJwk
   } catch (error) {
-    if (error instanceof JoseSignatureVerificationError) throw error
-    throw new JoseSignatureVerificationError(errorMessage, { cause: error })
+    // Not `unavailable` yet: a callback throws for an untrusted signer today
+    throw new JoseError(errorMessage, { code: 'invalid_signature', context: { alg }, cause: error })
   }
+
+  if (!result?.verified) throw new JoseError(errorMessage, { code: 'invalid_signature', context: { alg } })
+
+  // Without the key, it cannot be checked against the algorithm below
+  if (!zJwk.safeParse(result.signerJwk).success) {
+    throw new JoseError(
+      `${errorMessage} The verification callback reported the signature as verified, but did not return the jwk it was verified with.`,
+      { code: 'invalid_argument', context: { argument: 'verifyJwsCallback' } }
+    )
+  }
+  const signerJwk = result.signerJwk
 
   assertKeyAllowedForSignatureAlgorithm({
     jwk: signerJwk,

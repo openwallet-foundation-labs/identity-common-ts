@@ -6,7 +6,7 @@
  */
 
 import { errorMessageValue } from '@owf/identity-common'
-import { JoseNotSupportedError } from '../error'
+import { JoseError } from '../error'
 import { hasOwn } from '../utils/object'
 import { JwaSignatureAlgorithm } from './algorithms'
 
@@ -113,7 +113,8 @@ export function coseAlgorithmToJwaSignatureAlgorithm(coseAlg: number): JwaSignat
 
 /**
  * Transforms JWA signature algorithm identifiers into fully-specified COSE algorithm identifiers,
- * dropping the ones that have no COSE counterpart, or throwing when `throwOnUnknownValue` is set.
+ * dropping the ones that have no COSE counterpart, or throwing a `JoseError` with a `unsupported`
+ * issue when `throwOnUnknownValue` is set.
  */
 export function jwaSignatureAlgorithmsToCoseAlgorithms(
   jwaAlgs: ReadonlyArray<string>,
@@ -123,8 +124,11 @@ export function jwaSignatureAlgorithmsToCoseAlgorithms(
     .map((jwaAlg) => {
       const coseAlg = jwaSignatureAlgorithmToCoseAlgorithm(jwaAlg)
       if (coseAlg || !throwOnUnknownValue) return coseAlg
-      throw new JoseNotSupportedError(
-        `Found unknown JWA signature algorithm '${errorMessageValue(jwaAlg)}'. Unable to map to COSE.`
+      throw new JoseError(
+        `Found unknown JWA signature algorithm '${errorMessageValue(jwaAlg)}'. Unable to map to COSE.`,
+        {
+          code: 'unsupported',
+        }
       )
     })
     .filter((coseAlg): coseAlg is CoseAlgorithmIdentifier => coseAlg !== undefined)
@@ -132,7 +136,8 @@ export function jwaSignatureAlgorithmsToCoseAlgorithms(
 
 /**
  * Transforms COSE algorithm identifiers into JWA signature algorithm identifiers, dropping the ones
- * that have no JWA counterpart, or throwing when `throwOnUnknownValue` is set.
+ * that have no JWA counterpart, or throwing a `JoseError` with a `unsupported` issue when
+ * `throwOnUnknownValue` is set.
  */
 export function coseAlgorithmsToJwaSignatureAlgorithms(
   coseAlgs: ReadonlyArray<number>,
@@ -142,7 +147,9 @@ export function coseAlgorithmsToJwaSignatureAlgorithms(
     .map((coseAlg) => {
       const jwaAlg = coseAlgorithmToJwaSignatureAlgorithm(coseAlg)
       if (jwaAlg || !throwOnUnknownValue) return jwaAlg
-      throw new JoseNotSupportedError(`Found unknown COSE algorithm identifier '${coseAlg}'. Unable to map to JWA.`)
+      throw new JoseError(`Found unknown COSE algorithm identifier '${coseAlg}'. Unable to map to JWA.`, {
+        code: 'unsupported',
+      })
     })
     .filter((jwaAlg): jwaAlg is JwaSignatureAlgorithmIdentifier => jwaAlg !== undefined)
 }

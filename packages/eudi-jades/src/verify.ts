@@ -80,7 +80,7 @@ export interface VerifyJadesJwtOptions
  *
  * @throws JadesValidationError with an issue for each way the headers do not meet clause 5 or the baseline profile. Issue
  *   paths start with `protected` or `header`, as in a JSON serialization.
- * @throws The errors of `parseJws` of `@owf/jose`, e.g. a `JoseValidationError` for a header that does not meet clause 5
+ * @throws The `JoseError` of `parseJws` of `@owf/jose`, e.g. for a header that does not meet clause 5
  */
 export function decodeJades(options: DecodeJadesOptions): DecodedJades {
   const signatureIndex = options.signatureIndex ?? 0

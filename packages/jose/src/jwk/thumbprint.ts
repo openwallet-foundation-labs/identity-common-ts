@@ -6,7 +6,7 @@ import {
   zNonEmptyString,
 } from '@owf/identity-common'
 import z from 'zod'
-import { JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import type { Jwk } from './z-jwk'
 
 /**
@@ -66,7 +66,7 @@ export async function calculateJwkThumbprint(options: CalculateJwkThumbprintOpti
     zJwkThumbprintComponents,
     options.jwk,
     `Unable to calculate the thumbprint of the jwk. Either the 'kty' is not supported, or a member required for the thumbprint is missing`,
-    JoseValidationError
+    JoseError
   )
 
   return base64url.encode(await options.hashCallback(JSON.stringify(components), options.hashAlgorithm))

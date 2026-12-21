@@ -5,7 +5,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { CoseKey, type Mac0Context, type Sign1Context } from '@owf/cose'
 import { base64url, type Hasher } from '@owf/identity-common'
 import {
-  JoseValidationError,
+  JoseError,
   type JoseValidationIssue,
   type JwsSigner,
   type SignJwsCallback,
@@ -36,11 +36,14 @@ export const verifyJws: VerifyJwsCallback = (_signer, { signingInputBytes, signa
     ? { verified: true, signerJwk: jwsPublicJwk }
     : { verified: false }
 
-/** Matches a `JoseValidationError` with an issue of `code` at `claim`. */
-export const claimIssue = (claim: string, code: JoseValidationIssue['code']) =>
+/** Matches a `JoseError` with an issue of `code` at `claim`. */
+export const claimIssue = (claim: string, code: JoseValidationIssue['code']) => joseIssue(code, [claim])
+
+/** Matches a `JoseError` with an issue of `code` at `path`. */
+export const joseIssue = (code: JoseValidationIssue['code'], path: Array<string | number> = []) =>
   expect.objectContaining({
-    name: JoseValidationError.name,
-    issues: expect.arrayContaining([expect.objectContaining({ code, path: [claim] })]),
+    name: JoseError.name,
+    issues: expect.arrayContaining([expect.objectContaining({ code, path })]),
   })
 
 /** Matches a `StatusListValidationError` with an issue of `code`, with `context` when given. */

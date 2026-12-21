@@ -9,8 +9,6 @@ import { base64, base64url } from '@owf/identity-common'
 import {
   fetchStatusList,
   JoseError,
-  JoseSignatureVerificationError,
-  JoseValidationError,
   type StatusList,
   StatusListCwt,
   StatusListError,
@@ -55,13 +53,10 @@ async function asMdlRevocationListError<T>(
     if (error instanceof CoseInvalidSignatureError) throw new invalidSignatureError(error.message)
     if (error instanceof CoseX5ChainNotBoundError) throw new UnprotectedX5ChainNotBoundError(error.message)
     // The cause is what the verification callback threw, already an mdoc error
-    if (error instanceof JoseSignatureVerificationError) throw error.cause ?? new invalidSignatureError(error.message)
-    if (
-      error instanceof StatusListError ||
-      error instanceof StatusListValidationError ||
-      error instanceof JoseError ||
-      error instanceof JoseValidationError
-    ) {
+    if (error instanceof JoseError && error.findIssue('invalid_signature')) {
+      throw error.cause ?? new invalidSignatureError(error.message)
+    }
+    if (error instanceof StatusListError || error instanceof StatusListValidationError || error instanceof JoseError) {
       throw new InvalidRevocationListError(error.message)
     }
     throw error

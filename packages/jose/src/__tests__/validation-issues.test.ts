@@ -1,7 +1,7 @@
-import { base64url, parseWithSchema, stringToBytes, ValidationError, zTyp } from '@owf/identity-common'
+import { base64url, parseWithSchema, stringToBytes, zTyp } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
 import z from 'zod'
-import { JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import { zJweAlg, zJwsAlg } from '../jwa/z-alg'
 import { zX5cCertificate } from '../jwk/z-x5c'
 import { assertCriticalHeaderParameters } from '../jws/critical-headers'
@@ -25,21 +25,18 @@ const codesOf = (schema: z.ZodType, value: unknown) => {
 }
 
 describe('a JWS whose header does not validate', () => {
-  it('throws a JoseValidationError with the issues of the header', () => {
+  it('throws a JoseError with the issues of the header', () => {
     const error = errorOf(() => parseJws({ jws: compactJws({ alg: 'none' }) }))
 
-    expect(error).toBeInstanceOf(JoseValidationError)
-    expect(error).toBeInstanceOf(ValidationError)
-    expect((error as JoseValidationError).issues).toMatchObject([
-      { severity: 'error', code: 'invalid_value', path: ['alg'] },
-    ])
+    expect(error).toBeInstanceOf(JoseError)
+    expect((error as JoseError).issues).toMatchObject([{ severity: 'error', code: 'invalid_value', path: ['alg'] }])
   })
 
   it('reports a typ the caller does not expect as invalid_typ', () => {
     const protectedHeaderSchema = z.object({ ...zJwsProtectedHeader.shape, typ: zTyp('kb+jwt') }).loose()
     const error = errorOf(() => parseJws({ jws: compactJws({ alg: 'ES256', typ: 'JWT' }), protectedHeaderSchema }))
 
-    expect((error as JoseValidationError).issues).toMatchObject([
+    expect((error as JoseError).issues).toMatchObject([
       { code: 'invalid_typ', path: ['typ'], context: { expected: ['kb+jwt'], actual: 'JWT' } },
     ])
   })
@@ -84,8 +81,8 @@ describe('a crit header parameter that does not verify', () => {
       })
     )
 
-    expect(error).toBeInstanceOf(JoseValidationError)
-    expect((error as JoseValidationError).issues).toMatchObject([
+    expect(error).toBeInstanceOf(JoseError)
+    expect((error as JoseError).issues).toMatchObject([
       { code: 'invalid_crit', path: ['crit', 0], context: { parameter: 'alg' } },
       { code: 'invalid_crit', path: ['crit', 1], context: { parameter: 'absent' } },
       { code: 'unsupported_crit', path: ['crit', 2], context: { parameter: 'ext', understood: ['b64'] } },
@@ -96,7 +93,7 @@ describe('a crit header parameter that does not verify', () => {
   it('says how to accept b64 when it is not understood', () => {
     const error = errorOf(() =>
       assertCriticalHeaderParameters({ protectedHeader: { alg: 'ES256', b64: false, crit: ['b64'] } })
-    ) as JoseValidationError
+    ) as JoseError
 
     expect(error.issues).toMatchObject([
       {

@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { JoseAlgorithmNotAllowedError } from '../error'
 import { parseJws } from '../jws/parse-jws'
 import { signCompactJws } from '../jws/sign-jws'
 import { verifyJwsSignature } from '../jws/verify-jws'
-import { createEs256Context } from './context'
+import { createEs256Context, validationIssue } from './context'
 
 describe('verifyJwsSignature with a given signer', () => {
   // The callback verifies with `signer.alg`, which must be the alg the algorithm policy was applied to
@@ -26,7 +25,7 @@ describe('verifyJwsSignature with a given signer', () => {
           return verifyJws(signer, context)
         },
       })
-    ).rejects.toThrow(JoseAlgorithmNotAllowedError)
+    ).rejects.toThrow(validationIssue(['alg'], 'invalid_value'))
     expect(callbackCalled).toBe(false)
   })
 

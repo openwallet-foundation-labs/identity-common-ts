@@ -1,13 +1,7 @@
 import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
 import { base64url, nowInSeconds } from '@owf/identity-common'
-import {
-  calculateJwkThumbprint,
-  JoseValidationError,
-  type Jwk,
-  type SignJwsCallback,
-  type VerifyJwsCallback,
-} from '@owf/jose'
+import { calculateJwkThumbprint, JoseError, type Jwk, type SignJwsCallback, type VerifyJwsCallback } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { SdJwtGeneralJsonInstance, SdJwtInstance, type SdJwtPayload } from '../index'
 import { Jwt, type VerifierOptions } from '../jwt'
@@ -784,7 +778,7 @@ describe('index', () => {
     const { presentation, options, verifyJws } = await createKeyBoundPresentation()
     // e.g. a trust chain the callback verified has expired, while the credential has not
     const throwingVerifyJws: VerifyJwsCallback = () => {
-      throw new JoseValidationError('Invalid trust chain', {
+      throw new JoseError('Invalid trust chain', {
         issues: [
           {
             severity: 'error',
@@ -845,6 +839,22 @@ describe('index', () => {
     )
     const result = await sdjwt.safeVerify(presentation, { keyBinding: { nonce: 'nonce' } })
     expect(result.errors?.map((e) => e.code)).toEqual(['KEY_BINDING_SIGNATURE_INVALID'])
+  })
+
+  test('safeVerify - reports a key binding JWT that is not well-formed as an invalid JWT format', async () => {
+    const { presentation, options, verifyJws } = await createKeyBoundPresentation()
+    const malformed = `${presentation.slice(0, presentation.lastIndexOf('~') + 1)}not-a-jwt`
+
+    const result = await new SdJwtInstance({ hasher: digest, verifyJws }).safeVerify(malformed, options)
+    expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_FORMAT'])
+  })
+
+  test('safeVerify - reports a verify callback that does not return the key as an invalid signature', async () => {
+    const { presentation, options } = await createKeyBoundPresentation()
+    const withoutKey = (() => ({ verified: true })) as unknown as VerifyJwsCallback
+
+    const result = await new SdJwtInstance({ hasher: digest, verifyJws: withoutKey }).safeVerify(presentation, options)
+    expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_SIGNATURE'])
   })
 
   test('safeVerify - reports a disclosure that no digest references as an invalid SD-JWT', async () => {
@@ -1165,7 +1175,7 @@ describe('index', () => {
 
     // mismatch
     const mismatch = sdjwt.verify(credential, { expectedVct: 'https://other.example.com' })
-    await expect(mismatch).rejects.toThrow(JoseValidationError)
+    await expect(mismatch).rejects.toThrow(JoseError)
     await expect(mismatch).rejects.toEqual(claimIssue('vct', 'claim_value_mismatch'))
 
     // missing vct claim
@@ -1236,7 +1246,7 @@ describe('index', () => {
       const verificationOptions = { ...options, ...expected }
 
       const verification = sdjwt.verify(presentation, verificationOptions)
-      await expect(verification).rejects.toThrow(JoseValidationError)
+      await expect(verification).rejects.toThrow(JoseError)
       await expect(verification).rejects.toEqual(error)
       const result = await sdjwt.safeVerify(presentation, verificationOptions)
       expect(result.success).toBe(false)

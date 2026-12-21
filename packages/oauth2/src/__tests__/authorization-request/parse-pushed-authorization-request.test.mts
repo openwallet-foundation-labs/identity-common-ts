@@ -1,4 +1,4 @@
-import { JoseParseError } from '@owf/jose'
+import { JoseError } from '@owf/jose'
 import { describe, expect, test, vi } from 'vitest'
 import {
   parsePushedAuthorizationRequest,
@@ -82,7 +82,7 @@ describe('Parse Pushed Authorization Response', () => {
         error: 'invalid_request_object',
         error_description: 'JAR request object is not a valid JWT.',
       })
-      expect(error.cause).toBeInstanceOf(JoseParseError)
+      expect(error.cause).toBeInstanceOf(JoseError)
     })
 
     test('throws invalid_request_object for a jar whose request is encrypted', async () => {

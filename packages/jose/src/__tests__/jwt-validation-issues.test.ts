@@ -1,7 +1,7 @@
 import { dateToSeconds, parseWithSchema } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
 import type z from 'zod'
-import { JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import { zCompactJwe, zJweHeader } from '../jwe/z-jwe'
 import { zCompactJws } from '../jws/z-jws'
 import { verifyJwtClaims } from '../jwt/verify-jwt-claims'
@@ -23,7 +23,7 @@ const codesOf = (schema: z.ZodType, value: unknown) => {
 }
 
 describe('claims that do not verify', () => {
-  it('throws one JoseValidationError with an issue for every claim', () => {
+  it('throws one JoseError with an issue for every claim', () => {
     const exp = dateToSeconds(now) - 3600
     const nbf = dateToSeconds(now) + 3600
     const error = errorOf(() =>
@@ -33,8 +33,8 @@ describe('claims that do not verify', () => {
       )
     )
 
-    expect(error).toBeInstanceOf(JoseValidationError)
-    expect((error as JoseValidationError).issues).toMatchObject([
+    expect(error).toBeInstanceOf(JoseError)
+    expect((error as JoseError).issues).toMatchObject([
       {
         code: 'claim_value_mismatch',
         path: ['iss'],
@@ -56,7 +56,7 @@ describe('claims that do not verify', () => {
       verifyJwtClaims({}, { now, requiredClaims: ['iat'], maxAgeSeconds: 60, expectedIssuer: 'https://issuer.example' })
     )
 
-    expect((error as JoseValidationError).issues.map(({ code, path }) => ({ code, path }))).toEqual([
+    expect((error as JoseError).issues.map(({ code, path }) => ({ code, path }))).toEqual([
       { code: 'claim_missing', path: ['iat'] },
       { code: 'claim_missing', path: ['iss'] },
     ])
@@ -65,7 +65,7 @@ describe('claims that do not verify', () => {
   it('reports a time claim that is not a NumericDate once', () => {
     const error = errorOf(() => verifyJwtClaims({ iat: Number.NaN }, { now, maxAgeSeconds: 60 }))
 
-    expect((error as JoseValidationError).issues).toMatchObject([
+    expect((error as JoseError).issues).toMatchObject([
       { code: 'invalid_type', path: ['iat'], context: { expected: 'number' } },
     ])
   })
@@ -74,7 +74,7 @@ describe('claims that do not verify', () => {
     const iat = dateToSeconds(now) - 3600
     const error = errorOf(() => verifyJwtClaims({ iat }, { now, skewSeconds: 0, maxAgeSeconds: 60 }))
 
-    expect((error as JoseValidationError).findIssue('expired')?.context.expiredAt).toEqual(new Date((iat + 60) * 1000))
+    expect((error as JoseError).findIssue('expired')?.context.expiredAt).toEqual(new Date((iat + 60) * 1000))
   })
 })
 

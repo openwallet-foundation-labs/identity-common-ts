@@ -1,38 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { JoseAlgorithmNotAllowedError } from '../error'
 import { isJwaSignatureAlgorithmCaseVariant } from '../jwa/algorithms'
 import { assertKeyAllowedForSignatureAlgorithm } from '../jwa/key-compatibility'
 import { parseJws } from '../jws/parse-jws'
 import { assertJwsAlgorithmAllowed, verifyJwsSignature } from '../jws/verify-jws'
 import { verifyJwt } from '../jwt/verify-jwt'
-import { unsignedCompactJws } from './context'
+import { unsignedCompactJws, validationIssue } from './context'
+
+const algNotAllowed = validationIssue(['alg'], 'invalid_value')
 
 const rsaJwk = { kty: 'RSA', n: 'n', e: 'AQAB' }
 const verifiedWithRsaKey = () => ({ verified: true as const, signerJwk: rsaJwk })
 
 describe("alg 'none' in the algorithm policy", () => {
   it.each(['none', 'None', 'NONE', 'nOnE'])("rejects '%s'", (alg) => {
-    expect(() => assertJwsAlgorithmAllowed({ alg })).toThrow(
-      new JoseAlgorithmNotAllowedError(
-        `Error during verification of the JWS. The JWS uses alg '${alg}', which is not a signature algorithm. An unsecured JWS is never accepted.`
-      )
-    )
+    expect(() => assertJwsAlgorithmAllowed({ alg })).toThrow(algNotAllowed)
   })
 
   it("rejects 'none' even when the caller lists it as allowed", () => {
-    expect(() => assertJwsAlgorithmAllowed({ alg: 'none', allowedAlgorithms: ['none'] })).toThrow(
-      JoseAlgorithmNotAllowedError
-    )
+    expect(() => assertJwsAlgorithmAllowed({ alg: 'none', allowedAlgorithms: ['none'] })).toThrow(algNotAllowed)
   })
 
   it('rejects an empty alg', () => {
-    expect(() => assertJwsAlgorithmAllowed({ alg: '' })).toThrow(JoseAlgorithmNotAllowedError)
+    expect(() => assertJwsAlgorithmAllowed({ alg: '' })).toThrow(algNotAllowed)
   })
 
   it('rejects a missing alg', () => {
-    expect(() => assertJwsAlgorithmAllowed({ alg: undefined as unknown as string })).toThrow(
-      JoseAlgorithmNotAllowedError
-    )
+    expect(() => assertJwsAlgorithmAllowed({ alg: undefined as unknown as string })).toThrow(algNotAllowed)
   })
 })
 
@@ -43,11 +36,7 @@ describe("alg 'none' in the algorithm policy", () => {
  */
 describe('algorithms that differ from a registered algorithm only in casing', () => {
   it.each(['hs256', 'Hs256', 'hS512', 'es256', 'Es256', 'eddsa', 'ES256k'])("rejects '%s'", (alg) => {
-    expect(() => assertJwsAlgorithmAllowed({ alg })).toThrow(
-      new JoseAlgorithmNotAllowedError(
-        `Error during verification of the JWS. The JWS uses alg '${alg}', which differs from a registered algorithm only in casing. Algorithm names are case-sensitive.`
-      )
-    )
+    expect(() => assertJwsAlgorithmAllowed({ alg })).toThrow(algNotAllowed)
   })
 
   it('rejects a case variant of a symmetric algorithm when symmetric algorithms are allowed', () => {
@@ -80,7 +69,7 @@ describe('algorithms that differ from a registered algorithm only in casing', ()
 
       await expect(
         verifyJwsSignature({ jws, verifyJwsCallback: verifiedWithRsaKey, allowSymmetricAlgorithms })
-      ).rejects.toThrow(JoseAlgorithmNotAllowedError)
+      ).rejects.toThrow(algNotAllowed)
     }
   )
 
@@ -97,10 +86,6 @@ describe('algorithms that differ from a registered algorithm only in casing', ()
   })
 
   it('rejects a key checked against a case variant of a registered algorithm', () => {
-    expect(() => assertKeyAllowedForSignatureAlgorithm({ jwk: rsaJwk, alg: 'hs256' })).toThrow(
-      new JoseAlgorithmNotAllowedError(
-        `Unable to use the key with the algorithm of the token. The token uses alg 'hs256', which differs from a registered algorithm only in casing.`
-      )
-    )
+    expect(() => assertKeyAllowedForSignatureAlgorithm({ jwk: rsaJwk, alg: 'hs256' })).toThrow(algNotAllowed)
   })
 })

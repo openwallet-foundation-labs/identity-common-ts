@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { VerifyJwsCallback } from '../callbacks'
-import { JoseSignerError } from '../error'
 import { extractJwkFromJwkSet } from '../jwk/jwks'
 import { parseJws } from '../jws/parse-jws'
 import { jwsSignerFromHeader } from '../jws/signer'
@@ -8,10 +7,6 @@ import { verifyJwsSignature } from '../jws/verify-jws'
 import { verifyJwt } from '../jwt/verify-jwt'
 import { certificateChain } from './certificates'
 import { unsignedCompactJws, validationIssue } from './context'
-
-/** Matches a thrown error by its class and a part of its message. */
-const joseError = (type: { name: string }, message: string) =>
-  expect.objectContaining({ name: type.name, message: expect.stringContaining(message) })
 
 const publicJwk = { kty: 'EC', crv: 'P-256', x: 'eA', y: 'eQ' }
 const x5c = certificateChain
@@ -70,19 +65,13 @@ describe('jwsSignerFromHeader', () => {
   describe('a header that identifies the signer in an invalid way', () => {
     it('rejects trust_chain without kid', () => {
       expect(() => jwsSignerFromHeader({ header: { alg: 'ES256', trust_chain: trustChain } })).toThrow(
-        joseError(
-          JoseSignerError,
-          `FAILED: method federation - When 'trust_chain' is used in the header, the 'kid' parameter is required.`
-        )
+        validationIssue(['kid'], 'key_not_found')
       )
     })
 
     it('rejects a did in iss when the header has no kid', () => {
       expect(() => jwsSignerFromHeader({ header: { alg: 'ES256' }, issuer: did })).toThrow(
-        joseError(
-          JoseSignerError,
-          `FAILED: method did - kid in header must start with 'did:', '/', '?' or '#' when the 'iss' value is a did`
-        )
+        validationIssue(['kid'], 'key_not_found')
       )
     })
   })
@@ -92,32 +81,30 @@ describe('jwsSignerFromHeader', () => {
 
     it('rejects an x5c next to a did URL in kid', () => {
       expect(() => jwsSignerFromHeader({ header: { alg: 'ES256', x5c, kid: `${did}#key-1` } })).toThrow(
-        joseError(JoseSignerError, `identifies the signer in 2 ways ('x5c', 'did')`)
+        validationIssue([], 'key_not_found')
       )
     })
 
     it('rejects an x5c next to a fragment kid that is resolved against the did in iss', () => {
       expect(() => jwsSignerFromHeader({ header: { alg: 'ES256', x5c, kid: '#key-1' }, issuer: did })).toThrow(
-        joseError(JoseSignerError, `identifies the signer in 2 ways ('x5c', 'did')`)
+        validationIssue([], 'key_not_found')
       )
     })
 
     it('rejects a trust_chain whose kid is a did URL', () => {
       expect(() =>
         jwsSignerFromHeader({ header: { alg: 'ES256', trust_chain: trustChain, kid: `${did}#key-1` } })
-      ).toThrow(joseError(JoseSignerError, `identifies the signer in 2 ways ('federation', 'did')`))
+      ).toThrow(validationIssue([], 'key_not_found'))
     })
 
     it('rejects a did URL in kid next to a jwk', () => {
       expect(() => jwsSignerFromHeader({ header: { alg: 'ES256', kid: `${did}#key-1`, jwk: publicJwk } })).toThrow(
-        joseError(JoseSignerError, `identifies the signer in 2 ways ('did', 'jwk')`)
+        validationIssue([], 'key_not_found')
       )
     })
 
     it('rejects a header that identifies the signer in all four ways', () => {
-      expect(() => jwsSignerFromHeader({ header: allFourWays })).toThrow(
-        joseError(JoseSignerError, `identifies the signer in 4 ways ('x5c', 'federation', 'did', 'jwk')`)
-      )
+      expect(() => jwsSignerFromHeader({ header: allFourWays })).toThrow(validationIssue([], 'key_not_found'))
     })
 
     it('resolves to x5c first when several ways are allowed', () => {
@@ -170,16 +157,14 @@ describe('jwsSignerFromHeader', () => {
 
     it('rejects a header whose only way is not allowed rather than falling back to a custom signer', () => {
       expect(() => jwsSignerFromHeader({ header: { alg: 'ES256', x5c }, allowedSignerMethods: ['custom'] })).toThrow(
-        joseError(JoseSignerError, `Found 1 signer method(s) that are not allowed:\nSUCCEEDED: method x5c`)
+        validationIssue([], 'key_not_found')
       )
     })
 
     it('reports the invalid configuration of an allowed way', () => {
       expect(() =>
         jwsSignerFromHeader({ header: { alg: 'ES256', kid: 'key-1' }, issuer: did, allowedSignerMethods: ['did'] })
-      ).toThrow(
-        joseError(JoseSignerError, 'Found 1 allowed signer method(s), but they contained an invalid configuration')
-      )
+      ).toThrow(validationIssue(['kid'], 'key_not_found'))
     })
 
     it('establishes a custom signer when custom is allowed and the header identifies no other way', () => {
@@ -195,12 +180,7 @@ describe('jwsSignerFromHeader', () => {
     it('rejects a header that identifies no signer when custom is not among the allowed ways', () => {
       expect(() =>
         jwsSignerFromHeader({ header: { alg: 'ES256', kid: 'key-1' }, allowedSignerMethods: ['x5c', 'jwk'] })
-      ).toThrow(
-        joseError(
-          JoseSignerError,
-          `The header identifies no signer method, and the 'custom' signer method is not allowed.`
-        )
-      )
+      ).toThrow(validationIssue([], 'key_not_found'))
     })
   })
 })
@@ -274,7 +254,7 @@ describe('the signer verification establishes', () => {
     const jwt = unsignedCompactJws({ alg: 'ES256', kid: 'did:example:456#key-1' }, { iss: did })
 
     await expect(verifyJwt({ jwt, verifyJwsCallback: acceptingCallback })).rejects.toThrow(
-      joseError(JoseSignerError, 'FAILED: method did')
+      validationIssue(['kid'], 'claim_value_mismatch', { expected: [did], actual: 'did:example:456' })
     )
   })
 
@@ -287,11 +267,11 @@ describe('the signer verification establishes', () => {
     expect(signer).toEqual({ method: 'did', alg: 'ES256', didUrl: `${did}#key-1`, publicJwk })
   })
 
-  it('surfaces a header that identifies the signer in several ways as a JoseSignerError through verifyJwt', async () => {
+  it('surfaces a header that identifies the signer in several ways as key_not_found through verifyJwt', async () => {
     const jwt = unsignedCompactJws({ alg: 'ES256', x5c, jwk: publicJwk }, {})
 
     await expect(verifyJwt({ jwt, verifyJwsCallback: acceptingCallback })).rejects.toThrow(
-      joseError(JoseSignerError, `identifies the signer in 2 ways ('x5c', 'jwk')`)
+      validationIssue([], 'key_not_found')
     )
   })
 
@@ -346,20 +326,18 @@ describe('extractJwkFromJwkSet', () => {
 
   it('does not select an encryption key by its kid for signature verification', () => {
     expect(() => extractJwkFromJwkSet({ jwks: { keys: [encryptionKey] }, kid: 'key-2', use: 'sig' })).toThrow(
-      joseError(JoseSignerError, `Unable to extract jwk from jwks for use 'sig'. No key with kid 'key-2' found.`)
+      validationIssue([], 'key_not_found', { kid: 'key-2' })
     )
   })
 
   it('rejects a kid that is not in a set holding a single key rather than returning that key', () => {
     // `@openid4vc/oauth2` returned the only key of the set here, whatever the kid said
     expect(() => extractJwkFromJwkSet({ jwks: { keys: [keyWithoutUse] }, kid: 'key-3', use: 'sig' })).toThrow(
-      joseError(JoseSignerError, `No key with kid 'key-3' found.`)
+      validationIssue([], 'key_not_found', { kid: 'key-3' })
     )
   })
 
   it('rejects an empty set', () => {
-    expect(() => extractJwkFromJwkSet({ jwks: { keys: [] }, use: 'sig' })).toThrow(
-      joseError(JoseSignerError, `No kid provided and the jwks contains 0 keys for this use.`)
-    )
+    expect(() => extractJwkFromJwkSet({ jwks: { keys: [] }, use: 'sig' })).toThrow(validationIssue([], 'key_not_found'))
   })
 })
