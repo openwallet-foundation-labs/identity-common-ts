@@ -1,8 +1,8 @@
 import {
-  CoseInvalidSignatureError,
-  CoseX5ChainNotBoundError,
+  CoseError,
   getIntegrityProtectedX5Chain,
   RegisteredCwtClaimKey,
+  RegisteredCwtHeaderClaimKey,
   SignatureAlgorithm,
 } from '@owf/cose'
 import { base64, base64url } from '@owf/identity-common'
@@ -50,8 +50,15 @@ async function asMdlRevocationListError<T>(
   try {
     return await verification()
   } catch (error) {
-    if (error instanceof CoseInvalidSignatureError) throw new invalidSignatureError(error.message)
-    if (error instanceof CoseX5ChainNotBoundError) throw new UnprotectedX5ChainNotBoundError(error.message)
+    if (error instanceof CoseError && error.findIssue('invalid_signature')) {
+      throw new invalidSignatureError(error.message)
+    }
+    if (
+      error instanceof CoseError &&
+      error.issues.some(({ path }) => path[0] === 'protectedHeaders' && path[1] === RegisteredCwtHeaderClaimKey.X5T)
+    ) {
+      throw new UnprotectedX5ChainNotBoundError(error.message)
+    }
     // The cause is what the verification callback threw, already an mdoc error
     if (error instanceof JoseError && error.findIssue('invalid_signature')) {
       throw error.cause ?? new invalidSignatureError(error.message)

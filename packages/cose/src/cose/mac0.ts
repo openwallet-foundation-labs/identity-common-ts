@@ -9,7 +9,7 @@ import {
   type EncodedStructureType,
 } from '../cbor'
 import { zUint8Array } from '../utils/zod'
-import { CoseInvalidAlgorithmError, CosePayloadMustBeDefinedError } from './error'
+import { CoseError } from './error'
 import { MacAlgorithm, RegisteredCwtHeaderClaimKey } from './headers/defaults'
 import {
   type ProtectedHeaderOptions,
@@ -64,6 +64,18 @@ export type Mac0Options = {
   tag?: Uint8Array
 }
 
+const detachedPayloadNotAllowed = () =>
+  new CoseError('Cannot provide detachedPayload when the Mac0 already contains an embedded payload', {
+    code: 'invalid_argument',
+    context: { argument: 'detachedPayload' },
+  })
+
+const payloadMissing = () =>
+  new CoseError('The Mac0 has a detached payload, so detachedPayload must be provided', {
+    code: 'invalid_argument',
+    context: { argument: 'detachedPayload' },
+  })
+
 export class Mac0 extends CborStructure<Mac0EncodedStructure, Mac0DecodedStructure> {
   public static tag = 17
   protected override _tag = Mac0.tag
@@ -72,7 +84,10 @@ export class Mac0 extends CborStructure<Mac0EncodedStructure, Mac0DecodedStructu
     return z.codec(zMac0Encoded, zMac0Decoded, {
       encode: ({ protectedHeaders, unprotectedHeaders, payload, tag }) => {
         if (tag.length === 0) {
-          throw new Error('Tag has not been set. Required for encoding the mac0 structure')
+          throw new CoseError('Tag has not been set. Required for encoding the mac0 structure', {
+            code: 'invalid_argument',
+            context: { argument: 'tag' },
+          })
         }
         return [
           protectedHeaders.encodedStructure,
@@ -125,12 +140,12 @@ export class Mac0 extends CborStructure<Mac0EncodedStructure, Mac0DecodedStructu
     const detachedPayload = options?.detachedPayload
 
     if (embeddedPayload && detachedPayload) {
-      throw new Error('Cannot provide detachedPayload when the Mac0 already contains an embedded payload')
+      throw detachedPayloadNotAllowed()
     }
 
     const payload = embeddedPayload ?? detachedPayload
     if (!payload) {
-      throw new CosePayloadMustBeDefinedError()
+      throw payloadMissing()
     }
 
     return Mac0.toBeAuthenticated({
@@ -189,7 +204,11 @@ export class Mac0 extends CborStructure<Mac0EncodedStructure, Mac0DecodedStructu
       | MacAlgorithm
       | undefined
     if (algorithm && !Object.values(MacAlgorithm).includes(algorithm)) {
-      throw new CoseInvalidAlgorithmError()
+      throw new CoseError(`The algorithm ${String(algorithm)} of the Mac0 is not a MAC algorithm`, {
+        code: 'unsupported',
+        path: ['protectedHeaders', RegisteredCwtHeaderClaimKey.Algorithm],
+        context: { supported: Object.values(MacAlgorithm) },
+      })
     }
 
     return algorithm
@@ -200,7 +219,10 @@ export class Mac0 extends CborStructure<Mac0EncodedStructure, Mac0DecodedStructu
 
     const jwaAlg = coseKeyToJwkClaim.algorithm(alg)
     if (!jwaAlg) {
-      throw new CoseInvalidAlgorithmError(`Cose algorithm ${alg} does not have a corresponding JWA alg`)
+      throw new CoseError(`Cose algorithm ${alg} does not have a corresponding JWA alg`, {
+        code: 'unsupported',
+        path: ['protectedHeaders', RegisteredCwtHeaderClaimKey.Algorithm],
+      })
     }
 
     return jwaAlg
@@ -240,24 +262,28 @@ export class Mac0 extends CborStructure<Mac0EncodedStructure, Mac0DecodedStructu
     const { detachedPayload } = options
 
     if (embeddedPayload && detachedPayload) {
-      throw new Error('Cannot provide detachedPayload when the Mac0 already contains an embedded payload')
+      throw detachedPayloadNotAllowed()
     }
 
     const payload = embeddedPayload ?? detachedPayload
     if (!payload) {
-      throw new CosePayloadMustBeDefinedError()
+      throw payloadMissing()
     }
 
     const macAlgorithm = options.algorithm ?? (options.key.algorithm as MacAlgorithm | undefined)
 
     if (!macAlgorithm) {
-      throw new CoseInvalidAlgorithmError(
-        'Could not establish mac algorithm. Either provide it in the options directly, or provide it in the key'
+      throw new CoseError(
+        'Could not establish mac algorithm. Either provide it in the options directly, or provide it in the key',
+        { code: 'invalid_argument', context: { argument: 'algorithm' } }
       )
     }
 
     if (!Object.values(MacAlgorithm).includes(macAlgorithm as MacAlgorithm)) {
-      throw new CoseInvalidAlgorithmError('Invalid mac algorithm.')
+      throw new CoseError(`The algorithm ${String(macAlgorithm)} in the options or key is not a MAC algorithm`, {
+        code: 'invalid_argument',
+        context: { argument: 'algorithm' },
+      })
     }
 
     this.structure.tag = await ctx.authenticate({
@@ -278,7 +304,7 @@ export class Mac0 extends CborStructure<Mac0EncodedStructure, Mac0DecodedStructu
   ) {
     const embeddedPayload = this.payload
     if (embeddedPayload && detachedPayload) {
-      throw new Error('Cannot provide detachedPayload when the Mac0 already contains an embedded payload')
+      throw detachedPayloadNotAllowed()
     }
 
     const verify = (toBeAuthenticated: Uint8Array) =>

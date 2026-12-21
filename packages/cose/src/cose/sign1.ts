@@ -9,7 +9,7 @@ import {
 } from '../cbor'
 import { addExtension } from '../cbor/cbor-x'
 import { zUint8Array } from '../utils/zod'
-import { CoseCertificateNotFoundError, CoseInvalidAlgorithmError, CosePayloadMustBeDefinedError } from './error'
+import { CoseError } from './error'
 import {
   type ProtectedHeaderOptions,
   ProtectedHeaders,
@@ -20,7 +20,7 @@ import {
   zProtectedHeadersEncoded,
   zUnprotectedHeaders,
 } from './headers'
-import { type CoseKey, Curve, coseKeyToJwkClaim, KeyType } from './key'
+import { type CoseKey, CoseKeyParameter, Curve, coseKeyToJwkClaim, EcKeyParameter, KeyType } from './key'
 
 export const zSign1Encoded = z.tuple([
   // protected headers
@@ -96,22 +96,50 @@ const assertKeyMatchesAlgorithm = (key: CoseKey, algorithm?: SignatureAlgorithm)
   const requirement = signatureAlgorithmKeys.get(algorithm)
   if (!requirement) return
 
+  const message =
+    requirement.keyType === KeyType.Akp
+      ? `Algorithm ${SignatureAlgorithm[algorithm]} requires an AKP key with alg ${SignatureAlgorithm[algorithm]}`
+      : `Algorithm ${SignatureAlgorithm[algorithm]} requires an ${keyTypeNames[requirement.keyType]} key on curve ${requirement.curves.map((curve) => Curve[curve]).join(' or ')}`
+  if (key.keyType !== requirement.keyType) {
+    throw new CoseError(message, {
+      code: 'invalid_value',
+      path: ['key', CoseKeyParameter.KeyType],
+      context: { allowed: [requirement.keyType] },
+    })
+  }
+
   if (requirement.keyType === KeyType.Akp) {
-    if (key.keyType !== KeyType.Akp || key.algorithm !== algorithm) {
-      throw new CoseInvalidAlgorithmError(
-        `Algorithm ${SignatureAlgorithm[algorithm]} requires an AKP key with alg ${SignatureAlgorithm[algorithm]}`
-      )
+    if (key.algorithm !== algorithm) {
+      throw new CoseError(message, {
+        code: 'invalid_value',
+        path: ['key', CoseKeyParameter.Algorithm],
+        context: { allowed: [algorithm] },
+      })
     }
     return
   }
 
-  const { keyType, curves } = requirement
-  if (key.keyType !== keyType || key.curve === undefined || !curves.includes(key.curve)) {
-    throw new CoseInvalidAlgorithmError(
-      `Algorithm ${SignatureAlgorithm[algorithm]} requires an ${keyTypeNames[keyType]} key on curve ${curves.map((curve) => Curve[curve]).join(' or ')}`
-    )
+  if (key.curve === undefined || !requirement.curves.includes(key.curve)) {
+    throw new CoseError(message, {
+      code: 'invalid_value',
+      // The curve is -1 for both EC2 and OKP keys
+      path: ['key', EcKeyParameter.Curve],
+      context: { allowed: requirement.curves },
+    })
   }
 }
+
+const detachedPayloadNotAllowed = () =>
+  new CoseError('Cannot provide detachedPayload when the Sign1 already contains an embedded payload', {
+    code: 'invalid_argument',
+    context: { argument: 'detachedPayload' },
+  })
+
+const payloadMissing = () =>
+  new CoseError('The Sign1 has a detached payload, so detachedPayload must be provided', {
+    code: 'invalid_argument',
+    context: { argument: 'detachedPayload' },
+  })
 
 export type Sign1Context = {
   sign: (options: { toBeSigned: Uint8Array; key: CoseKey; algorithm: SignatureAlgorithm }) => Promise<Uint8Array>
@@ -145,7 +173,10 @@ export class Sign1 extends CborStructure<Sign1EncodedStructure, Sign1DecodedStru
     return z.codec(zSign1Encoded, zSign1Decoded, {
       encode: (decoded) => {
         if (decoded.signature.length === 0) {
-          throw new Error('Signature has not been set. Required for encoding the sign1 structure')
+          throw new CoseError('Signature has not been set. Required for encoding the sign1 structure', {
+            code: 'invalid_argument',
+            context: { argument: 'signature' },
+          })
         }
 
         return [
@@ -188,7 +219,7 @@ export class Sign1 extends CborStructure<Sign1EncodedStructure, Sign1DecodedStru
     const [certificate] = this.certificateChain
 
     if (!certificate) {
-      throw new CoseCertificateNotFoundError()
+      throw new CoseError('The Sign1 has no x5chain, so it carries no certificate', { code: 'key_not_found' })
     }
 
     return certificate
@@ -209,13 +240,13 @@ export class Sign1 extends CborStructure<Sign1EncodedStructure, Sign1DecodedStru
     const detachedPayload = options?.detachedPayload
 
     if (embeddedPayload && detachedPayload) {
-      throw new Error('Cannot provide detachedPayload when the Sign1 already contains an embedded payload')
+      throw detachedPayloadNotAllowed()
     }
 
     const payload = embeddedPayload ?? detachedPayload
 
     if (!payload) {
-      throw new CosePayloadMustBeDefinedError()
+      throw payloadMissing()
     }
 
     return Sign1.toBeSigned({
@@ -267,7 +298,11 @@ export class Sign1 extends CborStructure<Sign1EncodedStructure, Sign1DecodedStru
       | SignatureAlgorithm
       | undefined
     if (algorithm && !Object.values(SignatureAlgorithm).includes(algorithm)) {
-      throw new CoseInvalidAlgorithmError()
+      throw new CoseError(`The algorithm ${String(algorithm)} of the Sign1 is not a signature algorithm`, {
+        code: 'unsupported',
+        path: ['protectedHeaders', RegisteredCwtHeaderClaimKey.Algorithm],
+        context: { supported: Object.values(SignatureAlgorithm) },
+      })
     }
 
     return algorithm
@@ -279,7 +314,10 @@ export class Sign1 extends CborStructure<Sign1EncodedStructure, Sign1DecodedStru
 
     const jwaAlg = coseKeyToJwkClaim.algorithm(alg)
     if (!jwaAlg) {
-      throw new CoseInvalidAlgorithmError(`Cose algorithm ${alg} does not have a corresponding JWA alg`)
+      throw new CoseError(`Cose algorithm ${alg} does not have a corresponding JWA alg`, {
+        code: 'unsupported',
+        path: ['protectedHeaders', RegisteredCwtHeaderClaimKey.Algorithm],
+      })
     }
 
     return jwaAlg
@@ -311,7 +349,7 @@ export class Sign1 extends CborStructure<Sign1EncodedStructure, Sign1DecodedStru
   ) {
     const embeddedPayload = this.payload
     if (embeddedPayload && detachedPayload) {
-      throw new Error('Cannot provide detachedPayload when the Sign1 already contains an embedded payload')
+      throw detachedPayloadNotAllowed()
     }
 
     const algorithm = this.algorithm
@@ -359,24 +397,28 @@ export class Sign1 extends CborStructure<Sign1EncodedStructure, Sign1DecodedStru
     const { detachedPayload } = options
 
     if (embeddedPayload && detachedPayload) {
-      throw new Error('Cannot provide detachedPayload when the Sign1 already contains an embedded payload')
+      throw detachedPayloadNotAllowed()
     }
 
     const payload = embeddedPayload ?? detachedPayload
     if (!payload) {
-      throw new CosePayloadMustBeDefinedError()
+      throw payloadMissing()
     }
 
     const signatureAlgorithm = options.algorithm ?? options.signingKey.algorithm
 
     if (!signatureAlgorithm) {
-      throw new CoseInvalidAlgorithmError(
-        'Could not establish signature algorithm. Either provide it in the options directly, or provide it in the signingKey'
+      throw new CoseError(
+        'Could not establish signature algorithm. Either provide it in the options directly, or provide it in the signingKey',
+        { code: 'invalid_argument', context: { argument: 'algorithm' } }
       )
     }
 
     if (!Object.values(SignatureAlgorithm).includes(signatureAlgorithm as SignatureAlgorithm)) {
-      throw new CoseInvalidAlgorithmError('algorithm provided in the options or key is not a valid signing algorithm')
+      throw new CoseError('algorithm provided in the options or key is not a valid signing algorithm', {
+        code: 'invalid_argument',
+        context: { argument: 'algorithm' },
+      })
     }
 
     assertKeyMatchesAlgorithm(options.signingKey, signatureAlgorithm as SignatureAlgorithm)

@@ -1,7 +1,7 @@
 import { schemaIssueToValidationIssue, zodErrorMap } from '@owf/identity-common'
 import z from 'zod'
 import type { $ZodType } from 'zod/v4/core'
-import { CoseValidationError } from '../cose/error'
+import { CoseError } from '../cose/error'
 
 export const zUint8Array = z.instanceof<typeof Uint8Array<ArrayBufferLike>>(Uint8Array)
 
@@ -20,7 +20,7 @@ export function parseStructureWithErrorHandling<Schema extends ZodTypeAny>(
   const parseResult = z.safeParse(schema, data, { reportInput: true, error: zodErrorMap })
 
   if (!parseResult.success) {
-    throw new CoseValidationError(customErrorMessage ?? `Error decoding ${structureName}`, {
+    throw new CoseError(customErrorMessage ?? `Error decoding ${structureName}`, {
       issues: issuesOf(parseResult.error),
     })
   }
@@ -37,7 +37,7 @@ export function decodeStructureWithErrorHandling<Schema extends ZodTypeAny>(
   const decodeResult = z.safeDecode(schema, data, { reportInput: true, error: zodErrorMap })
 
   if (!decodeResult.success) {
-    throw new CoseValidationError(customErrorMessage ?? `Error decoding ${structureName}`, {
+    throw new CoseError(customErrorMessage ?? `Error decoding ${structureName}`, {
       issues: issuesOf(decodeResult.error),
     })
   }
@@ -54,7 +54,7 @@ export function encodeStructureWithErrorHandling<Schema extends ZodTypeAny>(
   const encodeResult = z.safeEncode(schema, data, { reportInput: true, error: zodErrorMap })
 
   if (!encodeResult.success) {
-    throw new CoseValidationError(customErrorMessage ?? `Error encoding ${structureName}`, {
+    throw new CoseError(customErrorMessage ?? `Error encoding ${structureName}`, {
       issues: issuesOf(encodeResult.error),
     })
   }

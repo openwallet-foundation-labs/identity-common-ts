@@ -1,4 +1,5 @@
 import z from 'zod'
+import { CoseError } from '../cose/error'
 import { addExtension } from './cbor-x'
 import { cborDecode, cborEncode } from './parser'
 
@@ -33,7 +34,10 @@ export class DataItem<T = unknown> {
 
   public constructor(options: DataItemOptions<T>) {
     if (!('data' in options) && !('buffer' in options)) {
-      throw new Error('DataItem must be initialized with either the data or a buffer')
+      throw new CoseError('DataItem must be initialized with either the data or a buffer', {
+        code: 'invalid_argument',
+        context: { argument: 'options' },
+      })
     }
 
     if ('data' in options) this.#data = options.data

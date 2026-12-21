@@ -151,7 +151,11 @@ export const coseKeyToJwkClaim = {
 
     const crv = coseKeyJwkMap.crv[curve]
     // The brainpool curves are not in the IANA "JSON Web Key Elliptic Curve" registry
-    if (!crv) throw new CoseError(`Cose curve ${Curve[curve] ?? curve} does not have a corresponding JWK crv`)
+    if (!crv) {
+      throw new CoseError(`Cose curve ${Curve[curve] ?? curve} does not have a corresponding JWK crv`, {
+        code: 'unsupported',
+      })
+    }
     return crv
   },
   x: (x?: Uint8Array) => (x ? base64url.encode(x) : undefined),

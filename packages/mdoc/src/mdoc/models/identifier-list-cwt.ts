@@ -91,8 +91,9 @@ export class IdentifierListCwt extends Cwt<IdentifierListCwtPayload, IdentifierL
   /**
    * Decodes an identifier list CWT from a tagged COSE_Sign1 (tag 18) or COSE_Mac0 (tag 17) token.
    *
-   * @throws CwtPayloadDecodeError if the payload is not a valid identifier list claims set.
-   * @throws CoseValidationError (from `@owf/cose`) if the protected headers do not carry the identifier list `typ`.
+   * @throws CoseError (from `@owf/cose`) with the issues of the payload below `payload` if it is not a valid
+   *   identifier list claims set.
+   * @throws CoseError (from `@owf/cose`) if the protected headers do not carry the identifier list `typ`.
    */
   public static override fromToken<T extends AnyCwt>(this: CwtStaticThis<T>, token: Uint8Array): T {
     // NOTE: `super.fromToken`, not `Cwt.fromToken`: the base implementation constructs `this`, so a
@@ -166,7 +167,8 @@ export class IdentifierListCwt extends Cwt<IdentifierListCwtPayload, IdentifierL
    * `StatusListCwt.verify`, which takes the `idx` into the status list where this takes the `id`
    * from the MSO's `IdentifierListInfo`.
    *
-   * @throws CoseInvalidSignatureError if the signature or authentication tag does not verify.
+   * @throws CoseError (from `@owf/cose`) with an `invalid_signature` issue if the signature or authentication
+   *   tag does not verify.
    * @throws InvalidRevocationListError if the claims do not.
    * @throws IdentifierFoundInRevokedListError if `id` is on the list.
    */

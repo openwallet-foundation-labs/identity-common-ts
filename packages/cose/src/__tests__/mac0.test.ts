@@ -5,7 +5,6 @@ import { base64url, hex } from '@owf/identity-common'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import {
-  CoseInvalidAlgorithmError,
   CoseKey,
   cborDecode,
   cborEncode,
@@ -22,6 +21,7 @@ import {
   zMac0Encoded,
   zUint8Array,
 } from '../../src'
+import { coseIssue, mac0Context, macKey } from './context'
 
 const cbor =
   'd18441a0a1010554546869732069732074686520636f6e74656e742e5820176dce14c1e57430c13658233f41dc89aa4fa0ff9b8783f23b0ef51ca6b026bc'
@@ -118,7 +118,7 @@ describe('mac0', () => {
     const key = CoseKey.create({ keyType: KeyType.Oct, keyId: hmac01KeyId })
 
     await expect(Mac0.create({ payload: hmac01.payload }).authenticate({ key }, context)).rejects.toThrow(
-      CoseInvalidAlgorithmError
+      coseIssue([], 'invalid_argument', { argument: 'algorithm' })
     )
     expect(calls).toEqual([])
   })
@@ -182,5 +182,32 @@ describe('mac0', () => {
 
     expect(() => CustomMac0.decode(shortTaggedBytes)).toThrow('Error decoding CustomMac0')
     expect(() => CustomMac0.decode(shortUntaggedBytes)).toThrow('Error decoding CustomMac0')
+  })
+})
+
+describe('mac0 errors', () => {
+  test('rejects encoding a mac0 that is not authenticated', () => {
+    expect(() => Mac0.create({ payload: new Uint8Array([1]) }).encode()).toThrow(
+      coseIssue([], 'invalid_argument', { argument: 'tag' })
+    )
+  })
+
+  test('does not support an algorithm in the header that is not a mac algorithm', () => {
+    const mac0 = Mac0.create({ protectedHeaders: new Map([[1, -7]]), payload: new Uint8Array([1]) })
+
+    expect(() => mac0.algorithm).toThrow(coseIssue(['protectedHeaders', 1], 'unsupported'))
+  })
+
+  test('rejects authenticating without a mac algorithm', async () => {
+    const mac0 = Mac0.create({ payload: new Uint8Array([1]) })
+    const key = CoseKey.fromJwk({ kty: 'OCT', k: 'AQ' })
+
+    await expect(mac0.authenticate({ key }, mac0Context)).rejects.toThrow(
+      coseIssue([], 'invalid_argument', { argument: 'algorithm' })
+    )
+    await expect(mac0.authenticate({ key: macKey, algorithm: -7 as MacAlgorithm }, mac0Context)).rejects.toThrow(
+      coseIssue([], 'invalid_argument', { argument: 'algorithm' })
+    )
+    await expect(mac0.authenticate({ key: macKey, algorithm: MacAlgorithm.HS256 }, mac0Context)).resolves.toBe(mac0)
   })
 })

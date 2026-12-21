@@ -2,7 +2,17 @@ import { timingSafeEqual } from 'node:crypto'
 import { p256 } from '@noble/curves/nist.js'
 import { hmac } from '@noble/hashes/hmac.js'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { CoseKey, type Mac0Context, type Sign1Context } from '../cose'
+import { expect } from 'vitest'
+import { CoseError, CoseKey, type CoseValidationIssue, type Mac0Context, type Sign1Context } from '../cose'
+
+/** Matches a `CoseError` with an issue of `code` at `path`, with the members of `context` when given. */
+export const coseIssue = (path: Array<string | number>, code: CoseValidationIssue['code'], context?: object) =>
+  expect.objectContaining({
+    name: CoseError.name,
+    issues: expect.arrayContaining([
+      expect.objectContaining({ code, path, ...(context && { context: expect.objectContaining(context) }) }),
+    ]),
+  })
 
 export const sign1Context: Sign1Context = {
   sign: async (input) => {

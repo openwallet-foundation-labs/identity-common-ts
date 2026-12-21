@@ -1,4 +1,4 @@
-import { hex } from '@owf/identity-common'
+import { base64url, hex } from '@owf/identity-common'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import {
@@ -15,7 +15,7 @@ import {
   zSign1Encoded,
   zUint8Array,
 } from '../../src'
-import { sign1Context } from './context'
+import { coseIssue, sign1Context } from './context'
 import { sign1TestVector01, sign1TestVector02 } from './vectors'
 
 const cbor = hex.decode(
@@ -135,5 +135,38 @@ describe('sign1', () => {
 
     expect(() => CustomSign1.decode(shortTaggedBytes)).toThrow('Error decoding CustomSign1')
     expect(() => CustomSign1.decode(shortUntaggedBytes)).toThrow('Error decoding CustomSign1')
+  })
+})
+
+describe('sign1 errors', () => {
+  const algorithmPath = ['protectedHeaders', RegisteredCwtHeaderClaimKey.Algorithm]
+  const coordinate = base64url.encode(new Uint8Array(32))
+  const signingKey = CoseKey.fromJwk({ kty: 'EC', crv: 'P-256', x: coordinate, y: coordinate, d: 'AQ' })
+
+  test('rejects encoding a sign1 that is not signed', () => {
+    expect(() => Sign1.create({ payload: new Uint8Array([1]) }).encode()).toThrow(
+      coseIssue([], 'invalid_argument', { argument: 'signature' })
+    )
+  })
+
+  test('has no certificate without an x5chain', () => {
+    expect(() => Sign1.create({ payload: new Uint8Array([1]) }).certificate).toThrow(coseIssue([], 'key_not_found'))
+  })
+
+  test('does not support an algorithm in the header that is not a signature algorithm', () => {
+    const sign1 = Sign1.create({ protectedHeaders: new Map([[1, 5]]), payload: new Uint8Array([1]) })
+
+    expect(() => sign1.algorithm).toThrow(coseIssue(algorithmPath, 'unsupported'))
+  })
+
+  test('rejects signing without a signature algorithm', async () => {
+    const sign1 = Sign1.create({ payload: new Uint8Array([1]) })
+
+    await expect(sign1.sign({ signingKey }, sign1Context)).rejects.toThrow(
+      coseIssue([], 'invalid_argument', { argument: 'algorithm' })
+    )
+    await expect(sign1.sign({ signingKey, algorithm: 5 as SignatureAlgorithm }, sign1Context)).rejects.toThrow(
+      coseIssue([], 'invalid_argument', { argument: 'algorithm' })
+    )
   })
 })
