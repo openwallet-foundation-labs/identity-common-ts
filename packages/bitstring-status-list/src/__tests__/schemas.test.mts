@@ -220,4 +220,63 @@ describe('zBitstringStatusListCredential', () => {
     })
     expect(issue).toMatchObject({ code: 'invalid_type', path: ['credentialSubject'] })
   })
+
+  // Section 2.2, and VCDM 2.0 section 4.9: an XML Schema dateTimeStamp has seconds and a time zone
+  it.each([
+    '2021-04-05T14:27:40Z',
+    '2021-04-05T14:27:40.123+02:00',
+    '2021-04-05T14:27:40-14:00',
+    '2021-04-05T24:00:00Z',
+  ])('accepts the validFrom and validUntil %s', (value) => {
+    const credential = { ...CREDENTIAL, validFrom: value, validUntil: value }
+    expect(zBitstringStatusListCredential.parse(credential)).toEqual(credential)
+  })
+
+  it.each([
+    '2021-04-05',
+    '2021-04-05T14:27:40',
+    '2021-04-05T14:27Z',
+    '2021-02-30T14:27:40Z',
+    '2021-04-05T14:27:40+14:01',
+    '2016-12-31T23:59:60Z',
+    1617632860,
+  ])('rejects the validFrom and validUntil %j', (value) => {
+    expect(
+      issuesOf(zBitstringStatusListCredential, { ...CREDENTIAL, validFrom: value, validUntil: value }).map(
+        ({ code, path }) => ({ code, path })
+      )
+    ).toEqual([
+      { code: typeof value === 'number' ? 'invalid_type' : 'invalid_format', path: ['validFrom'] },
+      { code: typeof value === 'number' ? 'invalid_type' : 'invalid_format', path: ['validUntil'] },
+    ])
+  })
+
+  // VCDM 2.0 section 4.9: validFrom is the same as or earlier than validUntil
+  it('rejects a validUntil before the validFrom', () => {
+    expect(
+      issuesOf(zBitstringStatusListCredential, {
+        ...CREDENTIAL,
+        validFrom: '2021-04-05T14:27:40Z',
+        validUntil: '2021-04-05T16:27:39+02:00',
+      })
+    ).toEqual([{ code: 'invalid_value', path: ['validUntil'], message: 'Must not be before validFrom' }])
+    expect(
+      zBitstringStatusListCredential.parse({
+        ...CREDENTIAL,
+        validFrom: '2021-04-05T14:27:40Z',
+        validUntil: '2021-04-05T16:27:40+02:00',
+      })
+    ).toMatchObject({ validUntil: '2021-04-05T16:27:40+02:00' })
+  })
+
+  // A date without a time is a malformed validFrom, even one that would be after the validUntil
+  it('does not compare a malformed validFrom with the validUntil', () => {
+    expect(
+      issuesOf(zBitstringStatusListCredential, {
+        ...CREDENTIAL,
+        validFrom: '2021-04-06',
+        validUntil: '2021-04-05T14:27:40Z',
+      })
+    ).toMatchObject([{ code: 'invalid_format', path: ['validFrom'] }])
+  })
 })

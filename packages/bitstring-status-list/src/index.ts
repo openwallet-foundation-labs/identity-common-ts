@@ -1,6 +1,6 @@
 /**
- * W3C Bitstring Status List v1.0: create and read status lists, and validate the status of a credential in one.
- * Dereferencing a status list credential and verifying its proofs are up to the caller.
+ * W3C Bitstring Status List v1.0: create and read status lists, and verify the status of a credential in one. Verifying
+ * the proofs of a status list credential is up to the caller, through a callback.
  *
  * @see https://www.w3.org/TR/vc-bitstring-status-list/
  *
@@ -33,3 +33,11 @@ export {
 } from './schemas'
 export type { ValidateBitstringStatusListEntryOptions, ValidateBitstringStatusListEntryResult } from './validate'
 export { validateBitstringStatusListEntry } from './validate'
+export type {
+  BitstringStatusListFetchType,
+  VerifyBitstringStatusListCredentialCallback,
+  VerifyBitstringStatusListCredentialOptions,
+  VerifyBitstringStatusListEntryOptions,
+  VerifyBitstringStatusListEntryResult,
+} from './verify'
+export { verifyBitstringStatusListEntry } from './verify'

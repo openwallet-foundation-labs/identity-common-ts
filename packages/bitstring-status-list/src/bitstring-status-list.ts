@@ -145,7 +145,8 @@ export class BitstringStatusList {
     { statusSize = 1, maxDecompressedBytes = DEFAULT_MAX_DECOMPRESSED_BYTES }: DecodeBitstringStatusListOptions = {}
   ): BitstringStatusList {
     assertStatusSize(statusSize)
-    if (Number.isNaN(maxDecompressedBytes) || maxDecompressedBytes < 0) {
+    // With NaN or a value of another type, the bitstring would expand without a limit
+    if (typeof maxDecompressedBytes !== 'number' || !(maxDecompressedBytes >= 0)) {
       throw new BitstringStatusListError(
         `maxDecompressedBytes must be a number of 0 or more, but is ${maxDecompressedBytes}`
       )

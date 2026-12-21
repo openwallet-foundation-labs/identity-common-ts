@@ -1,5 +1,6 @@
 import { addValidationIssue, zNonEmptyString, zUrl } from '@owf/identity-common'
 import { z } from 'zod'
+import { dateTimeStampToMs } from './date-time-stamp'
 
 // Section 2.1: an integer of 0 or more, as a base 10 string
 const STATUS_LIST_INDEX = /^[0-9]+$/
@@ -117,18 +118,41 @@ export const zBitstringStatusListCredentialSubject = z.looseObject({
 /** The `credentialSubject` of a status list credential */
 export type BitstringStatusListCredentialSubject = z.output<typeof zBitstringStatusListCredentialSubject>
 
+// VCDM 2.0 section 4.9: an XML Schema dateTimeStamp, which has seconds and a time zone
+const zDateTimeStamp = z.string().superRefine((value, ctx) => {
+  if (dateTimeStampToMs(value) !== undefined) return
+  addValidationIssue(ctx, {
+    code: 'invalid_format',
+    message: 'Expected an XML Schema dateTimeStamp, a date and time with seconds and a time zone',
+    context: { format: 'dateTimeStamp' },
+  })
+})
+
 /**
  * The members of a status list credential that W3C Bitstring Status List v1.0 section 2.2 defines: a `type` that
- * includes `BitstringStatusListCredential`, and a single `credentialSubject`, which is the status list. The other
- * members are those of a verifiable credential, which this schema does not check.
+ * includes `BitstringStatusListCredential`, the `validFrom` and `validUntil` of the status list, and a single
+ * `credentialSubject`, which is the status list. The other members are those of a verifiable credential, which this
+ * schema does not check.
  */
-export const zBitstringStatusListCredential = z.looseObject({
-  type: z.union([zNonEmptyString, z.array(zNonEmptyString)]).superRefine((type, ctx) => {
-    if ((Array.isArray(type) ? type : [type]).includes('BitstringStatusListCredential')) return
-    addValidationIssue(ctx, { code: 'invalid_value', message: 'Must include BitstringStatusListCredential' })
-  }),
-  credentialSubject: zBitstringStatusListCredentialSubject,
-})
+export const zBitstringStatusListCredential = z
+  .looseObject({
+    type: z.union([zNonEmptyString, z.array(zNonEmptyString)]).superRefine((type, ctx) => {
+      if ((Array.isArray(type) ? type : [type]).includes('BitstringStatusListCredential')) return
+      addValidationIssue(ctx, { code: 'invalid_value', message: 'Must include BitstringStatusListCredential' })
+    }),
+    /** The earliest point in time at which the status list is valid */
+    validFrom: zDateTimeStamp.optional(),
+    /** The latest point in time at which the status list is valid */
+    validUntil: zDateTimeStamp.optional(),
+    credentialSubject: zBitstringStatusListCredentialSubject,
+  })
+  .superRefine(({ validFrom, validUntil }, ctx) => {
+    // VCDM 2.0 section 4.9: validFrom is the same as or earlier than validUntil. A malformed one has its own issue.
+    const from = validFrom === undefined ? undefined : dateTimeStampToMs(validFrom)
+    const until = validUntil === undefined ? undefined : dateTimeStampToMs(validUntil)
+    if (from === undefined || until === undefined || from <= until) return
+    addValidationIssue(ctx, { code: 'invalid_value', path: ['validUntil'], message: 'Must not be before validFrom' })
+  })
 
 /** The members of a status list credential that W3C Bitstring Status List v1.0 section 2.2 defines */
 export type BitstringStatusListCredential = z.output<typeof zBitstringStatusListCredential>

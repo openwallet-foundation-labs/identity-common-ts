@@ -241,8 +241,11 @@ describe('BitstringStatusList', () => {
       })
     })
 
-    it.each([Number.NaN, -1])('rejects a maxDecompressedBytes of %s', (maxDecompressedBytes) => {
-      expect(() => BitstringStatusList.fromEncodedList(SPEC_ENCODED_LIST, { maxDecompressedBytes })).toThrow(
+    // With one of another type, the bitstring would expand without a limit
+    it.each([Number.NaN, -1, 'abc', {}, null])('rejects a maxDecompressedBytes of %s', (maxDecompressedBytes) => {
+      expect(() =>
+        BitstringStatusList.fromEncodedList(SPEC_ENCODED_LIST, { maxDecompressedBytes: maxDecompressedBytes as number })
+      ).toThrow(
         new BitstringStatusListError(
           `maxDecompressedBytes must be a number of 0 or more, but is ${maxDecompressedBytes}`
         )

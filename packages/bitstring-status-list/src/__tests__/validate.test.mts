@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   BitstringStatusList,
+  BitstringStatusListError,
   BitstringStatusListValidationError,
   type BitstringStatusListValidationIssue,
   type ValidateBitstringStatusListEntryOptions,
@@ -270,6 +271,122 @@ describe('validateBitstringStatusListEntry', () => {
           message: 'The bitstring is larger than the maximum of 1024 bytes',
         },
       ])
+    })
+  })
+
+  // With NaN or a value of another type, the check of the option would pass every list
+  it.each([
+    [{ now: new Date('not a date') }, 'now must be a valid date'],
+    [{ now: null }, 'now must be a valid date'],
+    [{ skewSeconds: -1 }, 'skewSeconds must be a finite number of 0 or more, but is -1'],
+    [{ skewSeconds: Number.POSITIVE_INFINITY }, 'skewSeconds must be a finite number of 0 or more, but is Infinity'],
+    [{ skewSeconds: '30' }, 'skewSeconds must be a finite number of 0 or more, but is 30'],
+    [{ minimumNumberOfEntries: Number.NaN }, 'minimumNumberOfEntries must be a number of 0 or more, but is NaN'],
+    [{ minimumNumberOfEntries: -1 }, 'minimumNumberOfEntries must be a number of 0 or more, but is -1'],
+    [{ minimumNumberOfEntries: 'abc' }, 'minimumNumberOfEntries must be a number of 0 or more, but is abc'],
+    [{ minimumNumberOfEntries: null }, 'minimumNumberOfEntries must be a number of 0 or more, but is null'],
+    [{ maxDecompressedBytes: {} }, 'maxDecompressedBytes must be a number of 0 or more, but is [object Object]'],
+  ])('rejects the option %j', (options, message) => {
+    expect(() =>
+      validateBitstringStatusListEntry({
+        credentialStatus: ENTRY,
+        statusListCredential: STATUS_LIST_CREDENTIAL,
+        ...(options as Partial<ValidateBitstringStatusListEntryOptions>),
+      })
+    ).toThrow(new BitstringStatusListError(message))
+  })
+
+  // Section 2.2: validFrom and validUntil are the earliest and the latest point in time at which the status list is valid
+  describe('checks the validity period of the status list', () => {
+    const NOW = new Date('2026-01-01T00:00:00Z')
+    const at = (offsetSeconds: number) => new Date(NOW.getTime() + offsetSeconds * 1000).toISOString()
+    const optionsWith = (
+      members: Record<string, unknown>,
+      options: Partial<ValidateBitstringStatusListEntryOptions> = {}
+    ): ValidateBitstringStatusListEntryOptions => ({
+      credentialStatus: ENTRY,
+      statusListCredential: { ...STATUS_LIST_CREDENTIAL, ...members },
+      now: NOW,
+      ...options,
+    })
+
+    it('rejects a list that is not valid yet', () => {
+      expect(validationIssues(optionsWith({ validFrom: at(31) }))).toEqual([
+        {
+          severity: 'error',
+          code: 'not_yet_valid',
+          path: ['statusListCredential', 'validFrom'],
+          message: `The status list credential is not valid before ${at(31)}`,
+          context: { validFrom: new Date(at(31)) },
+        },
+      ])
+    })
+
+    it('rejects a list that is no longer valid', () => {
+      expect(validationIssues(optionsWith({ validUntil: at(-31) }))).toEqual([
+        {
+          severity: 'error',
+          code: 'expired',
+          path: ['statusListCredential', 'validUntil'],
+          message: `The status list credential is not valid after ${at(-31)}`,
+          context: { expiredAt: new Date(at(-31)) },
+        },
+      ])
+    })
+
+    it('allows 30 seconds of clock skew by default, or skewSeconds', () => {
+      expect(validateBitstringStatusListEntry(optionsWith({ validFrom: at(30), validUntil: at(30) }))).toMatchObject({
+        valid: true,
+      })
+      expect(validateBitstringStatusListEntry(optionsWith({ validUntil: at(-30) }))).toMatchObject({ valid: true })
+
+      expect(validationIssues(optionsWith({ validFrom: at(1) }, { skewSeconds: 0 }))).toMatchObject([
+        { code: 'not_yet_valid' },
+      ])
+      expect(validationIssues(optionsWith({ validUntil: at(-1) }, { skewSeconds: 0 }))).toMatchObject([
+        { code: 'expired' },
+      ])
+      expect(validateBitstringStatusListEntry(optionsWith({ validFrom: at(300) }, { skewSeconds: 300 }))).toMatchObject(
+        {
+          valid: true,
+        }
+      )
+      expect(
+        validateBitstringStatusListEntry(optionsWith({ validUntil: at(-300) }, { skewSeconds: 300 }))
+      ).toMatchObject({ valid: true })
+      expect(validationIssues(optionsWith({ validUntil: at(-301) }, { skewSeconds: 300 }))).toMatchObject([
+        { code: 'expired' },
+      ])
+    })
+
+    // XML Schema 1.1 Part 2 section 3.3.7: the offset and 24:00:00 are part of the time
+    it('compares the times, not the strings', () => {
+      // An hour before and an hour after NOW, though the strings sort the other way round
+      expect(
+        validateBitstringStatusListEntry(
+          optionsWith({ validFrom: '2026-01-01T01:00:00+02:00', validUntil: '2025-12-31T23:00:00-02:00' })
+        )
+      ).toMatchObject({ valid: true })
+      expect(
+        validateBitstringStatusListEntry(optionsWith({ validUntil: '2025-12-31T24:00:00Z' }, { skewSeconds: 0 }))
+      ).toMatchObject({ valid: true })
+    })
+
+    it('checks them at the time of the call by default', () => {
+      expect(
+        validationIssues({ ...optionsWith({ validUntil: '2022-01-01T00:00:00Z' }), now: undefined })
+      ).toMatchObject([{ code: 'expired' }])
+      expect(validationIssues({ ...optionsWith({ validFrom: '9999-01-01T00:00:00Z' }), now: undefined })).toMatchObject(
+        [{ code: 'not_yet_valid' }]
+      )
+    })
+
+    it('checks them before the status', () => {
+      expect(
+        validationIssues(
+          optionsWith({ validUntil: at(-31) }, { credentialStatus: { ...ENTRY, statusPurpose: 'suspension' } })
+        )
+      ).toMatchObject([{ code: 'expired' }])
     })
   })
 
