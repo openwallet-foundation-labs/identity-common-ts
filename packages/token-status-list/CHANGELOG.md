@@ -1,5 +1,39 @@
 # @owf/token-status-list
 
+## 0.12.0
+
+### Minor Changes
+
+- a301134: Every error class takes its options the same way: `new FooError(message, { details, cause, issues })`. `IdentityError` keeps them, so no error class declares them itself, and its message defaults to the name of the class. For `Oauth2Error` and `Openid4vciError` that replaces `Unknown error occurred.`, and for `OpenidFederationError` an empty message. `IdentityError` is typed by its `Issue` type parameter, its message lists the errors among the issues, and `findIssue(code)` moved to it from `ValidationError`.
+  
+  `X509Error`, and the `StatusListError` of a status list CWT that does not decode or verify, have the error they were thrown for as `cause` instead of as `details`.
+  
+  **Breaking:** `IdentityError`, `IdentityCommonError`, `CryptoError`, `X509Error`, `StatusListError`, `AccessCertificateError`, `SchemaMetaError`, `JadesError` and `LoteError` take `details` as an option: `new X509Error(message, { details })` instead of `new X509Error(message, details)`. `PolicyValidationError` and `PolicyOperatorMergeError` take `{ details }` too. `ValidationError` and `CwtClaimVerificationError` take their issues as an option: `new ValidationError(message, { issues })` instead of `new ValidationError(message, issues)`. The `ErrorClass` of `parseWithErrorHandling` gets them the same way. `OpenidFederationError` takes `{ cause }` as its third argument instead of the cause itself.
+- 1c36ed7: A failed fetch of an external resource is reported with the new validation code `fetch_failed`. Its context has the `type` of resource, the `url` and the `failure` (`request`, `status`, `too_large` or `content_type`). Its message includes the reason, e.g. `fetch failed (getaddrinfo ENOTFOUND example.org)`, but not the `url`.
+  
+  - `fetchStatusList` and `IdentifierListCwt.fetch` throw an error with this issue, and a failed mdoc status check has it in its `issues`.
+  - SD-JWT VC verification reports it as `STATUS_LIST_FETCH_FAILED` instead of `STATUS_VERIFICATION_FAILED`.
+  - `errorMessageWithCause` gives the message of an error with that of its `cause`.
+  - `isFetchFailedRequestError` tells whether an error of `fetchWithLimits` or `fetchAndParse` is for a request that failed, e.g. on DNS or the connection, rather than for the response it got.
+  
+  **Breaking:** `fetchWithLimits`, `fetchAndParse` and the `@openid4vc/utils` fetchers throw an `IdentityCommonError` with the `fetch` error as `cause`, instead of that error or a `FetchError`. `fetchStatusList` throws a `StatusListValidationError` instead of a `StatusListError`. The registration certificate code `status_list_unavailable` is now `fetch_failed`. Check for it with `findIssue('fetch_failed')`.
+- d9aa2eb: `statusList` of a `StatusList` returns a copy of the statuses, typed `readonly number[]`. A status written to the returned array, as in `list.statusList[3] = 1`, did not set `isModified`, so a `StatusListCbor` or `StatusListCwt` kept and signed its old compressed list. The constructor also copies the array it is given.
+  
+  Every `StatusList` now keeps its statuses in the byte array of Token Status List draft 16 § 4.1, also one created from an array. It takes `bitsPerStatus` bits per status, where the array took about 8 bytes.
+  
+  **Breaking:** a write to the array of `statusList` no longer changes the list, and no longer compiles. Neither does a write to the array a `StatusList` was created from. Use `setStatus(index, value)`. Each read of `statusList` makes a new copy, so read it once and not inside a loop. A `StatusList` no longer has a `_statusList` property, so `JSON.stringify` and a deep equality of two lists no longer include the statuses: use `statusList` or `encodeStatusListIntoByteArray()`.
+
+### Patch Changes
+
+- Updated dependencies [a301134]
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [d31460d]
+  - @owf/identity-common@0.12.0
+  - @owf/cose@0.12.0
+  - @owf/jose@0.12.0
+
 ## 0.9.0
 
 ### Minor Changes

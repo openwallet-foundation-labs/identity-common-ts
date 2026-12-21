@@ -1,5 +1,38 @@
 # @openid4vc/openid4vp
 
+## 0.12.0
+
+### Patch Changes
+
+- be6472f: A request with the `decentralized_identifier` (or `did`) client identifier prefix can be signed with a key named by a DID URL with a path or query, such as `did:example:123/keys/1`. The DID of the signing key was taken as everything before `#`, so such a request was rejected as not signed by the client identifier's DID. OpenID4VP 1.0 Section 5.9.3 only requires the `kid` to identify a key of the DID, and DID Core Section 3.2 lets a DID URL name it by a path, query or fragment.
+- 78c4242: The `error_description` of these errors no longer contains a value of the authorization request or response, as RFC 6749 Section 5.2 only allows printable ASCII without `"` and `\` in it:
+  
+  - the `request_uri` and client metadata URI, when fetching them, or parsing the client metadata, fails
+  - the `request_uri_method`, when it is not `GET` or `POST`
+  - the `typ` header of a request object with another `typ`
+  - the `client_id`, `client_id_scheme` and certificate SAN names, when the client identifier is not supported or does not match the certificate (`x509_san_dns`, `x509_san_uri` and `x509_hash`)
+  - the `expected_origins` of a DC API request
+  - the transaction data hash `alg` of a presentation that the transaction data does not allow
+  
+  The values are kept in the `sensitive` details of the error instead, which its message only includes when `includeSensitiveErrorDetails` is set with `setIdentityCommonConfig` of `@owf/identity-common`.
+- Updated dependencies [a301134]
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+- Updated dependencies [1478c7f]
+- Updated dependencies [d1219be]
+- Updated dependencies [d1219be]
+- Updated dependencies [d1219be]
+- Updated dependencies [d1219be]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [d31460d]
+- Updated dependencies [1c36ed7]
+  - @owf/identity-common@0.12.0
+  - @owf/jose@0.12.0
+  - @openid4vc/oauth2@0.12.0
+  - @openid4vc/utils@0.12.0
+
 ## 0.11.0
 
 ### Patch Changes
