@@ -5,6 +5,7 @@ import {
   DeviceResponse,
   type DeviceResponseDocumentOptions,
   defaultVerificationCallback,
+  type GetTrustedReaderCertificatesCallback,
   IssuerSigned,
   type IssuerSignedVerificationResult,
   SessionTranscript,
@@ -55,12 +56,13 @@ export class Holder {
        * Trust anchors for the reader's certificate chain. Each
        * `DocRequest.readerAuth` chain is validated against these anchors (e.g.
        * CAs listed in a RICAL — Reader Identification CA List, defined in
-       * ISO/IEC 18013-5 second edition Annex F).
+       * ISO/IEC 18013-5 second edition Annex F), or against the anchors a
+       * {@link GetTrustedReaderCertificatesCallback} returns for its doc request.
        *
        * Without trust anchors the chain check of a request with reader auth
        * FAILS, unless `disableCertificateChainValidation` is set.
        */
-      trustedCertificates?: Array<Uint8Array>
+      trustedCertificates?: Array<Uint8Array> | GetTrustedReaderCertificatesCallback
       /**
        * Only verify reader-auth signatures, without establishing trust in the
        * reader's certificate chain.
