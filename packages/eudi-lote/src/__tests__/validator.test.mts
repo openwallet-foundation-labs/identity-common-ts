@@ -12,7 +12,18 @@ import { LOTE_TYPES, type LoteValidationMode } from '../profiles'
 import type { CompatLoteDocument, LocalizedUri, LoteDocument, TrustedEntityInformation } from '../types'
 import { LoteProfile, type LoteProfileDocument, type ValidationResult, validateLoteProfile } from '../validator'
 import {
-  EUPIDProvidersJWT,
+  ECAcceptancePIDProvidersJWT,
+  ECAcceptancePubEAAProvidersJWT,
+  ECAcceptanceRegistrarsAndRegistersJWT,
+  ECAcceptanceWalletProvidersJWT,
+  ECAcceptanceWRPACProvidersJWT,
+  ECAcceptanceWRPRCProvidersJWT,
+  ECProductionPIDProvidersJWT,
+  ECProductionPubEAAProvidersJWT,
+  ECProductionRegistrarsAndRegistersJWT,
+  ECProductionWalletProvidersJWT,
+  ECProductionWRPACProvidersJWT,
+  ECProductionWRPRCProvidersJWT,
   FrenchSandboxPIDProvidersJWT,
   FrenchSandboxPubEAAProvidersJWT,
   FrenchSandboxWRPACProvidersJWT,
@@ -26,9 +37,6 @@ import {
   NorwegianSandboxPIDProvidersJWT,
   NorwegianSandboxWalletProvidersJWT,
   NorwegianSandboxWRPACProvidersJWT,
-  PubEAAProvidersJWT,
-  WalletProvidersJWT,
-  WRPACProvidersJWT,
 } from './fixtures.mjs'
 
 describe('LoTE Validator', () => {
@@ -747,29 +755,28 @@ describe('LoTE Validator', () => {
   })
 
   describe('validateLoteProfile', () => {
-    it('should validate against EuPidProvidersList profile', () => {
-      const { payload: lote } = decodeJwt(EUPIDProvidersJWT)
-      const result = validateLoteProfile(lote, LoteProfile.EuPidProvidersList)
-
-      expect(result.valid).toBe(true)
+    it('should accept the EC acceptance and production lists in strict mode', () => {
+      for (const [jwt, profile] of [
+        [ECAcceptancePIDProvidersJWT, LoteProfile.EuPidProvidersList],
+        [ECAcceptanceWalletProvidersJWT, LoteProfile.EuWalletProvidersList],
+        [ECAcceptanceWRPACProvidersJWT, LoteProfile.EuWrpacProvidersList],
+        [ECProductionPIDProvidersJWT, LoteProfile.EuPidProvidersList],
+        [ECProductionWalletProvidersJWT, LoteProfile.EuWalletProvidersList],
+        [ECProductionWRPACProvidersJWT, LoteProfile.EuWrpacProvidersList],
+        [ECProductionPubEAAProvidersJWT, LoteProfile.EuPubEaaProvidersList],
+      ] as const) {
+        expect(validateLoteProfile(decodeJwt(jwt).payload, profile)).toMatchObject({ valid: true, issues: [] })
+      }
     })
 
-    it('should validate against EuWalletProvidersList profile', () => {
-      const { payload: lote } = decodeJwt(WalletProvidersJWT)
-      const result = validateLoteProfile(lote, LoteProfile.EuWalletProvidersList)
-
-      expect(result.valid).toBe(true)
-    })
-
-    it('should validate against EuWrpacProvidersList profile', () => {
-      const { payload: lote } = decodeJwt(WRPACProvidersJWT)
-      const result = validateLoteProfile(lote, LoteProfile.EuWrpacProvidersList)
-
-      expect(result.valid).toBe(true)
+    it('should accept the EC Registrars and Registers lists, which have no profile', () => {
+      for (const jwt of [ECAcceptanceRegistrarsAndRegistersJWT, ECProductionRegistrarsAndRegistersJWT]) {
+        expect(validateLote(decodeJwt(jwt).payload)).toMatchObject({ valid: true, issues: [] })
+      }
     })
 
     it('should accept the EC Pub-EAA Providers List only in compat mode', () => {
-      const lote = decodeJwt<any, LoteDocument>(PubEAAProvidersJWT).payload
+      const lote = decodeJwt<any, LoteDocument>(ECAcceptancePubEAAProvidersJWT).payload
 
       // TS 119 602 H.2 puts the URI in TEAddress. The EC list puts it in TEInformationURI.
       expect(
@@ -794,7 +801,7 @@ describe('LoTE Validator', () => {
         move: (information: TrustedEntityInformation, uri: LocalizedUri) => void,
         mode?: LoteValidationMode
       ) => {
-        const lote = decodeJwt<any, LoteDocument>(PubEAAProvidersJWT).payload
+        const lote = decodeJwt<any, LoteDocument>(ECAcceptancePubEAAProvidersJWT).payload
         lote.LoTE.TrustedEntitiesList = lote.LoTE.TrustedEntitiesList?.slice(0, 1)
         const information = lote.LoTE.TrustedEntitiesList?.[0].TrustedEntityInformation
         const uris = information?.TEInformationURI ?? []
@@ -826,7 +833,7 @@ describe('LoTE Validator', () => {
     })
 
     it('should reject a SchemeTypeCommunityRules element with another URI', () => {
-      const { payload: lote } = decodeJwt<any, LoteDocument>(EUPIDProvidersJWT)
+      const { payload: lote } = decodeJwt<any, LoteDocument>(ECAcceptancePIDProvidersJWT)
       lote.LoTE.ListAndSchemeInformation.SchemeTypeCommunityRules?.push({
         lang: 'de',
         uriValue: 'https://example.com/schemerules/DE',
@@ -858,7 +865,7 @@ describe('LoTE Validator', () => {
 
     /** The EC WRPAC list, turned into a list of another EU profile by its URIs */
     const asProfile = (kind: 'EAA' | 'PubEAA') => {
-      const { payload } = decodeJwt<any, LoteDocument>(WRPACProvidersJWT)
+      const { payload } = decodeJwt<any, LoteDocument>(ECAcceptanceWRPACProvidersJWT)
       const json = JSON.stringify(payload)
         .replace(/LoTEType\/EUWRPACProvidersList/g, `LoTEType/EU${kind}ProvidersList`)
         .replace(/WRPACProvidersList\//g, `${kind}ProvidersList/`)
@@ -935,14 +942,17 @@ describe('LoTE Validator', () => {
     })
 
     it('should keep every service of a profile without ServiceStatus', () => {
-      const result = validateLoteProfile(decodeJwt(WRPACProvidersJWT).payload, LoteProfile.EuWrpacProvidersList)
+      const result = validateLoteProfile(
+        decodeJwt(ECAcceptanceWRPACProvidersJWT).payload,
+        LoteProfile.EuWrpacProvidersList
+      )
       if (!result.valid) throw new Error('The WRPAC list is valid')
 
       expect(getNotifiedTrustedEntities(result.lote)).toEqual(result.lote.LoTE.TrustedEntitiesList)
     })
 
     it('should keep requiring a 2-letter country and a digital identity in the EU profiles', () => {
-      const { payload: lote } = decodeJwt<any, LoteDocument>(WRPACProvidersJWT)
+      const { payload: lote } = decodeJwt<any, LoteDocument>(ECAcceptanceWRPACProvidersJWT)
       const entity = lote.LoTE.TrustedEntitiesList?.[0]
       const address = entity?.TrustedEntityInformation.TEAddress.TEPostalAddress[0]
       const firstService = entity?.TrustedEntityServices[0]
@@ -960,7 +970,7 @@ describe('LoTE Validator', () => {
     })
 
     it('should keep the rules the base schema used to apply in the EU profiles', () => {
-      const { payload: lote } = decodeJwt<any, LoteDocument>(WRPACProvidersJWT)
+      const { payload: lote } = decodeJwt<any, LoteDocument>(ECAcceptanceWRPACProvidersJWT)
       const info = lote.LoTE.ListAndSchemeInformation
       const entity = lote.LoTE.TrustedEntitiesList?.[0]
       const firstService = entity?.TrustedEntityServices[0]
@@ -1015,7 +1025,7 @@ describe('LoTE Validator', () => {
 
     it('should keep NextUpdate within 6 months of ListIssueDateTime with an offset, lowercase or leap second', () => {
       const errorPaths = (ListIssueDateTime: string, NextUpdate: string) => {
-        const { payload: lote } = decodeJwt<any, LoteDocument>(EUPIDProvidersJWT)
+        const { payload: lote } = decodeJwt<any, LoteDocument>(ECAcceptancePIDProvidersJWT)
         Object.assign(lote.LoTE.ListAndSchemeInformation, { ListIssueDateTime, NextUpdate })
         return validateLoteProfile(lote, LoteProfile.EuPidProvidersList).issues.map((issue) => issue.path.join('.'))
       }
@@ -1029,7 +1039,7 @@ describe('LoTE Validator', () => {
     })
 
     it('short-circuit errors when validating against wrong profile', () => {
-      const { payload: lote } = decodeJwt(WRPACProvidersJWT)
+      const { payload: lote } = decodeJwt(ECAcceptanceWRPACProvidersJWT)
       const result = validateLoteProfile(lote, [LoteProfile.EuPidProvidersList, LoteProfile.EuWalletProvidersList])
 
       expect(result.valid).toBe(false)
@@ -1044,7 +1054,7 @@ describe('LoTE Validator', () => {
     })
 
     it('only includes errors for matched LoteProfile', () => {
-      const { payload: lote } = decodeJwt<any, LoteDocument>(WRPACProvidersJWT)
+      const { payload: lote } = decodeJwt<any, LoteDocument>(ECAcceptanceWRPACProvidersJWT)
 
       lote.LoTE.ListAndSchemeInformation.StatusDeterminationApproach = 'invalid'
 
@@ -1140,6 +1150,7 @@ describe('LoTE Validator', () => {
       for (const [jwt, profile] of [
         [NorwegianSandboxPIDProvidersJWT, LoteProfile.EuPidProvidersList],
         [NorwegianSandboxWRPACProvidersJWT, LoteProfile.EuWrpacProvidersList],
+        [NorwegianSandboxWalletProvidersJWT, LoteProfile.EuWalletProvidersList],
       ] as const) {
         const lote = decodeJwt(jwt).payload
 
@@ -1197,13 +1208,31 @@ describe('LoTE Validator', () => {
       ).toEqual(['LoTE.ListAndSchemeInformation.HistoricalInformationPeriod'])
     })
 
-    // Expected to fail: its trusted entity has no TrustedEntityServices, which the TS 119 602 JSON schema requires
-    it.fails('should accept the Norwegian sandbox Wallet Providers List in compat mode with territory NO', () => {
-      const lote = decodeJwt(NorwegianSandboxWalletProvidersJWT).payload
+    it('should accept the EC WRPRC lists only in compat mode, and the Table G.1 spelling in both', () => {
+      // TS 119 602 Table G.1 spells it WRPRCrovidersList, the EC lists WRPRCProvidersList
+      for (const jwt of [ECAcceptanceWRPRCProvidersJWT, ECProductionWRPRCProvidersJWT]) {
+        const wrprc = decodeJwt(jwt).payload
+        expect(validateLoteProfile(wrprc, LoteProfile.EuWrprcProvidersList).issues).toEqual([
+          {
+            severity: 'error',
+            code: 'invalid_value',
+            path: ['LoTE', 'ListAndSchemeInformation', 'StatusDeterminationApproach'],
+            message:
+              'Profile EuWrprcProvidersList: StatusDeterminationApproach must be http://uri.etsi.org/19602/WRPRCrovidersList/StatusDetn/EU',
+            context: { allowed: ['http://uri.etsi.org/19602/WRPRCrovidersList/StatusDetn/EU'] },
+          },
+        ])
+        expect(validateLoteProfile(wrprc, LoteProfile.EuWrprcProvidersList, { mode: 'compat' })).toMatchObject({
+          valid: true,
+          issues: [],
+        })
+      }
 
-      expect(
-        validateLoteProfile(lote, LoteProfile.EuWalletProvidersList, { mode: 'compat', allowedTerritories: ['NO'] })
-      ).toMatchObject({ valid: true, errors: [] })
+      const tableG1 = decodeJwt(LP26WRPRCProvidersEmptyJWT).payload
+      expect(validateLoteProfile(tableG1, LoteProfile.EuWrprcProvidersList, { mode: 'compat' })).toMatchObject({
+        valid: true,
+        issues: [],
+      })
     })
 
     it('should only accept the allowed territories, in compat mode only', () => {
@@ -1222,7 +1251,7 @@ describe('LoTE Validator', () => {
       })
       expect(issues(germanPid(), ['EU', 'DE'])).toEqual([])
       expect(
-        validateLoteProfile(decodeJwt(EUPIDProvidersJWT).payload, LoteProfile.EuPidProvidersList, {
+        validateLoteProfile(decodeJwt(ECAcceptancePIDProvidersJWT).payload, LoteProfile.EuPidProvidersList, {
           mode: 'compat',
           allowedTerritories: ['DE'],
         }).issues.map((issue) => issue.path.join('.'))
@@ -1230,7 +1259,7 @@ describe('LoTE Validator', () => {
 
       // TS 119 602 D to I: SchemeTerritory shall be EU
       expect(() =>
-        validateLoteProfile(decodeJwt(EUPIDProvidersJWT).payload, LoteProfile.EuPidProvidersList, {
+        validateLoteProfile(decodeJwt(ECAcceptancePIDProvidersJWT).payload, LoteProfile.EuPidProvidersList, {
           // @ts-expect-error allowedTerritories is compat mode only
           allowedTerritories: ['DE'],
         })
@@ -1369,6 +1398,18 @@ describe('LoTE Validator', () => {
         | 'http://uri.etsi.org/19602/PubEAAProvidersList/SvcStatus/notified'
         | 'http://uri.etsi.org/19602/PubEAAProvidersList/SvcStatus/withdrawn'
       >()
+
+      type Approach<D extends CompatLoteDocument> = D['LoTE']['ListAndSchemeInformation']['StatusDeterminationApproach']
+      expectTypeOf<
+        Approach<LoteProfileDocument<LoteProfile.EuWrprcProvidersList>>
+      >().toEqualTypeOf<'http://uri.etsi.org/19602/WRPRCrovidersList/StatusDetn/EU'>()
+      expectTypeOf<Approach<LoteProfileDocument<LoteProfile.EuWrprcProvidersList, 'compat'>>>().toEqualTypeOf<
+        | 'http://uri.etsi.org/19602/WRPRCrovidersList/StatusDetn/EU'
+        | 'http://uri.etsi.org/19602/WRPRCProvidersList/StatusDetn/EU'
+      >()
+      expectTypeOf<
+        Approach<LoteProfileDocument<LoteProfile.EuPidProvidersList, 'compat'>>
+      >().toEqualTypeOf<'http://uri.etsi.org/19602/PIDProvidersList/StatusDetn/EU'>()
     })
   })
 })
