@@ -23,9 +23,11 @@ describe('deepMerge', () => {
   })
 
   it('throws when target value is a primitive but source value is an object or array', () => {
-    expect(() => deepMerge({ a: { b: 1 } }, { a: 'x' })).toThrow(DcqlError)
     expect(() => deepMerge({ a: { b: 1 } }, { a: 'x' })).toThrow(
-      'target value provided to deepMerge is neither an array or object.'
+      expect.objectContaining({
+        name: DcqlError.name,
+        issues: [expect.objectContaining({ code: 'invalid_argument', context: { argument: 'target' } })],
+      })
     )
   })
 

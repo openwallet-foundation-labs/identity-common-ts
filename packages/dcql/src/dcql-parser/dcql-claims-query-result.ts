@@ -1,6 +1,6 @@
 import { prefixIssuePaths } from '@owf/identity-common'
 import { z } from 'zod'
-import { DcqlValidationError } from '../dcql-error/e-dcql.js'
+import { DcqlError } from '../dcql-error/e-base.js'
 import type { DcqlClaimsQuery } from '../dcql-query/m-dcql-claims-query.js'
 import type { DcqlCredentialQuery } from '../dcql-query/m-dcql-credential-query.js'
 import type { DcqlClaimsResult } from '../dcql-query-result/m-claims-result.js'
@@ -265,7 +265,7 @@ export const runClaimsQuery = (
       const claim =
         validClaims.find((claim) => claim.claim_id === id) ?? failedClaims.find((claim) => claim.claim_id === id)
       if (!claim) {
-        throw new DcqlValidationError(`Invalid DCQL credential query '${credentialQuery.id}'`, {
+        throw new DcqlError(`Invalid DCQL credential query '${credentialQuery.id}'`, {
           issues: [
             {
               severity: 'error',
