@@ -22,7 +22,8 @@ suite('createKbJwt', () => {
   const mockCtx = {
     hasher: mockHasher,
     getRandomValues: mockGetRandomValues,
-    signing: { signJws: mockSignJws, signer: { method: 'custom', alg: 'ES256' } as const },
+    signJws: mockSignJws,
+    signer: { method: 'custom', alg: 'ES256' } as const,
   }
 
   test('creates KB-JWT with combined claims', async () => {
@@ -51,7 +52,7 @@ suite('createKbJwt', () => {
 
     await createKbJwt(options, mockCtx)
 
-    expect(signSpy).toHaveBeenCalledWith(mockCtx.signing)
+    expect(signSpy).toHaveBeenCalledWith({ signJws: mockSignJws, signer: mockCtx.signer })
     expect(kbJwt.payload).toEqual({
       iat: expect.any(Number),
       aud: 'test-audience',
@@ -73,17 +74,27 @@ suite('createKbJwt', () => {
     signSpy.mockRestore()
   })
 
-  test('throws error when kbJwt payload is undefined', async () => {
-    const kbJwt = new KbJwt({
-      payload: undefined,
-    })
+  test('rejects a KB-JWT without a payload when it is signed, as its required claims are missing', async () => {
+    const kbJwt = new KbJwt({ header: { typ: 'kb+jwt' } })
 
-    const options = {
-      ...baseOptions,
-      kbJwt: kbJwt,
-    }
+    const error = await createKbJwt({ ...baseOptions, kbJwt }, mockCtx).catch((error) => error)
+    expect(error.issues.map((issue: { path: string[] }) => issue.path[0]).sort()).toEqual([
+      'aud',
+      'iat',
+      'nonce',
+      'sd_hash',
+    ])
+  })
 
-    await expect(createKbJwt(options, mockCtx)).rejects.toThrow('Payload is not defined on the provided kbjwt')
+  test('returns an unsigned KB-JWT without a payload with the response claims', async () => {
+    const kbJwt = new KbJwt({ header: { typ: 'kb+jwt' } })
+
+    const result = await createKbJwt(
+      { ...baseOptions, kbJwt },
+      { hasher: mockHasher, getRandomValues: mockGetRandomValues }
+    )
+
+    expect((result as KbJwt).payload).toMatchObject({ jti: 'AQID', transaction_data_hash: 'BAUG' })
   })
 
   test('throws error when duplicate claims exist', async () => {
@@ -111,7 +122,7 @@ suite('createKbJwt', () => {
     )
   })
 
-  test('returns unsigned KB-JWT when no signing is provided', async () => {
+  test('returns unsigned KB-JWT when no signer is provided', async () => {
     const kbJwt = new KbJwt({
       header: {
         typ: 'kb+jwt',

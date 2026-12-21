@@ -1,5 +1,5 @@
 import { base64url, type Hasher } from '@owf/identity-common'
-import type { JwtSigning, KbJwt } from '@sd-jwt/core'
+import type { JwtSigning, KbJwt, KbJwtPayload } from '@sd-jwt/core'
 import { type CreateResponseClaimsOptions, createResponseClaims } from './responseClaims'
 
 export type CreateKbJwtOptions = CreateResponseClaimsOptions & {
@@ -8,21 +8,16 @@ export type CreateKbJwtOptions = CreateResponseClaimsOptions & {
 
 export const createKbJwt = async (
   options: CreateKbJwtOptions,
+  /** With `signJws` and `signer`, the key binding JWT is signed and returned in compact serialization. */
   ctx: {
     hasher: Hasher
     getRandomValues: (length: number) => Uint8Array
-    /** When provided, the key binding JWT is signed and returned in compact serialization. */
-    signing?: JwtSigning
-  }
+  } & (JwtSigning | { signJws?: never; signer?: never })
 ) => {
   const responseClaims = await createResponseClaims(options, ctx)
 
-  if (!options.kbJwt.payload) {
-    throw new Error('Payload is not defined on the provided kbjwt')
-  }
-
   const responseClaimKeys = new Set(Object.keys(responseClaims))
-  const payloadKeys = new Set(Object.keys(options.kbJwt.payload))
+  const payloadKeys = new Set(Object.keys(options.kbJwt.payload ?? {}))
 
   const duplicateKeys = [...responseClaimKeys].filter((key) => payloadKeys.has(key))
   if (duplicateKeys.length > 0) {
@@ -37,10 +32,11 @@ export const createKbJwt = async (
     transaction_data_hash: base64url.encode(responseClaims.transaction_data_hash),
   }
 
-  const combinedKbJwt = options.kbJwt.setPayload(kbJwtClaims)
+  // A missing iat, aud or nonce is reported when the key binding JWT is signed, which validates its claims
+  const combinedKbJwt = options.kbJwt.setPayload(kbJwtClaims as KbJwtPayload)
 
-  if (ctx.signing) {
-    return await combinedKbJwt.sign(ctx.signing)
+  if (ctx.signJws) {
+    return await combinedKbJwt.sign({ signJws: ctx.signJws, signer: ctx.signer })
   }
 
   return combinedKbJwt
