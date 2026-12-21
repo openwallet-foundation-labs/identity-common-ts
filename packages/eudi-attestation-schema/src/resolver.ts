@@ -56,7 +56,7 @@ function verifySriIntegrity(content: ResolverContent, integrity: string): void {
   }
 
   const { algorithm, digest } = parseSri(integrity)
-  const actual = hasher(content instanceof Uint8Array ? (content.buffer as ArrayBuffer) : content, algorithm)
+  const actual = hasher(content, algorithm)
 
   if (!compareBytes(actual, digest)) {
     throw new SchemaMetaError('integrity mismatch')
