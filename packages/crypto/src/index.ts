@@ -12,6 +12,6 @@ export {
   getVerifier,
 } from './crypto'
 export { CryptoError } from './crypto-error'
-export type { IntegrityAlgorithm } from './hash'
+export type { HashInput, IntegrityAlgorithm } from './hash'
 export { hasher, integrity, sha256, sha384, sha512 } from './hash'
 export { base64DerToPem, parseCertificate, parseCertificateChain, pemToDer } from './pem'

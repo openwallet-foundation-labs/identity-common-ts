@@ -56,9 +56,9 @@ function verifySriIntegrity(content: ResolverContent, integrity: string): void {
   }
 
   const { algorithm, digest } = parseSri(integrity)
-  // Hash a copy of the view's bytes: content.buffer is the whole backing buffer, which is larger than the view
-  // for a subarray or a pooled Node.js Buffer, while only the view is parsed. Buffer#slice() would not copy.
-  const actual = hasher(content instanceof Uint8Array ? new Uint8Array(content).buffer : content, algorithm)
+  // hasher takes the Uint8Array itself, so only the view's bytes (the ones that are parsed) are hashed,
+  // not content.buffer, which is larger than the view for a subarray or a pooled Node.js Buffer.
+  const actual = hasher(content, algorithm)
 
   if (!compareBytes(actual, digest)) {
     throw new SchemaMetaError('integrity mismatch')
