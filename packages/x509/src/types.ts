@@ -100,6 +100,11 @@ export interface SubjectAlternativeNames {
 export interface QcStatements {
   /** All statement ids present, in order */
   statementIds: string[]
+  /**
+   * Ids of statements in a non-critical extension whose statementInfo does not match its
+   * ETSI EN 319 412-5 schema. Their values are not included in the other fields.
+   */
+  invalidStatementIds: string[]
   /** id-etsi-qcs-QcCompliance present */
   qcCompliance: boolean
   /** id-etsi-qcs-QcSSCD present */

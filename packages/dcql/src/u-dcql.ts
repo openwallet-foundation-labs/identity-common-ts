@@ -45,6 +45,31 @@ export const base64urlRegex = /^(?:[\w-]{4})*(?:[\w-]{2}(?:==)?|[\w-]{3}=?)?$/iu
 export const zJsonRecord = z.record(z.string(), z.json())
 
 /**
+ * A JSON value of a claim of a credential or presentation. An array element that was not disclosed can be given as
+ * {@link DcqlNotDisclosed}, which keeps the positions of the other elements.
+ */
+export type DcqlClaimValue =
+  | string
+  | number
+  | boolean
+  | null
+  | Array<DcqlClaimValue | DcqlNotDisclosed>
+  | { [key: string]: DcqlClaimValue }
+
+const zNotDisclosed = z.custom<DcqlNotDisclosed>((value) => value === DcqlNotDisclosed)
+const zClaimValue: z.ZodType<DcqlClaimValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(z.union([zClaimValue, zNotDisclosed])),
+    z.record(z.string(), zClaimValue),
+  ])
+)
+export const zClaimsRecord = z.record(z.string(), zClaimValue)
+
+/**
  * Codes of the issues of a DCQL query that breaks a rule of OpenID4VP beyond its structure, and of a
  * credential or presentation that does not match a query
  */

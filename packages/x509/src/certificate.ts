@@ -138,7 +138,9 @@ export function parseCertificate(input: CertificateInput, options?: IAsnParseOpt
     crlDistributionPoints: (crlDps ?? []).flatMap((dp) => urisOf(dp.distributionPoint?.fullName)),
     ocspUrls: accessUrls(ACCESS_METHODS.ocsp),
     caIssuersUrls: accessUrls(ACCESS_METHODS.caIssuers),
-    qcStatements: qcStatements ? parseQcStatements(qcStatements) : undefined,
+    qcStatements: qcStatements
+      ? parseQcStatements(qcStatements, extensions.find((e) => e.oid === QC_STATEMENTS.extension)?.critical)
+      : undefined,
 
     extensions,
   }

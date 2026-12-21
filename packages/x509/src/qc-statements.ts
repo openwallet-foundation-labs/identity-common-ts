@@ -17,14 +17,24 @@ function statementInfo<T>(statement: QCStatement, type: new () => T): T {
   try {
     return AsnConvert.parse(statement.statementInfo, type)
   } catch (error) {
-    throw new X509Error(`Invalid statementInfo for QCStatement ${statement.statementId}`, { cause: error })
+    throw new X509Error(`Invalid statementInfo for QCStatement ${statement.statementId}`, {
+      cause: error,
+    })
   }
 }
 
-/** Convert a decoded QCStatements extension (RFC 3739, ETSI EN 319 412-5). */
-export function parseQcStatements(statements: QCStatements): QcStatements {
+/**
+ * Convert a decoded QCStatements extension (RFC 3739, ETSI EN 319 412-5).
+ *
+ * A statement whose statementInfo does not match its ETSI EN 319 412-5 schema makes the whole
+ * certificate invalid only when the extension is critical. In a non-critical extension it is
+ * skipped and listed in `invalidStatementIds`, because RFC 5280 Section 4.2 lets a relying party
+ * ignore a non-critical extension it cannot process.
+ */
+export function parseQcStatements(statements: QCStatements, critical = false): QcStatements {
   const result: QcStatements = {
     statementIds: [],
+    invalidStatementIds: [],
     qcCompliance: false,
     qcSSCD: false,
     qcTypes: [],
@@ -34,30 +44,38 @@ export function parseQcStatements(statements: QCStatements): QcStatements {
 
   for (const statement of statements) {
     result.statementIds.push(statement.statementId)
-
-    switch (statement.statementId) {
-      case QC_STATEMENTS.qcCompliance:
-        result.qcCompliance = true
-        break
-      case QC_STATEMENTS.qcSSCD:
-        result.qcSSCD = true
-        break
-      case QC_STATEMENTS.qcType:
-        for (const oid of statementInfo(statement, QcType)) {
-          result.qcTypes.push(QC_TYPE_BY_OID.get(oid) ?? oid)
-        }
-        break
-      case QC_STATEMENTS.qcPDS:
-        for (const { url, language } of statementInfo(statement, QcEuPDS)) {
-          result.pds.push({ url, language })
-        }
-        break
-      case QC_STATEMENTS.qcCClegislation:
-        result.legislationCountries.push(...statementInfo(statement, QcCClegislation))
-        break
+    try {
+      parseStatement(statement, result)
+    } catch (error) {
+      if (critical || !(error instanceof X509Error)) throw error
+      result.invalidStatementIds.push(statement.statementId)
     }
   }
   return result
+}
+
+function parseStatement(statement: QCStatement, result: QcStatements): void {
+  switch (statement.statementId) {
+    case QC_STATEMENTS.qcCompliance:
+      result.qcCompliance = true
+      break
+    case QC_STATEMENTS.qcSSCD:
+      result.qcSSCD = true
+      break
+    case QC_STATEMENTS.qcType:
+      for (const oid of statementInfo(statement, QcType)) {
+        result.qcTypes.push(QC_TYPE_BY_OID.get(oid) ?? oid)
+      }
+      break
+    case QC_STATEMENTS.qcPDS:
+      for (const { url, language } of statementInfo(statement, QcEuPDS)) {
+        result.pds.push({ url, language })
+      }
+      break
+    case QC_STATEMENTS.qcCClegislation:
+      result.legislationCountries.push(...statementInfo(statement, QcCClegislation))
+      break
+  }
 }
 
 export interface QcStatementsInput {

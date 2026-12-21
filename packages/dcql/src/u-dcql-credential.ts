@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { DcqlCredentialTrustedAuthority } from './dcql-query/m-dcql-trusted-authorities.js'
-import { zJsonRecord } from './u-dcql.js'
+import { zClaimsRecord } from './u-dcql.js'
 
 const zCredentialModelBase = z.object({
   authority: DcqlCredentialTrustedAuthority.zModel.optional(),
@@ -34,7 +34,7 @@ export namespace DcqlMdocCredential {
 export type DcqlMdocCredential = DcqlMdocCredential.Model['Output']
 
 export namespace DcqlSdJwtVcCredential {
-  export const zClaims = zJsonRecord
+  export const zClaims = zClaimsRecord
   export const zModel = zCredentialModelBase.extend({
     credential_format: z.enum(['vc+sd-jwt', 'dc+sd-jwt']),
     vct: z.string(),
@@ -46,7 +46,7 @@ export namespace DcqlSdJwtVcCredential {
 export type DcqlSdJwtVcCredential = DcqlSdJwtVcCredential.Model['Output']
 
 export namespace DcqlW3cVcCredential {
-  export const zClaims = zJsonRecord
+  export const zClaims = zClaimsRecord
   export const zModel = zCredentialModelBase.extend({
     credential_format: z.enum(['ldp_vc', 'jwt_vc_json', 'vc+sd-jwt']),
     claims: zClaims,
