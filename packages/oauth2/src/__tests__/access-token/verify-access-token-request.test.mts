@@ -229,9 +229,7 @@ describe('Verify Pre Authorized Code Access Token Request', () => {
           codeChallengeMethod: PkceCodeChallengeMethod.Plain,
         },
       })
-    ).rejects.toThrow(
-      `Derived code challenge 'something' from code_verifier 'something' using code challenge method 'plain' does not match the expected code challenge.`
-    )
+    ).rejects.toThrow(`The code_verifier does not match the code_challenge, using code challenge method 'plain'.`)
   })
 
   test('handles dpop expected but not provided', async () => {
@@ -538,9 +536,7 @@ describe('Verify Authorization Code Access Token Request', () => {
           codeChallengeMethod: PkceCodeChallengeMethod.Plain,
         },
       })
-    ).rejects.toThrow(
-      `Derived code challenge 'something' from code_verifier 'something' using code challenge method 'plain' does not match the expected code challenge.`
-    )
+    ).rejects.toThrow(`The code_verifier does not match the code_challenge, using code challenge method 'plain'.`)
   })
 
   test('handles dpop expected but not provided', async () => {
@@ -798,9 +794,7 @@ describe('Verify Refresh Token Access Token Request', () => {
           codeChallengeMethod: PkceCodeChallengeMethod.Plain,
         },
       })
-    ).rejects.toThrow(
-      `Derived code challenge 'something' from code_verifier 'something' using code challenge method 'plain' does not match the expected code challenge.`
-    )
+    ).rejects.toThrow(`The code_verifier does not match the code_challenge, using code challenge method 'plain'.`)
   })
 
   test('handles dpop expected but not provided', async () => {
