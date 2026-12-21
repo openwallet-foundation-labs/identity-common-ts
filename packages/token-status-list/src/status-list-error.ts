@@ -1,9 +1,10 @@
-import { IdentityError, VALIDATION_CODES, ValidationError, type ValidationIssueOf } from '@owf/identity-common'
-
-/**
- * StatusListError is a custom error class for Status List related errors.
- */
-export class StatusListError extends IdentityError {}
+import {
+  type CommonValidationCode,
+  IdentityError,
+  type SchemaValidationCode,
+  VALIDATION_CODES,
+  type ValidationIssueOf,
+} from '@owf/identity-common'
 
 /** Codes for the checks of a status list and of the status of a Referenced Token in it */
 export const STATUS_LIST_VALIDATION_CODES = {
@@ -18,6 +19,8 @@ export const STATUS_LIST_VALIDATION_CODES = {
   INDEX_OUT_OF_RANGE: 'index_out_of_range',
   /** The status at the `idx` of a Referenced Token is not Valid, e.g. `1` for Invalid (revoked) */
   STATUS_NOT_VALID: 'status_not_valid',
+  /** Every index of the status list is allocated, so a new status list is needed */
+  STATUS_LIST_FULL: 'status_list_full',
 } as const
 
 /** A code of {@link STATUS_LIST_VALIDATION_CODES} */
@@ -27,13 +30,21 @@ export type StatusListValidationCode = (typeof STATUS_LIST_VALIDATION_CODES)[key
 export interface StatusListValidationContexts {
   index_out_of_range: { idx: number; totalStatuses: number }
   status_not_valid: { idx: number; status: number }
+  status_list_full: { totalStatuses: number }
 }
 
-/** An issue of a status list, or of the status of a Referenced Token in it */
-export type StatusListValidationIssue = ValidationIssueOf<StatusListValidationCode, StatusListValidationContexts>
+/**
+ * An issue of a Status List Token, of its status list, or of the status of a Referenced Token in it. The
+ * token and its claims have the schema and common codes, e.g. `claim_value_mismatch` for a `sub` that is
+ * not the `uri`.
+ */
+export type StatusListValidationIssue = ValidationIssueOf<
+  StatusListValidationCode | CommonValidationCode | SchemaValidationCode,
+  StatusListValidationContexts
+>
 
 /**
- * Thrown when a status list cannot be fetched or decompressed, or does not give a Referenced Token a Valid status,
- * with the `issues` of the validation.
+ * The error of every Status List failure, with an issue for each. A Status List Token that does not
+ * validate, a status list that cannot be fetched or decompressed, or a status that is not Valid each have their code.
  */
-export class StatusListValidationError extends ValidationError<StatusListValidationIssue> {}
+export class StatusListError extends IdentityError<StatusListValidationIssue> {}

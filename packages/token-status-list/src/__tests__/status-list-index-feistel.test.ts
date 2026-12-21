@@ -6,6 +6,7 @@ import {
   FeistelStatusListIndexAllocator,
   type FeistelStatusListIndexAllocatorContext,
 } from '../status-list-index-feistel'
+import { statusListIssue } from './context'
 
 const key = Buffer.from('2B7E151628AED2A6ABF7158809CF4F3CEF4359D8D580AA4F7F036D6F04FC6A94', 'hex')
 
@@ -100,16 +101,22 @@ describe('FeistelStatusListIndexAllocator', () => {
     const allocator = createFeistelStatusListIndexAllocator({ length: 1_000_000, position: 999_999 }, ctx)
     await allocator.next()
 
-    await expect(allocator.next()).rejects.toThrow('No status list indices remain')
+    await expect(allocator.next()).rejects.toThrow(statusListIssue('status_list_full', { totalStatuses: 1_000_000 }))
   })
 
   it('rejects invalid input', () => {
-    expect(() => createFeistelStatusListIndexAllocator({ length: 999_999 }, ctx)).toThrow('1,000,000')
-    expect(() => createFeistelStatusListIndexAllocator({ length: 2 ** 32 }, ctx)).toThrow('2^32 - 1')
-    expect(() => createFeistelStatusListIndexAllocator({ length: 1_000_000, position: 1_000_001 }, ctx)).toThrow(
-      'position'
+    expect(() => createFeistelStatusListIndexAllocator({ length: 999_999 }, ctx)).toThrow(
+      statusListIssue('invalid_argument', { argument: 'length' })
     )
-    expect(() => createFeistelStatusListIndexAllocator({ length: 1_000_000, position: -1 }, ctx)).toThrow('position')
+    expect(() => createFeistelStatusListIndexAllocator({ length: 2 ** 32 }, ctx)).toThrow(
+      statusListIssue('invalid_argument', { argument: 'length' })
+    )
+    expect(() => createFeistelStatusListIndexAllocator({ length: 1_000_000, position: 1_000_001 }, ctx)).toThrow(
+      statusListIssue('invalid_argument', { argument: 'position' })
+    )
+    expect(() => createFeistelStatusListIndexAllocator({ length: 1_000_000, position: -1 }, ctx)).toThrow(
+      statusListIssue('invalid_argument', { argument: 'position' })
+    )
   })
 
   it('accepts the async AES block encrypter from @owf/crypto', async () => {

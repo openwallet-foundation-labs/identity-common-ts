@@ -9,7 +9,7 @@ import {
   isMediaType,
   VALIDATION_CODES,
 } from '@owf/identity-common'
-import { StatusListError, StatusListValidationError } from './status-list-error'
+import { StatusListError } from './status-list-error'
 import { StatusListMediaTypes } from './types'
 
 /**
@@ -18,6 +18,12 @@ import { StatusListMediaTypes } from './types'
  */
 const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
+/**
+ * Fetches a Status List Token from `uri`, as a JWT or CWT by the content type of the response.
+ *
+ * @throws StatusListError with a `fetch_failed` issue if the request fails, the response is an error or larger than
+ *   its limit, or its content type is not one of a Status List Token.
+ */
 export const fetchStatusList = async ({
   uri,
   customFetcher,
@@ -38,15 +44,15 @@ export const fetchStatusList = async ({
   fetchLimits?: FetchLimits<'statusList'>
 }): Promise<string | Uint8Array> => {
   if (acceptedFormats.length === 0) {
-    throw new StatusListError(`At least one accepted format (cwt, jwt) needs to be provided`)
+    throw new StatusListError('At least one accepted format (cwt, jwt) needs to be provided', {
+      code: 'invalid_argument',
+      context: { argument: 'acceptedFormats' },
+    })
   }
 
   const request = { type: 'statusList', url: uri } as const
   const fetchFailed = (issues: FetchFailedIssue[], cause?: unknown) =>
-    new StatusListValidationError('Could not fetch either a JWT or CWT as status list', {
-      issues,
-      cause,
-    })
+    new StatusListError('Could not fetch either a JWT or CWT as status list', { issues, cause })
 
   let response: Response
   try {

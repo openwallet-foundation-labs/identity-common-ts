@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fetchStatusList } from '../fetch-status-list'
-import { StatusListError, StatusListValidationError } from '../status-list-error'
+import { StatusListError } from '../status-list-error'
 import { StatusListMediaTypes } from '../types'
 
 const fetcherWithContentType = (contentType: string, body: BodyInit = 'a.b.c'): typeof fetch =>
@@ -146,7 +146,7 @@ describe('fetchStatusList', () => {
         },
       }).catch((error: unknown) => error)
 
-      expect(error).toBeInstanceOf(StatusListValidationError)
+      expect(error).toBeInstanceOf(StatusListError)
       expect(error).toMatchObject({
         ...fetchFailed('fetch failed (getaddrinfo ENOTFOUND example.org)', { failure: 'request' }),
         cause: { cause: fetchError },
@@ -183,11 +183,12 @@ describe('fetchStatusList', () => {
     })
   })
 
-  it('throws a StatusListError without fetching when no format is accepted', async () => {
-    const error = await fetchStatusList({ uri: 'https://example.org/statuslists/1', acceptedFormats: [] }).catch(
-      (error: unknown) => error
+  it('should reject an empty list of accepted formats', async () => {
+    await expect(fetchStatusList({ uri: 'https://example.org/statuslists/1', acceptedFormats: [] })).rejects.toThrow(
+      expect.objectContaining({
+        name: StatusListError.name,
+        issues: [expect.objectContaining({ code: 'invalid_argument', context: { argument: 'acceptedFormats' } })],
+      })
     )
-
-    expect(error).toBeInstanceOf(StatusListError)
   })
 })

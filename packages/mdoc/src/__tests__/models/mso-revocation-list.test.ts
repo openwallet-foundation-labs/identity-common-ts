@@ -1,19 +1,29 @@
 import 'reflect-metadata'
 import { base64, base64url, stringToBytes } from '@owf/identity-common'
-import { type BitsPerStatus, StatusList, StatusListCwt, StatusListMediaTypes, StatusType } from '@owf/token-status-list'
+import {
+  type BitsPerStatus,
+  StatusList,
+  StatusListCwt,
+  StatusListCwtClaimKey,
+  StatusListMediaTypes,
+  StatusType,
+} from '@owf/token-status-list'
 import { X509Certificate } from '@peculiar/x509'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, expect, suite, test } from 'vitest'
 import {
   CoseKey,
+  cborEncode,
   IdentifierList,
   IdentifierListCwt,
   MdocMediaTypes as IdentifierListMediaTypes,
   InvalidRevocationListError,
   InvalidSignatureError,
   ProtectedHeaders,
+  RegisteredCwtClaimKey,
   RegisteredCwtHeaderClaimKey,
+  Sign1,
   SignatureAlgorithm,
   StatusListEntryNotValidError,
   UnableToExtractX5ChainFromCwtError,
@@ -164,6 +174,15 @@ suite('verifyStatusListToken with an entry that is not Valid', () => {
       { signingKey: CoseKey.fromJwk(ISSUER_PRIVATE_KEY_JWK), algorithm: SignatureAlgorithm.ES256 },
       { sign: mdocContext.cose.sign1.sign }
     )
+
+    return verifyToken(token, statusListInfo, { maxDecompressedBytes, maxResponseBytes })
+  }
+
+  const verifyToken = (
+    token: Uint8Array,
+    statusListInfo = { uri, idx },
+    { maxDecompressedBytes, maxResponseBytes }: { maxDecompressedBytes?: number; maxResponseBytes?: number } = {}
+  ) => {
     const fetch = (async () =>
       new Response(new Uint8Array(token), {
         headers: { 'Content-Type': StatusListMediaTypes.StatusListCwt },
@@ -223,6 +242,40 @@ suite('verifyStatusListToken with an entry that is not Valid', () => {
 
     await expect(verification).rejects.toThrow('The response is larger than the maximum of 100 bytes')
     await expect(verification).rejects.not.toThrow(StatusListEntryNotValidError)
+  })
+
+  // Built from the COSE primitives, as the status list classes would not create such an `lst`
+  test('Verify a signed status list whose lst is not a compressed status list', async () => {
+    const nowInSeconds = Math.floor(Date.now() / 1000)
+    const claims = new Map<number, unknown>([
+      [RegisteredCwtClaimKey.Subject, uri],
+      [RegisteredCwtClaimKey.IssuedAt, nowInSeconds - 60],
+      [RegisteredCwtClaimKey.ExpirationTime, nowInSeconds + 3600],
+      // No zlib stream starts with `00 00`
+      [
+        StatusListCwtClaimKey.StatusList,
+        new Map<string, unknown>([
+          ['bits', 1],
+          ['lst', new Uint8Array([0, 0, 0])],
+        ]),
+      ],
+    ])
+    const sign1 = await Sign1.create({
+      protectedHeaders: new Map<number, unknown>([
+        [RegisteredCwtHeaderClaimKey.Algorithm, SignatureAlgorithm.ES256],
+        [RegisteredCwtHeaderClaimKey.Typ, StatusListMediaTypes.StatusListCwt],
+        [RegisteredCwtHeaderClaimKey.X5Chain, [certificate]],
+      ]),
+      payload: cborEncode(claims),
+    }).sign(
+      { signingKey: CoseKey.fromJwk(ISSUER_PRIVATE_KEY_JWK), algorithm: SignatureAlgorithm.ES256 },
+      { sign: mdocContext.cose.sign1.sign }
+    )
+
+    const verification = verifyToken(sign1.encode())
+
+    await expect(verification).rejects.toThrow(InvalidRevocationListError)
+    await expect(verification).rejects.toThrow('The status list could not be inflated')
   })
 })
 

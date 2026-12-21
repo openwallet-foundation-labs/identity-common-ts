@@ -23,6 +23,7 @@ import {
   ValidationIssues,
 } from '@owf/identity-common'
 import { JoseError } from '@owf/jose'
+import { StatusListError } from '@owf/token-status-list'
 import type { z } from 'zod'
 import { normalizeRegistrationCertificatePayload } from './dialect'
 import { ALL_ENTITLEMENTS, ALL_PSP_SUB_ENTITLEMENTS, ATTESTATION_PROVIDER_ENTITLEMENTS } from './entitlements'
@@ -134,8 +135,13 @@ export function asValidationError(
   message: string,
   { path = [], ...issue }: Omit<RegistrationCertificateValidationIssueInput, 'message'>
 ): RegistrationCertificateValidationError {
-  // The errors of `@owf/jose` and `@owf/cose` say what failed with the codes of their issues
-  if (error instanceof ValidationError || error instanceof JoseError || error instanceof CoseError) {
+  // The errors of `@owf/jose`, `@owf/cose` and `@owf/token-status-list` say what failed with the codes of their issues
+  if (
+    error instanceof ValidationError ||
+    error instanceof JoseError ||
+    error instanceof CoseError ||
+    error instanceof StatusListError
+  ) {
     const issues = path.reduceRight((prefixed, segment) => prefixIssuePaths(segment, prefixed), error.issues)
     return new RegistrationCertificateValidationError(message, {
       issues: issues as RegistrationCertificateValidationIssue[],
