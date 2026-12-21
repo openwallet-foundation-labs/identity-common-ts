@@ -75,7 +75,8 @@ export async function verifyPkce(options: VerifyPkceOptions) {
 
   if (options.codeChallenge !== calculatedCodeChallenge) {
     throw new Oauth2Error(
-      `The code_verifier does not match the code_challenge, using code challenge method '${options.codeChallengeMethod}'.`
+      `The code_verifier does not match the code_challenge, using code challenge method '${options.codeChallengeMethod}'.`,
+      { sensitive: { codeVerifier: options.codeVerifier, calculatedCodeChallenge } }
     )
   }
 }

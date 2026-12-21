@@ -53,7 +53,7 @@ These packages parse and verify credentials, so every input is untrusted.
 
 ## Changesets
 
-- Every change to a published package needs a changeset.
+- Add a changeset only for a change the user of a published package should read about, such as a feature, a fix or a breaking change. A change to an error message needs none.
 - All packages except `dcql` are below 1.0: only a breaking change is `minor`. Features and fixes are `patch`. Don't use `major` for them.
 - Packages are bumped in fixed groups (`.changeset/config.json`), so one changeset bumps the whole group.
 - Keep changesets short and write them for the user of the package: name the exported functions and say what changes for them, or for a fix, what was wrong. A breaking change adds a `**Breaking:**` paragraph on how to migrate.
