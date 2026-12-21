@@ -2,7 +2,7 @@ import { base64, hexEncode, isMediaType } from '@owf/identity-common'
 import { AsnConvert, type IAsnParseOptions } from '@peculiar/asn1-schema'
 import { Certificate, id_ce_subjectKeyIdentifier, SubjectKeyIdentifier } from '@peculiar/asn1-x509'
 import { DOMParser, type Element } from '@xmldom/xmldom'
-import { TrustedListParseError } from './trusted-list-error'
+import { TrustedListError } from './trusted-list-error'
 import type {
   DigitalIdentity,
   ServiceHistoryInstance,
@@ -163,16 +163,31 @@ export interface ParseTrustedListOptions {
   certificateParseOptions?: IAsnParseOptions
 }
 
+/** Parse the XML of a trusted list, with a {@link TrustedListError} when it is not well-formed */
+export function parseXml(xml: string) {
+  try {
+    return new DOMParser().parseFromString(xml, 'application/xml')
+  } catch (error) {
+    throw new TrustedListError('The trusted list is not well-formed XML', {
+      code: 'invalid_format',
+      context: { format: 'xml' },
+      cause: error,
+    })
+  }
+}
+
 /**
  * Parse an ETSI TS 119 612 `TrustServiceStatusList` XML into a normalized
  * {@link TrustedList}. This does NOT verify the list signature — call
  * {@link verifyTrustedListSignature} first (or use {@link loadTrustedList}).
  */
 export function parseTrustedList(xml: string, options: ParseTrustedListOptions = {}): TrustedList {
-  const doc = new DOMParser().parseFromString(xml, 'application/xml')
-  const root: Element | null = doc.documentElement
+  const root: Element | null = parseXml(xml).documentElement
   if (root?.localName !== 'TrustServiceStatusList') {
-    throw new TrustedListParseError('Root element is not a TS 119 612 TrustServiceStatusList')
+    throw new TrustedListError('Root element is not a TS 119 612 TrustServiceStatusList', {
+      code: 'invalid_format',
+      context: { format: 'xml' },
+    })
   }
 
   // The signature in the list does not sign its own KeyInfo and ds:Object, apart from the signed properties, so the
