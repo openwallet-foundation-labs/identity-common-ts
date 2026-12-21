@@ -1,5 +1,5 @@
 import type { BaseSchema } from '@owf/identity-common'
-import { decodeJwt as decodeJoseJwt, decodeJwtHeader, type zJwtHeader, type zJwtPayload } from '@owf/jose'
+import { decodeJwt as decodeJoseJwt, type zJwtHeader, type zJwtPayload } from '@owf/jose'
 import type z from 'zod'
 import {
   DEFAULT_SECURE_HASH_ALGORITHMS,
@@ -46,12 +46,11 @@ export const decodeJwt = <
   jwt: string,
   options?: DecodeJwtOptions<HeaderSchema, PayloadSchema>
 ): { header: z.infer<HeaderSchema>; payload: z.infer<PayloadSchema>; signature: string } => {
-  const { header } = decodeJwtHeader({ jwt })
   const decoded = decodeJoseJwt({
     jwt,
     headerSchema: options?.headerSchema,
     payloadSchema: options?.payloadSchema,
-    understoodCriticalParameters: header.crit,
+    understoodCriticalParameters: 'any',
   })
 
   return {

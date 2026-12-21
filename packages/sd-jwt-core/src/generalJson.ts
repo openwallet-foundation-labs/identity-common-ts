@@ -1,5 +1,5 @@
-import { base64url, parseWithErrorHandling } from '@owf/identity-common'
-import { JoseValidationError, jwsHeaderFromSigner, signCompactJws } from '@owf/jose'
+import { parseWithErrorHandling } from '@owf/identity-common'
+import { JoseValidationError, jwsHeaderFromSigner, signFlattenedJws } from '@owf/jose'
 import { splitSdJwt } from './decode'
 import type { JwtSigning } from './jwt'
 import { SD_SEPARATOR } from './types'
@@ -150,10 +150,8 @@ export class GeneralJson {
   /**
    * Adds a signature over the payload. The header parameters that identify the signer are added to the
    * protected header, as `SdJwtGeneralJsonInstance.issue` adds them, and `alg` is taken from the signer.
-   * The protected header is validated as the header of an issuer-signed JWT.
-   *
-   * The signature is over the payload exactly as it is serialized, so the payload has to be canonical
-   * base64url.
+   * The protected header is validated as the header of an issuer-signed JWT, and the payload is signed as it is
+   * serialized (RFC 7515 section 5.1).
    */
   public async addSignature({
     protectedHeader,
@@ -168,25 +166,14 @@ export class GeneralJson {
       JoseValidationError
     )
 
-    // The signature is computed over the payload as it is encoded again, which only is the payload
-    // that is stored when that is canonical: a signature over any other encoding never verifies.
-    const payload = base64url.decode(this.payload)
-    if (base64url.encode(payload) !== this.payload) {
-      throw new SdJwtError('Unable to add the signature, the payload is not canonical base64url')
-    }
-
-    const { compact, signature } = await signCompactJws({
+    const { jws } = await signFlattenedJws({
       protectedHeader: header,
-      payload,
+      payload: this.payload,
+      encodePayload: false,
       signer,
       signJwsCallback: signJws,
     })
 
-    const [encodedProtectedHeader] = compact.split('.')
-    this.signatures.push({
-      protected: encodedProtectedHeader,
-      signature,
-      kid,
-    })
+    this.signatures.push({ protected: jws.protected, signature: jws.signature, kid })
   }
 }

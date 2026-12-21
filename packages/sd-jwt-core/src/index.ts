@@ -3,6 +3,7 @@ import {
   decodeJwtHeader,
   JoseError,
   JoseInvalidArgumentError,
+  JoseNotSupportedError,
   JoseParseError,
   JoseSignatureVerificationError,
   JoseSignerError,
@@ -14,6 +15,7 @@ import {
   jwsHeaderFromSigner,
   jwsSignerFromHeader,
   type SignJwsCallback,
+  signGeneralJws,
   verifyJwtClaims,
   zJwtPayload,
 } from '@owf/jose'
@@ -1120,27 +1122,38 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
       _sd_alg: disclosureFrame ? hashAlg : undefined,
     }
 
-    // Every signature is created as a compact JWT over the same payload, which serializes the payload
-    // the same way each time, and then split into the parts of the general JSON serialization.
-    const signed = await Promise.all(
-      options.signatures.map(async ({ signer, header }) => {
-        const jwt = new Jwt<typeof zSdJwtHeader, typeof zSdJwtPayload>({
-          header: { typ: this.type, ...jwsHeaderFromSigner(signer), ...header },
-          payload: jwtPayload,
-          headerSchema: zSdJwtHeader,
-          payloadSchema: zSdJwtPayload,
-        })
-        await jwt.sign({ signJws, signer })
-
-        const [protectedHeader, encodedPayload, signature] = jwt.encodeJwt().split('.')
-        return { protected: protectedHeader, payload: encodedPayload, signature }
-      })
+    // Validated as the payload and headers of an issuer-signed JWT, as `decode` validates them
+    const signedPayload = parseWithErrorHandling(
+      zSdJwtPayload,
+      jwtPayload,
+      'Unable to sign the JWT, invalid claims set',
+      JoseValidationError
     )
+    const [first, ...rest] = options.signatures.map(({ signer, header }) => {
+      const protectedHeader = parseWithErrorHandling(
+        zSdJwtHeader,
+        { typ: this.type, ...jwsHeaderFromSigner(signer), ...header, alg: signer.alg },
+        'Unable to sign the JWT, invalid header',
+        JoseValidationError
+      )
+      // RFC 7519: the claims set of a JWT is base64url encoded
+      if (protectedHeader.b64 === false) {
+        throw new JoseNotSupportedError(`Unable to sign the JWT, its header sets 'b64' to false.`)
+      }
+      return { protectedHeader, signer }
+    })
+
+    const { jws } = await signGeneralJws({
+      payload: signedPayload,
+      signatures: [first, ...rest],
+      signJwsCallback: signJws,
+    })
 
     return new GeneralJson({
-      payload: signed[0].payload,
+      // jose leaves the payload out only when it is detached
+      payload: jws.payload as string,
       disclosures: disclosures.map((disclosure) => disclosure.encode()),
-      signatures: signed.map(({ protected: protectedHeader, signature }) => ({
+      signatures: jws.signatures.map(({ protected: protectedHeader, signature }) => ({
         protected: protectedHeader,
         signature,
       })),

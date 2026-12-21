@@ -41,7 +41,7 @@ const reasons: Record<string, string> = {
   'disclosure-four-elements': 'Invalid disclosure data',
   'disclosure-named-sd': 'Reserved disclosure claim name "_sd" is not allowed',
   'kb-typ-jwt': 'Invalid Key Binding JWT',
-  'kb-alg-none': 'Invalid Key Binding JWT',
+  'kb-alg-none': 'Unable to parse the JWS, it does not have a signature. An unsecured JWS is not supported.',
   'kb-alg-hs256':
     "Verify Error: Invalid Key Binding JWT. The JWS uses the symmetric algorithm 'HS256'. Set 'allowSymmetricAlgorithms' if a MAC is expected here.",
   'kb-iat-nan': 'Unable to decode the JWT payload, it is not valid base64url encoded JSON',
@@ -63,7 +63,6 @@ const reasons: Record<string, string> = {
 
 // These share their first line with other vectors: the issue of the error says what failed
 const issues: Record<string, { code: string; path: Array<string | number> }> = {
-  'kb-alg-none': { code: 'invalid_value', path: ['kbJwt', 'alg'] },
   'kb-aud-array': { code: 'invalid_type', path: ['kbJwt', 'aud'] },
   'kb-aud-missing': { code: 'missing_value', path: ['kbJwt', 'aud'] },
   'kb-exp-string': { code: 'invalid_type', path: ['kbJwt', 'exp'] },

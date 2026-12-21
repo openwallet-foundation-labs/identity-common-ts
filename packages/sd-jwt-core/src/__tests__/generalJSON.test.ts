@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { GeneralJson } from '..'
 import { createTestKey } from './helpers/keys'
 
@@ -185,5 +185,17 @@ describe('GeneralJson', () => {
     expect(resultJson.signatures[1].header.kid).toEqual('key-1')
     expect(resultJson.signatures[1].signature).toBeDefined()
     expect(resultJson.signatures[1].protected).toEqual('eyJhbGciOiJFUzI1NiIsInR5cCI6InNkK2p3dCIsImtpZCI6ImtleS0xIn0')
+  })
+
+  test('addSignature signs the payload as it is stored, also when it is not canonical base64url (RFC 7515 section 5.1)', async () => {
+    const signJws = vi.fn(createTestKey().signJws)
+    // '{"iss":"https://issuer.example"}', with the unused bits of the last character set: canonical, it ends in '0'
+    const payload = 'eyJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIn1'
+    const generalJson = new GeneralJson({ payload, disclosures: [], signatures: [] })
+
+    await generalJson.addSignature({ protectedHeader: {}, signJws, signer: { method: 'custom', alg: 'EdDSA' } })
+
+    expect(generalJson.payload).toBe(payload)
+    expect(signJws.mock.calls[0][1].signingInput).toBe(`${generalJson.signatures[0].protected}.${payload}`)
   })
 })

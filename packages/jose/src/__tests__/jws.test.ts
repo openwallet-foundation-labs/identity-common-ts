@@ -50,6 +50,16 @@ describe('parseJws', () => {
       expect(parseJws({ jws, understoodCriticalParameters: ['sigD'] }).protectedHeader.crit).toEqual(['sigD'])
     })
 
+    it('accepts any critical header parameter with understoodCriticalParameters any, and still validates crit', () => {
+      const jws = unsignedCompactJws({ alg: 'ES256', crit: ['sigD'], sigD: { mId: 'urn:example' } }, {})
+      expect(parseJws({ jws, understoodCriticalParameters: 'any' }).protectedHeader.crit).toEqual(['sigD'])
+
+      const missing = unsignedCompactJws({ alg: 'ES256', crit: ['sigD'] }, {})
+      expect(() => parseJws({ jws: missing, understoodCriticalParameters: 'any' })).toThrow(
+        `the header does not contain that parameter`
+      )
+    })
+
     it('rejects a critical header parameter that is not in the header', () => {
       const jws = unsignedCompactJws({ alg: 'ES256', crit: ['sigD'] }, {})
 

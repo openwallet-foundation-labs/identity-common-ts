@@ -57,6 +57,30 @@ describe('signFlattenedJws', () => {
     ).resolves.toBeDefined()
   })
 
+  it('signs a payload that is already base64url encoded as is with encodePayload false (RFC 7515 section 5.1)', async () => {
+    // Not the canonical encoding of 'i': its unused bits are set, so encoding the payload again would change it
+    const payload = 'aR'
+    const { jws } = await signFlattenedJws({
+      protectedHeader: { alg: 'ES256' },
+      payload,
+      encodePayload: false,
+      signer,
+      signJwsCallback: signJws,
+    })
+
+    expect(jws.payload).toBe(payload)
+    await expect(verifyJwsSignature({ jws: parseJws({ jws }), verifyJwsCallback: verifyJws })).resolves.toBeDefined()
+    await expect(
+      signFlattenedJws({
+        protectedHeader: { alg: 'ES256' },
+        payload: 'a.b',
+        encodePayload: false,
+        signer,
+        signJwsCallback: signJws,
+      })
+    ).rejects.toThrow(JoseInvalidArgumentError)
+  })
+
   it('leaves out an empty unprotected header (RFC 7515 section 7.2.1)', async () => {
     const { jws } = await signFlattenedJws({
       protectedHeader: { alg: 'ES256' },

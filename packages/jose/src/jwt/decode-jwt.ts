@@ -24,8 +24,8 @@ export interface DecodeJwtOptions<
    */
   payloadSchema?: PayloadSchema
 
-  /** The critical header parameters the caller understands. */
-  understoodCriticalParameters?: ReadonlyArray<string>
+  /** The critical header parameters the caller understands, or `'any'`, see {@link parseJws}. */
+  understoodCriticalParameters?: ReadonlyArray<string> | 'any'
 }
 
 export interface DecodeJwtResult<
