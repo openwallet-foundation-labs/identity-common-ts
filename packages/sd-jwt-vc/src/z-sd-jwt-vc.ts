@@ -1,6 +1,6 @@
 import { zNonEmptyString, zTyp } from '@owf/identity-common'
 import { zJwtConfirmation, zJwtHeader } from '@owf/jose'
-import { zStatusListReference } from '@owf/token-status-list'
+import { zStatusClaim } from '@owf/token-status-list'
 import { zSdJwtDecodedPayload, zSdJwtPayload } from '@sd-jwt/core'
 import z from 'zod'
 
@@ -51,10 +51,10 @@ const sdJwtVcClaims = {
   cnf: zJwtConfirmation.optional(),
 
   /**
-   * How to learn the status of the credential. Other status mechanisms than a status list may be
-   * used, so only `status_list` is typed.
+   * How to learn the status of the credential, by `status_list` or another mechanism (SD-JWT VC draft 28 Section
+   * 2.2.2.3).
    */
-  status: z.object({ status_list: zStatusListReference.optional() }).loose().optional(),
+  status: zStatusClaim.partial().optional(),
 }
 
 /**

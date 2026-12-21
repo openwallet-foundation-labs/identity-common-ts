@@ -12,6 +12,8 @@ import {
   type JwsSigner,
   type JwsSignerMethod,
   type JwsSignerWithJwk,
+  type JwtConfirmation,
+  type JwtPayload,
   jwsHeaderFromSigner,
   jwsSignerFromHeader,
   type SignJwsCallback,
@@ -260,7 +262,7 @@ async function verifyKeyBindingOfPresentation({
   userConfig,
   sdjwt,
   sdJwtWithoutKeyBinding,
-  payload,
+  cnf,
   hasher,
   nonce,
   options,
@@ -268,7 +270,7 @@ async function verifyKeyBindingOfPresentation({
   userConfig: SdJwtConfig
   sdjwt: SdJwt<BaseSchema, BaseSchema>
   sdJwtWithoutKeyBinding: string
-  payload: Record<string, unknown>
+  cnf: JwtConfirmation | undefined
   hasher: Hasher
   nonce: string
   options?: VerifierOptions
@@ -285,7 +287,7 @@ async function verifyKeyBindingOfPresentation({
   // subject, audience, vct and maximum age, and the issuer algorithms allowed, are about the credential.
   const kb = await sdjwt.kbJwt.verifyKb({
     verifyJws,
-    sdJwtPayload: payload,
+    cnf,
     nonce,
     hasher,
     expectedAudience: options?.keyBinding?.expectedAudience,
@@ -350,10 +352,13 @@ function verifyExpectedVct(claims: Record<string, unknown>, expectedVct: string 
 /** The claims of an SD-JWT once its disclosures are processed, and the paths of the disclosed claims. */
 type DisclosedClaims = {
   claims: Record<string, unknown>
+
+  /** The registered claims among them, validated with `zJwtPayload`. */
+  registeredClaims: JwtPayload
   disclosedClaimPaths: string[]
 }
 
-/** Processes the disclosures of an SD-JWT into its claims. */
+/** Processes the disclosures of an SD-JWT into its claims, and validates the registered claims among them. */
 async function processDisclosures(
   sdjwt: SdJwt<BaseSchema, BaseSchema>,
   hasher: Hasher,
@@ -367,7 +372,16 @@ async function processDisclosures(
     hasher,
     allowedHashAlgorithms,
   })
-  return { claims: unpackedObj as Record<string, unknown>, disclosedClaimPaths: Object.keys(disclosureKeymap) }
+  const claims = unpackedObj as Record<string, unknown>
+
+  // A disclosed claim can carry a registered claim too, so they are validated after disclosure
+  const registeredClaims = parseWithErrorHandling(
+    zJwtPayload,
+    claims,
+    'Verify Error: the registered claims of the SD-JWT are not valid',
+    JoseValidationError
+  )
+  return { claims, registeredClaims, disclosedClaimPaths: Object.keys(disclosureKeymap) }
 }
 
 /**
@@ -419,11 +433,10 @@ function assertSignerBoundToIssuer({
  */
 function verifyDisclosedClaims({
   claims,
+  registeredClaims,
   signatures,
   options,
-}: {
-  claims: Record<string, unknown>
-
+}: Pick<DisclosedClaims, 'claims' | 'registeredClaims'> & {
   /** The issuer-signed JWT of every signature, with the signer it was verified with. */
   signatures: ReadonlyArray<VerifiedIssuerSignature>
   options?: VerifierOptions
@@ -431,13 +444,6 @@ function verifyDisclosedClaims({
   // Validate that unpacked claims do not contain reserved field names
   validateReservedFieldsInternal(claims)
 
-  // A disclosed claim can carry a registered claim too, so they are validated after disclosure
-  const registeredClaims = parseWithErrorHandling(
-    zJwtPayload,
-    claims,
-    'Verify Error: the registered claims of the SD-JWT are not valid',
-    JoseValidationError
-  )
   for (const signature of signatures) {
     assertSignerBoundToIssuer({
       ...signature,
@@ -799,11 +805,11 @@ export class SdJwtInstance<
    * and the decoded payload schema.
    */
   private verifyClaims(
-    { claims, disclosedClaimPaths }: DisclosedClaims,
+    { claims, registeredClaims, disclosedClaimPaths }: DisclosedClaims,
     signature: VerifiedIssuerSignature,
     options?: VerifierOptions
   ): z.infer<DecodedPayloadSchema> {
-    verifyDisclosedClaims({ claims, signatures: [signature], options })
+    verifyDisclosedClaims({ claims, registeredClaims, signatures: [signature], options })
     this.validateDisclosedClaimPaths(disclosedClaimPaths)
 
     return this.parseClaims(claims, 'Verify Error: Invalid SD JWT claims', 'INVALID_SD_JWT')
@@ -844,7 +850,7 @@ export class SdJwtInstance<
       userConfig: this.userConfig,
       sdjwt,
       sdJwtWithoutKeyBinding: getSdJwtWithoutKeyBinding(encodedSdJwt),
-      payload: disclosed.claims,
+      cnf: disclosed.registeredClaims.cnf,
       hasher,
       nonce: options.keyBinding.nonce,
       options,
@@ -940,7 +946,7 @@ export class SdJwtInstance<
             userConfig: this.userConfig,
             sdjwt,
             sdJwtWithoutKeyBinding: getSdJwtWithoutKeyBinding(encodedSdJwt),
-            payload: disclosed.claims,
+            cnf: disclosed.registeredClaims.cnf,
             hasher,
             nonce: options.keyBinding.nonce,
             options,
@@ -1220,10 +1226,7 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
   public async verify(generalJson: GeneralJson, options?: VerifierOptions) {
     const hasher = this.requireHasher()
 
-    const { payload, headers, signers } = await this.validate(generalJson, options)
-
-    const encodedSdJwt = generalJson.toEncoded(0)
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, { ...this.decodeOptions, hasher })
+    const { payload, headers, signers, sdjwt, registeredClaims } = await this.verifyIssuerSigned(generalJson, options)
 
     if (options?.requiredClaimKeys) {
       const keys = listKeys(payload)
@@ -1242,8 +1245,8 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
     const kb = await verifyKeyBindingOfPresentation({
       userConfig: this.userConfig,
       sdjwt,
-      sdJwtWithoutKeyBinding: getSdJwtWithoutKeyBinding(encodedSdJwt),
-      payload,
+      sdJwtWithoutKeyBinding: getSdJwtWithoutKeyBinding(generalJson.toEncoded(0)),
+      cnf: registeredClaims.cnf,
       hasher,
       nonce: options.keyBinding.nonce,
       options,
@@ -1255,6 +1258,12 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
   // This function is for validating the SD JWT
   // Just checking signature and return its the claims
   public async validate(generalJson: GeneralJson, options?: VerifierOptions) {
+    const { payload, headers, signers } = await this.verifyIssuerSigned(generalJson, options)
+    return { payload, headers, signers }
+  }
+
+  /** Verifies the signatures and the claims as `validate` does, and returns the SD-JWT and its registered claims too. */
+  private async verifyIssuerSigned(generalJson: GeneralJson, options?: VerifierOptions) {
     const hasher = this.requireHasher()
     const verifyJws = this.userConfig.verifyJws
     if (!verifyJws) {
@@ -1284,14 +1293,16 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
 
     const encodedSdJwt = generalJson.toEncoded(0)
     const sdjwt = await SdJwt.fromEncode(encodedSdJwt, { ...this.decodeOptions, hasher })
-    const { claims } = await processDisclosures(sdjwt, hasher, this.allowedHashAlgorithms)
+    const { claims, registeredClaims } = await processDisclosures(sdjwt, hasher, this.allowedHashAlgorithms)
     // Every signature is bound to the `iss` of the claims, as each establishes its own signer
-    verifyDisclosedClaims({ claims, signatures: results, options })
+    verifyDisclosedClaims({ claims, registeredClaims, signatures: results, options })
 
     return {
       payload: claims as ExtendedPayload,
       headers: results.map((r) => r.header),
       signers: results.map((r) => r.signer),
+      sdjwt,
+      registeredClaims,
     }
   }
 

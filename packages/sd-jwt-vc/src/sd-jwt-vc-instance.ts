@@ -2,6 +2,7 @@ import {
   type BaseSchema,
   base64,
   bytesToString,
+  compareBytes,
   errorMessageWithCause,
   type FetchFailedIssue,
   type FetchOptions,
@@ -33,6 +34,7 @@ import {
   ensureError,
   getJwtTimeValidationOptions,
   getSdAlgAndPayload,
+  type HashAlgorithm,
   type SafeVerifyResult,
   SD_DIGEST,
   SD_LIST_KEY,
@@ -81,8 +83,9 @@ import {
   zSdJwtVcPayload,
 } from './z-sd-jwt-vc'
 
-// SRI hash algorithms, ordered from weakest to strongest
-const SRI_ALGORITHMS = ['sha256', 'sha384', 'sha512']
+// SRI hash algorithms, ordered from weakest to strongest, with the IANA names the hasher is called with, as for the disclosures
+const SRI_HASH_ALGORITHMS: Record<string, HashAlgorithm> = { sha256: 'sha-256', sha384: 'sha-384', sha512: 'sha-512' }
+const SRI_ALGORITHMS = Object.keys(SRI_HASH_ALGORITHMS)
 
 const PROTECTED_CLAIMS: ReadonlyArray<string> = SD_JWT_VC_NON_SELECTIVELY_DISCLOSABLE_CLAIMS
 
@@ -584,9 +587,18 @@ export class SdJwtVcInstance<
     if (!this.userConfig.hasher) {
       throw new SdJwtError('Hasher not found')
     }
-    // the hasher is called with the IANA name of the algorithm, e.g. `sha-256`, as it is for the disclosures
-    const hash = base64.encode(await this.userConfig.hasher(body.buffer, alg.replace('sha', 'sha-')))
-    if (!expected.includes(hash)) {
+    // SD-JWT VC draft 28 Section 6: the base64 decoded digest is compared octet for octet. CSP, which defines the
+    // base64 of SRI, allows base64url too.
+    const digest = await this.userConfig.hasher(body.buffer, SRI_HASH_ALGORITHMS[alg])
+    const matches = expected.some((value) => {
+      try {
+        return compareBytes(base64.decode(value.replace(/-/g, '+').replace(/_/g, '/')), digest)
+      } catch {
+        // A value that is not base64 matches no digest
+        return false
+      }
+    })
+    if (!matches) {
       throw new SdJwtError(`Integrity check for ${url} failed: the content does not match '${integrity}'`)
     }
   }

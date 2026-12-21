@@ -29,7 +29,7 @@ const createSignedKbJwt = async (
   const key = createTestKey()
   const kbJwt = new KbJwt({ header, payload: payload as typeof kbPayload })
   const encodedKbJwt = await kbJwt.sign({ signJws: key.signJws, signer: key.signer })
-  return { key, encodedKbJwt, decoded: KbJwt.fromKbEncode(encodedKbJwt), sdJwtPayload: { cnf: { jwk: key.publicJwk } } }
+  return { key, encodedKbJwt, decoded: KbJwt.fromKbEncode(encodedKbJwt), cnf: { jwk: key.publicJwk } }
 }
 
 describe('KB JWT', () => {
@@ -60,12 +60,12 @@ describe('KB JWT', () => {
   })
 
   test('verify', async () => {
-    const { key, decoded, sdJwtPayload } = await createSignedKbJwt()
+    const { key, decoded, cnf } = await createSignedKbJwt()
     const verifyJws = vi.fn(key.verifyJws)
 
     const verified = await decoded.verifyKb({
       verifyJws,
-      sdJwtPayload,
+      cnf,
       nonce: 'nonce',
     })
     expect(verified).toEqual({
@@ -110,16 +110,16 @@ describe('KB JWT', () => {
   })
 
   test.each(['application/kb+jwt', 'KB+JWT'])('verify accepts the typ %s (RFC 7515 Section 4.1.9)', async (typ) => {
-    const { key, decoded, sdJwtPayload } = await createSignedKbJwt(kbPayload, { typ: typ as typeof KB_JWT_TYP })
+    const { key, decoded, cnf } = await createSignedKbJwt(kbPayload, { typ: typ as typeof KB_JWT_TYP })
 
-    await expect(decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload, nonce: 'nonce' })).resolves.toMatchObject({
+    await expect(decoded.verifyKb({ verifyJws: key.verifyJws, cnf, nonce: 'nonce' })).resolves.toMatchObject({
       header: { typ },
     })
   })
 
   test('verify rejects critical header parameters', async () => {
     const key = createTestKey()
-    const sdJwtPayload = { cnf: { jwk: key.publicJwk } }
+    const cnf = { jwk: key.publicJwk }
 
     for (const { header, accepted } of [
       { header: {}, accepted: true },
@@ -127,7 +127,7 @@ describe('KB JWT', () => {
     ]) {
       const kbJwt = new KbJwt({ header: { typ: KB_JWT_TYP, ...header }, payload: kbPayload })
       const decoded = KbJwt.fromKbEncode(await kbJwt.sign({ signJws: key.signJws, signer: key.signer }))
-      const verification = decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload, nonce: 'nonce' })
+      const verification = decoded.verifyKb({ verifyJws: key.verifyJws, cnf, nonce: 'nonce' })
       if (accepted) {
         await expect(verification).resolves.toHaveProperty('payload')
       } else {
@@ -137,22 +137,22 @@ describe('KB JWT', () => {
   })
 
   test('verify failed with verifier return false', async () => {
-    const { decoded, sdJwtPayload } = await createSignedKbJwt()
+    const { decoded, cnf } = await createSignedKbJwt()
     const verifyJws: VerifyJwsCallback = () => ({ verified: false })
 
-    const error = await decoded.verifyKb({ verifyJws, sdJwtPayload, nonce: 'nonce' }).catch((e) => e)
+    const error = await decoded.verifyKb({ verifyJws, cnf, nonce: 'nonce' }).catch((e) => e)
     expect(error).toBeInstanceOf(JoseSignatureVerificationError)
     expect(error.message).toContain('Verify Error: Invalid Key Binding JWT.')
   })
 
   test('verify failed with invalid jwt', async () => {
-    const { key, sdJwtPayload } = await createSignedKbJwt()
+    const { key, cnf } = await createSignedKbJwt()
 
     // Without an alg, as it is only known once signed or decoded
     await expect(
       new KbJwt({ header: { typ: KB_JWT_TYP }, payload: kbPayload }).verifyKb({
         verifyJws: key.verifyJws,
-        sdJwtPayload,
+        cnf,
         nonce: 'nonce',
       })
     ).rejects.toThrow('Verify Error: Invalid JWT')
@@ -161,7 +161,7 @@ describe('KB JWT', () => {
     await expect(
       new KbJwt({ header: { typ: KB_JWT_TYP, alg: 'EdDSA' }, payload: kbPayload }).verifyKb({
         verifyJws: key.verifyJws,
-        sdJwtPayload,
+        cnf,
         nonce: 'nonce',
       })
     ).rejects.toThrow(SdJwtError)
@@ -170,7 +170,7 @@ describe('KB JWT', () => {
   test('verify fails when the SD-JWT has no cnf claim', async () => {
     const { key, decoded } = await createSignedKbJwt()
 
-    await expect(decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload: {}, nonce: 'nonce' })).rejects.toThrow(
+    await expect(decoded.verifyKb({ verifyJws: key.verifyJws, cnf: undefined, nonce: 'nonce' })).rejects.toThrow(
       'has no cnf claim'
     )
   })
@@ -181,7 +181,7 @@ describe('KB JWT', () => {
 
     // The callback verifies with its own key, and reports it: that is not the key in cnf
     await expect(
-      decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload: { cnf: { jwk: other.publicJwk } }, nonce: 'nonce' })
+      decoded.verifyKb({ verifyJws: key.verifyJws, cnf: { jwk: other.publicJwk }, nonce: 'nonce' })
     ).rejects.toThrow('was not verified with the key in the cnf claim')
   })
 
@@ -192,27 +192,27 @@ describe('KB JWT', () => {
     const verifyJws: VerifyJwsCallback = () => ({ verified: true, signerJwk: akpJwk })
     const kbJwt = new KbJwt({ header: { typ: KB_JWT_TYP }, payload: kbPayload })
     const decoded = KbJwt.fromKbEncode(await kbJwt.sign({ signJws, signer: { method: 'custom', alg: 'ML-DSA-44' } }))
-    const verify = (jwk: Jwk) => decoded.verifyKb({ verifyJws, sdJwtPayload: { cnf: { jwk } }, nonce: 'nonce' })
+    const verify = (jwk: Jwk) => decoded.verifyKb({ verifyJws, cnf: { jwk }, nonce: 'nonce' })
 
     await expect(verify(akpJwk)).resolves.toHaveProperty('payload')
     await expect(verify({ ...akpJwk, pub: 'b3RoZXIta2V5' })).rejects.toThrow(JoseSignatureVerificationError)
   })
 
   test('verify fails with a different nonce', async () => {
-    const { key, decoded, sdJwtPayload } = await createSignedKbJwt()
+    const { key, decoded, cnf } = await createSignedKbJwt()
 
-    await expect(decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload, nonce: 'other' })).rejects.toThrow(
+    await expect(decoded.verifyKb({ verifyJws: key.verifyJws, cnf, nonce: 'other' })).rejects.toThrow(
       `The 'nonce' claim`
     )
   })
 
   test('verify failed with expired exp claim', async () => {
     // expired one hour before the current date used below
-    const { key, decoded, sdJwtPayload } = await createSignedKbJwt({ ...kbPayload, exp: 1000 })
+    const { key, decoded, cnf } = await createSignedKbJwt({ ...kbPayload, exp: 1000 })
 
     const verification = decoded.verifyKb({
       verifyJws: key.verifyJws,
-      sdJwtPayload,
+      cnf,
       nonce: 'nonce',
       now: new Date(5000 * 1000),
     })
@@ -226,12 +226,12 @@ describe('KB JWT', () => {
   })
 
   test('verify failed with iat in the future', async () => {
-    const { key, decoded, sdJwtPayload } = await createSignedKbJwt({ ...kbPayload, iat: 5000 })
+    const { key, decoded, cnf } = await createSignedKbJwt({ ...kbPayload, iat: 5000 })
 
     const error = await decoded
       .verifyKb({
         verifyJws: key.verifyJws,
-        sdJwtPayload,
+        cnf,
         nonce: 'nonce',
         // iat (5000) is after the current date (1000)
         now: new Date(1000 * 1000),
@@ -247,11 +247,11 @@ describe('KB JWT', () => {
   })
 
   test('verify failed with nbf in the future', async () => {
-    const { key, decoded, sdJwtPayload } = await createSignedKbJwt({ ...kbPayload, nbf: 5000 })
+    const { key, decoded, cnf } = await createSignedKbJwt({ ...kbPayload, nbf: 5000 })
 
     const verification = decoded.verifyKb({
       verifyJws: key.verifyJws,
-      sdJwtPayload,
+      cnf,
       nonce: 'nonce',
       now: new Date(1000 * 1000),
     })
@@ -264,21 +264,21 @@ describe('KB JWT', () => {
   })
 
   test('verify applies no clock skew by default', async () => {
-    const { key, decoded, sdJwtPayload } = await createSignedKbJwt({ ...kbPayload, exp: 1000 })
+    const { key, decoded, cnf } = await createSignedKbJwt({ ...kbPayload, exp: 1000 })
 
     // exp (1000) is only one second before the current date (1001)
     await expect(
-      decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload, nonce: 'nonce', now: new Date(1001 * 1000) })
+      decoded.verifyKb({ verifyJws: key.verifyJws, cnf, nonce: 'nonce', now: new Date(1001 * 1000) })
     ).rejects.toEqual(claimIssue('exp', 'expired'))
   })
 
   test('verify succeeds for expired exp within the allowed skew', async () => {
-    const { key, decoded, sdJwtPayload } = await createSignedKbJwt({ ...kbPayload, exp: 1000 })
+    const { key, decoded, cnf } = await createSignedKbJwt({ ...kbPayload, exp: 1000 })
 
     // exp (1000) is before the current date (1100) but within the 200s skew
     const verified = await decoded.verifyKb({
       verifyJws: key.verifyJws,
-      sdJwtPayload,
+      cnf,
       nonce: 'nonce',
       now: new Date(1100 * 1000),
       skewSeconds: 200,
@@ -309,10 +309,10 @@ describe('KB JWT', () => {
   })
 
   test('verify checks keyBinding.allowedAlgorithms instead of allowedIssuerAlgorithms', async () => {
-    const { key, decoded, sdJwtPayload } = await createSignedKbJwt()
+    const { key, decoded, cnf } = await createSignedKbJwt()
     // `keyBinding.allowedAlgorithms` of the verifier options is passed to verifyKb as `allowedAlgorithms`
     const verifyKb = (allowedAlgorithms?: string[]) =>
-      decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload, nonce: 'nonce', allowedAlgorithms })
+      decoded.verifyKb({ verifyJws: key.verifyJws, cnf, nonce: 'nonce', allowedAlgorithms })
 
     // The holder may use other algorithms than the issuer: only the algorithms allowed for the key
     // binding JWT restrict it

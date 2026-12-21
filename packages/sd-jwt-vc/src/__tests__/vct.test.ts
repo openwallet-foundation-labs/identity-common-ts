@@ -303,6 +303,15 @@ describe('App', () => {
       expect(result.typeMetadata?.mergedTypeMetadata.vct).toBe(vct)
     })
 
+    test('compares the decoded digest, so it accepts it unpadded and in base64url (SD-JWT VC draft 28 Section 6)', async () => {
+      const padded = integrity(body, 'sha512')
+      expect(padded).toMatch(/[+/].*=$/)
+      await expect(sdjwt.verify(await issueWithIntegrity(padded.replace(/=+$/, '')))).resolves.toBeDefined()
+      await expect(
+        sdjwt.verify(await issueWithIntegrity(padded.replace(/\+/g, '-').replace(/\//g, '_')))
+      ).resolves.toBeDefined()
+    })
+
     test('rejects a digest that does not match', async () => {
       await expect(sdjwt.verify(await issueWithIntegrity(wrongSha256))).rejects.toThrowError(
         `Integrity check for ${vct} failed`

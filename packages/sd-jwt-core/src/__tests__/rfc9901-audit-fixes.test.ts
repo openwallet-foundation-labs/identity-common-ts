@@ -120,7 +120,7 @@ describe('RFC 9901 audit fixes', () => {
 
   test('validates key binding audience, age, and claim types', async () => {
     const { signJws, verifyJws, signer, publicJwk } = createTestKey()
-    const sdJwtPayload = { cnf: { jwk: publicJwk } }
+    const cnf = { jwk: publicJwk }
     const kbJwt = new KbJwt({
       header: { typ: 'kb+jwt' },
       payload: { iat: 900, aud: 'verifier-a', nonce: 'nonce', sd_hash: 'hash' },
@@ -130,7 +130,7 @@ describe('RFC 9901 audit fixes', () => {
     await expect(
       kbJwt.verifyKb({
         verifyJws,
-        sdJwtPayload,
+        cnf,
         nonce: 'nonce',
         expectedAudience: 'verifier-b',
       })
@@ -138,7 +138,7 @@ describe('RFC 9901 audit fixes', () => {
 
     const tooOld = kbJwt.verifyKb({
       verifyJws,
-      sdJwtPayload,
+      cnf,
       nonce: 'nonce',
       now: new Date(1000 * 1000),
       maxAgeSeconds: 50,

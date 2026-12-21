@@ -1,15 +1,13 @@
-import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
+import type { BaseSchema } from '@owf/identity-common'
 import {
   calculateJwkThumbprint,
   isSameJwk,
   JoseSignatureVerificationError,
-  JoseValidationError,
   type Jwk,
   type JwsSigner,
   type JwsSignerWithJwk,
   type JwtConfirmation,
   type VerifyJwsCallback,
-  zJwtConfirmation,
 } from '@owf/jose'
 import type z from 'zod'
 import { Jwt, type JwtData, type JwtDecodeOptions } from './jwt'
@@ -52,10 +50,10 @@ export interface VerifyKbJwtOptions {
   verifyJws: VerifyJwsCallback
 
   /**
-   * The claims of the SD-JWT the key binding JWT is for, after its disclosures are processed. Its
-   * `cnf` claim names the key the key binding JWT must be signed with.
+   * The `cnf` claim of the SD-JWT the key binding JWT is for, once its disclosures are processed: the key the key
+   * binding JWT must be signed with.
    */
-  sdJwtPayload: Record<string, unknown>
+  cnf: JwtConfirmation | undefined
 
   /** The nonce the verifier issued for the presentation. */
   nonce: string
@@ -130,17 +128,12 @@ export class KbJwt<
       throw new SdJwtError('Verify Error: Invalid JWT')
     }
 
-    if (options.sdJwtPayload.cnf === undefined) {
+    const { cnf } = options
+    if (cnf === undefined) {
       throw new SdJwtError(
         'Verify Error: the SD-JWT has no cnf claim, so there is no key the Key Binding JWT can be verified against'
       )
     }
-    const cnf = parseWithErrorHandling(
-      zJwtConfirmation,
-      options.sdJwtPayload.cnf,
-      'Verify Error: invalid cnf claim',
-      JoseValidationError
-    )
     const signer = keyBindingSignerFromConfirmation(cnf, alg)
     const { hasher } = options
     if (cnf.jkt !== undefined && !hasher) {

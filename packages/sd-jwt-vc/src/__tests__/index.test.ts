@@ -154,6 +154,25 @@ describe('App', () => {
     })
   })
 
+  test('accepts a status of another mechanism than a status list, and validates a status_list (SD-JWT VC draft 28 Section 2.2.2.3)', async () => {
+    const { signJws, verifyJws } = createSignerVerifier()
+    const sdjwt = new SdJwtVcInstance({
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+    })
+
+    const credential = await sdjwt.issue({ iat, iss, vct, status: { other_mechanism: { id: 1 } } })
+    await expect(sdjwt.verify(credential)).resolves.toMatchObject({
+      payload: { status: { other_mechanism: { id: 1 } } },
+    })
+    await expect(
+      sdjwt.issue({ iat, iss, vct, status: { status_list: { idx: -1, uri: 'https://example.com/status-list' } } })
+    ).rejects.toMatchObject({ details: [expect.objectContaining({ path: ['status', 'status_list', 'idx'] })] })
+  })
+
   test('a narrower header schema does not accept a credential whose typ is not that of an SD-JWT VC', async () => {
     const { signJws, verifyJws } = createSignerVerifier()
     const config = { signJws, signAlg: 'EdDSA', verifyJws, hasher: digest, saltGenerator: generateSalt }
