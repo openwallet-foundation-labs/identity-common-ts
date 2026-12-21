@@ -327,7 +327,7 @@ describe('Revocation', () => {
       },
     })
     const encoded = await unavailable.issue({ iat, iss, vct, status: { status_list: { uri, idx: 0 } } })
-    const message = `The status list could not be fetched from '${uri}': fetch failed (getaddrinfo ENOTFOUND example.com)`
+    const message = 'The status list could not be fetched: fetch failed (getaddrinfo ENOTFOUND example.com)'
 
     const details = {
       uri,

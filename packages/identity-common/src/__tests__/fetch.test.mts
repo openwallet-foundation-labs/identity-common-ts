@@ -210,6 +210,26 @@ describe('fetchWithLimits', () => {
     expect(isFetchFailedRequestError(thrown)).toBe(true)
   })
 
+  it('throws a fetch_failed issue for a network error the fetch callback returns, and keeps the url out of the message', async () => {
+    const thrown = await fetchWithLimits(
+      { fetch: async () => Response.error() },
+      { type: 'jwks', url: 'https://example.com/jwks' }
+    ).catch((thrown: unknown) => thrown)
+
+    expect(thrown).toBeInstanceOf(IdentityCommonError)
+    expect(thrown).toMatchObject({
+      message: expect.not.stringContaining('example.com'),
+      issues: [
+        {
+          code: 'fetch_failed',
+          message: 'The fetch returned a network error instead of a response',
+          context: { type: 'jwks', url: 'https://example.com/jwks', failure: 'request' },
+        },
+      ],
+    })
+    expect(isFetchFailedRequestError(thrown)).toBe(true)
+  })
+
   it('returns a response that holds the body, with the status, headers, url and redirect of the response', async () => {
     const fetched = new Response('{"keys":[]}', {
       status: 201,

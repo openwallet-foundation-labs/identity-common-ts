@@ -148,7 +148,7 @@ export async function fetchAndParse<T, Type extends string>(
     // Not with the body, which may come from an internal endpoint
     const accept = typeof request.accept === 'string' ? [request.accept] : request.accept
     const message = `Expected response to match content type ${accept.join(' | ')}, but received '${contentType}'`
-    throw new IdentityCommonError(`Could not fetch the ${request.type} from '${request.url}'`, {
+    throw new IdentityCommonError(`Could not fetch the ${request.type}`, {
       issues: [fetchFailedIssue(request, 'content_type', message)],
     })
   }
@@ -175,7 +175,7 @@ async function fetchBody<Type extends string>(
   }
 
   const fetchFailed = (failure: FetchFailedIssue['context']['failure'], message: string, cause?: unknown) =>
-    new IdentityCommonError(`Could not fetch the ${type} from '${url}'`, {
+    new IdentityCommonError(`Could not fetch the ${type}`, {
       issues: [fetchFailedIssue({ type, url }, failure, message)],
       cause,
     })
@@ -187,6 +187,10 @@ async function fetchBody<Type extends string>(
     body = await readResponseBodyAtMost(fetched, maxResponseBytes)
   } catch (error) {
     throw fetchFailed('request', errorMessageWithCause(error), error)
+  }
+  // A network error, e.g. `Response.error()`, has status 0, which no response can be built with
+  if (fetched.status === 0) {
+    throw fetchFailed('request', 'The fetch returned a network error instead of a response')
   }
   if (!body) {
     throw fetchFailed('too_large', `The response is larger than the maximum of ${maxResponseBytes} bytes`)

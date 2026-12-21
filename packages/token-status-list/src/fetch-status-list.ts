@@ -43,7 +43,7 @@ export const fetchStatusList = async ({
 
   const request = { type: 'statusList', url: uri } as const
   const fetchFailed = (issues: FetchFailedIssue[], cause?: unknown) =>
-    new StatusListValidationError(`Could not fetch either a JWT or CWT as status list from '${uri}'`, {
+    new StatusListValidationError('Could not fetch either a JWT or CWT as status list', {
       issues,
       cause,
     })
