@@ -108,6 +108,7 @@ describe('createAccessCertificate', () => {
     expect(ac.certificate.policies.map((p) => p.oid)).toEqual(['0.4.0.194118.1.4', '1.2.3.4'])
     expect(ac.certificate.qcStatements).toEqual({
       statementIds: ['0.4.0.1862.1.1', '0.4.0.1862.1.4', '0.4.0.1862.1.6', '0.4.0.1862.1.5', '0.4.0.1862.1.7'],
+      invalidStatementIds: [],
       qcCompliance: true,
       qcSSCD: true,
       qcTypes: ['eseal'],

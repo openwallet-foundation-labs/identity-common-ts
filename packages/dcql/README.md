@@ -156,6 +156,36 @@ A verifier can check the `vp_token` of a response against the query before it ve
 const presentations = DcqlPresentation.parse(vpToken, { dcqlQuery: parsedQuery })
 ```
 
+### Array indices in claims paths
+
+A claims path can select an array element by its index, e.g. `['nationalities', 1]` (OpenID4VP 1.0 Section 7.1.1). A holder can leave array elements undisclosed, for example in an SD-JWT, and these are removed from the presentation, so the elements after them move to a lower index. A wallet asked for `['nationalities', 1]` discloses only that element, which is then the first one. `DcqlPresentationResult.fromDcqlPresentation` therefore accepts an element at the index or at a lower one, never at a higher one.
+
+A verifier that knows which elements were not disclosed, e.g. from the array digests of an SD-JWT, can keep their positions by giving them as `DcqlNotDisclosed`. Only the element at the index is then checked:
+
+```ts
+import { DcqlNotDisclosed } from 'dcql'
+
+const presentation = {
+  credential_format: 'dc+sd-jwt',
+  vct: 'urn:example:pid',
+  claims: { vct: 'urn:example:pid', nationalities: [DcqlNotDisclosed, 'DE'] },
+  cryptographic_holder_binding: true,
+}
+```
+
+When the arrays of the presentations keep the positions of the credential, also those without `DcqlNotDisclosed`, such as an array of which every element was disclosed, pass `strictArrayIndices`. Only the element at the index is then checked in every array:
+
+```ts
+const presentationQueryResult = DcqlPresentationResult.fromDcqlPresentation(presentations, {
+  dcqlQuery: parsedQuery,
+  strictArrayIndices: true,
+})
+```
+
+Don't pass it for presentations whose undisclosed array elements were removed: a wallet asked for `['nationalities', 1]` discloses only that element, which is then at index 0, so the strict check would reject a valid presentation.
+
+`DcqlQuery.query`, which matches credentials before they are presented, always checks the element at the index.
+
 ## Dependencies
 
 - [zod](https://www.npmjs.com/package/zod)

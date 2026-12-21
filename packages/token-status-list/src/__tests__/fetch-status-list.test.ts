@@ -151,9 +151,7 @@ describe('fetchStatusList', () => {
         ...fetchFailed('fetch failed (getaddrinfo ENOTFOUND example.org)', { failure: 'request' }),
         cause: { cause: fetchError },
       })
-      expect((error as Error).message.split('\n')[0]).toBe(
-        `Could not fetch either a JWT or CWT as status list from '${uri}'`
-      )
+      expect((error as Error).message.split('\n')[0]).toBe('Could not fetch either a JWT or CWT as status list')
     })
 
     it('has a fetch_failed issue with the status for an error status', async () => {

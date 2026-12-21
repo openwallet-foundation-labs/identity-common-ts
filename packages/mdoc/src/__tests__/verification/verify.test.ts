@@ -584,7 +584,7 @@ suite('Verification', () => {
 
     const verification = verifyIssuerSigned(credential)
     await expect(verification).rejects.toThrow(
-      `Verifying the status list ${uri} failed: Could not fetch either a JWT or CWT as status list from '${uri}'`
+      `Verifying the status list ${uri} failed: Could not fetch either a JWT or CWT as status list`
     )
     await expect(verification).rejects.toMatchObject({
       assessment: {
@@ -1011,7 +1011,7 @@ suite('Verification', () => {
     const credential = await issueMdocWithStatus({ identifierList: { id, uri } })
 
     const verification = verifyIssuerSigned(credential)
-    await expect(verification).rejects.toThrow(`Could not fetch the identifier list from '${uri}'`)
+    await expect(verification).rejects.toThrow('Could not fetch the identifier list')
     await expect(verification).rejects.toMatchObject({
       assessment: {
         issues: [{ code: 'fetch_failed', context: { type: 'identifierList', url: uri, failure: 'request' } }],

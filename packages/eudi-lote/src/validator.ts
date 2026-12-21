@@ -106,6 +106,11 @@ export enum LoteProfile {
   EuWalletProvidersList = 'EuWalletProvidersList',
   EuWrpacProvidersList = 'EuWrpacProvidersList',
   EuWrprcProvidersList = 'EuWrprcProvidersList',
+  /**
+   * Not an ETSI profile: ETSI TS 119 602 V1.1.1 defines no EAA providers list (Annex C.2), so its
+   * LoTEType, StatusDeterminationApproach, SchemeTypeCommunityRules, service types and information
+   * URI prefix are this library's own. Lists published with other identifiers don't match it.
+   */
   EuEaaProvidersList = 'EuEaaProvidersList',
   EuPubEaaProvidersList = 'EuPubEaaProvidersList',
   MdlProvidersList = 'MdlProvidersList',

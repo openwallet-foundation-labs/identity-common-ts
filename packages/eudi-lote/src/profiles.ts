@@ -172,6 +172,7 @@ export const LOTE_TYPES = {
   EuWalletProvidersList: 'http://uri.etsi.org/19602/LoTEType/EUWalletProvidersList',
   EuWrpacProvidersList: 'http://uri.etsi.org/19602/LoTEType/EUWRPACProvidersList',
   EuWrprcProvidersList: 'http://uri.etsi.org/19602/LoTEType/EUWRPRCProvidersList',
+  /** Not an ETSI identifier: TS 119 602 V1.1.1 Annex C.2.1 registers no EAA providers list type */
   EuEaaProvidersList: 'http://uri.etsi.org/19602/LoTEType/EUEAAProvidersList',
   EuPubEaaProvidersList: 'http://uri.etsi.org/19602/LoTEType/EUPubEAAProvidersList',
   MdlProvidersList: 'http://trust.ec.europa.eu/lists/mDL/mDLProvidersListType',
@@ -382,6 +383,27 @@ const trustedEntitiesListRefinement =
         }
       })
     })
+
+    // TS 119 602 6.6.0 NOTE 2: a service without ServiceTypeIdentifier means that all services of
+    // the list are of the same type, so the list can't also have services of different types
+    const services = (LoTE.TrustedEntitiesList ?? []).flatMap((entity, index) =>
+      entity.TrustedEntityServices.map((service, serviceIndex) => ({
+        type: service.ServiceInformation.ServiceTypeIdentifier,
+        path: ['LoTE', 'TrustedEntitiesList', index.toString(), 'TrustedEntityServices', serviceIndex.toString()],
+      }))
+    )
+    const types = new Set(services.flatMap(({ type }) => (type === undefined ? [] : [type])))
+    if (types.size > 1) {
+      for (const { type, path } of services) {
+        if (type !== undefined) continue
+        addValidationIssue(ctx, {
+          code: 'missing_value',
+          message: 'ServiceTypeIdentifier must be present when the services of the list are of different types',
+          path: [...path, 'ServiceInformation', 'ServiceTypeIdentifier'],
+          context: { expected: [...types].join(' or ') },
+        })
+      }
+    }
   }
 
 type ProfileDefinition = {
@@ -487,6 +509,9 @@ export const profileDefinitions = {
     },
   },
 
+  // Not an ETSI profile. TS 119 602 V1.1.1 defines no EAA providers list: Annex C.2 registers no
+  // list type, status determination approach or scheme rules for it, and Annexes D to I no
+  // service types. These identifiers are this library's own, not ones a published list uses.
   EuEaaProvidersList: {
     list: {
       loteType: LOTE_TYPES.EuEaaProvidersList,
@@ -568,9 +593,12 @@ export const createProfileSchema = <const D extends ProfileDefinition, M extends
   const serviceTypeIdentifiers = entities.serviceTypeIdentifiers as D['entities']['serviceTypeIdentifiers']
   const service = zTrustedEntityService.extend({
     ServiceInformation: zServiceInformation.extend({
-      ServiceTypeIdentifier: z.enum(serviceTypeIdentifiers, {
-        error: `ServiceTypeIdentifier must be one of the following: ${serviceTypeIdentifiers.join(', ')}`,
-      }),
+      // TS 119 602 6.6.0 NOTE 2: without it, all services of the list are of the same type
+      ServiceTypeIdentifier: z
+        .enum(serviceTypeIdentifiers, {
+          error: `ServiceTypeIdentifier must be one of the following: ${serviceTypeIdentifiers.join(', ')}`,
+        })
+        .optional(),
       ServiceStatus: entities.serviceStatus[mode] as D['entities']['serviceStatus'][M],
     }),
   })
@@ -602,6 +630,10 @@ export const zEuPidProvidersList = createProfileSchema(profileDefinitions.EuPidP
 export const zEuWalletProvidersList = createProfileSchema(profileDefinitions.EuWalletProvidersList)
 export const zEuWrpacProvidersList = createProfileSchema(profileDefinitions.EuWrpacProvidersList)
 export const zEuWrprcProvidersList = createProfileSchema(profileDefinitions.EuWrprcProvidersList)
+/**
+ * The schema of the EAA Providers List profile. Not defined by ETSI TS 119 602 V1.1.1: its
+ * identifiers are this library's own (see `LoteProfile.EuEaaProvidersList`).
+ */
 export const zEuEaaProvidersList = createProfileSchema(profileDefinitions.EuEaaProvidersList)
 export const zEuPubEaaProvidersList = createProfileSchema(profileDefinitions.EuPubEaaProvidersList)
 export const zMdlProvidersList = createProfileSchema(profileDefinitions.MdlProvidersList)
