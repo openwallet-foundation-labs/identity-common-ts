@@ -405,6 +405,33 @@ for (const issue of result.issues) {
 - A credential query without `claims` asks for no selectively disclosable claims, so only its credential is checked.
 - A registered credential without claims gives a warning for each credential query with claims, as the registration does not say which claims are allowed.
 
+### Checking an Offer for Provided Attestations
+
+`checkProvidedAttestations` is the same check for issuance. It compares the credential configurations an OpenID4VCI issuer offers with the `provides_attestations` of its registration certificate (ETSI TS 119 475 Table 8), and reports every offered credential that is not registered:
+
+```typescript
+import { checkProvidedAttestations, hasAttestationProviderEntitlement } from '@owf/eudi-registration-certificate'
+
+// The offered configurations, by their id
+const offered = Object.fromEntries(
+  credentialOffer.credential_configuration_ids.map((id) => [id, issuerMetadata.credential_configurations_supported[id]])
+)
+
+// Only an attestation provider can register attestations
+const providedAttestations = hasAttestationProviderEntitlement(registrationCertificatePayload.entitlements)
+  ? registrationCertificatePayload.provides_attestations
+  : []
+
+const result = checkProvidedAttestations(offered, providedAttestations)
+for (const issue of result.issues) {
+  // e.g. error mdl.doctype: Credential configuration mdl is a mso_mdoc credential with meta {"doctype_value":"org.iso.18013.5.1.mDL"}, which no registered mso_mdoc attestation covers
+  console.log(issue.severity, `${issue.path.join('.')}: ${issue.message}`)
+}
+```
+
+- An offered credential needs a registered attestation of the same `format` whose `meta` it stays within, as for `checkOverAsking`. Its `meta` is the one a DCQL query would have for it: `vct_values` with its `vct`, `doctype_value` with its `doctype`, or `type_values` with its `credential_definition.type`.
+- An issue has the code `attestation_not_registered` and a path into the offered configurations: at `format` when no attestation of the format is registered, and otherwise at the property the `meta` is read from.
+
 ### Entitlement Constants
 
 The package exports all entitlement URIs from ETSI TS 119 475 Annex A:

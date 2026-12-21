@@ -4,6 +4,7 @@ export * from './dcql-query/index.js'
 export * from './dcql-query-result/index.js'
 export {
   DCQL_VALIDATION_CODES,
+  type DcqlClaimValue,
   DcqlNotDisclosed,
   type DcqlValidationCode,
   type DcqlValidationContexts,
