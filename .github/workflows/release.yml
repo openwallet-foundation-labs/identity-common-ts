@@ -45,7 +45,7 @@ jobs:
 
       - name: Create Release Pull Request or Publish to npm
         id: changesets
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           # Release branches put their name in the title, e.g. "chore(release): new version (release/0.24.x)"
           pr-title: "chore(release): new version${{ github.ref_name != 'main' && format(' ({0})', github.ref_name) || '' }}"
@@ -83,7 +83,7 @@ jobs:
       # Each group gets a release only when it was published, so a release branch doesn't touch the other groups' releases
       - name: Create Github Release
         if: "startsWith(github.event.head_commit.message, 'chore(release): new version') && contains(steps.changesets.outputs.published-packages, '\"name\":\"@owf/identity-common\"')"
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: identity-common-v${{ steps.get_version.outputs.current_package_version }}
           target_commitish: ${{ github.sha }}
@@ -93,7 +93,7 @@ jobs:
       # @sd-jwt/* packages are versioned separately from @owf/*, so they get their own tag prefix
       - name: Create SD-JWT Github Release
         if: "startsWith(github.event.head_commit.message, 'chore(release): new version') && contains(steps.changesets.outputs.published-packages, '\"name\":\"@sd-jwt/core\"')"
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: sd-jwt-v${{ steps.get_version.outputs.sd_jwt_package_version }}
           target_commitish: ${{ github.sha }}
@@ -103,7 +103,7 @@ jobs:
       # @owf/mdoc is versioned separately from the other @owf/* packages, so it gets its own tag prefix
       - name: Create mDOC Github Release
         if: "startsWith(github.event.head_commit.message, 'chore(release): new version') && contains(steps.changesets.outputs.published-packages, '\"name\":\"@owf/mdoc\"')"
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: mdoc-v${{ steps.get_version.outputs.mdoc_package_version }}
           target_commitish: ${{ github.sha }}
@@ -113,7 +113,7 @@ jobs:
       # dcql is versioned separately from the other packages, so it gets its own tag prefix
       - name: Create DCQL Github Release
         if: "startsWith(github.event.head_commit.message, 'chore(release): new version') && contains(steps.changesets.outputs.published-packages, '\"name\":\"dcql\"')"
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: dcql-v${{ steps.get_version.outputs.dcql_package_version }}
           target_commitish: ${{ github.sha }}
@@ -123,7 +123,7 @@ jobs:
       # @openid4vc/* packages are versioned separately from the other packages, so they get their own tag prefix
       - name: Create OpenID4VC Github Release
         if: "startsWith(github.event.head_commit.message, 'chore(release): new version') && contains(steps.changesets.outputs.published-packages, '\"name\":\"@openid4vc/oauth2\"')"
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: openid4vc-v${{ steps.get_version.outputs.openid4vc_package_version }}
           target_commitish: ${{ github.sha }}
