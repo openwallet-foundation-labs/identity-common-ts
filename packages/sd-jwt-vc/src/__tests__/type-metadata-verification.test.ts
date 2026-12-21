@@ -256,7 +256,7 @@ describe('SD-JWT VC Type Metadata Verification', () => {
     }
 
     const compact = await sdJwtVc.issue(payload, { user: { _sd: ['name'], roles: { _sd: [0, 1] } } })
-    const sdjwt = await SdJwt.fromEncode(compact, digest)
+    const sdjwt = await SdJwt.fromEncode(compact, { hasher: digest })
     const disclosures = await createHashMapping(sdjwt.disclosures ?? [], { hasher: digest, alg: 'sha-256' })
 
     const res = verifyClaimsAgainstTypeMetadata(metadata, sdjwt.jwt?.payload ?? {}, disclosures)

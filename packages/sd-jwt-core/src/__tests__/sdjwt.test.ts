@@ -45,7 +45,7 @@ describe('SD JWT', () => {
 
     const encoded = sdJwt.encodeSdJwt()
 
-    const newSdJwt = await SdJwt.fromEncode(encoded, hasher)
+    const newSdJwt = await SdJwt.fromEncode(encoded, { hasher })
     expect(newSdJwt).toBeDefined()
     const newJwt = newSdJwt.jwt
     expect(newJwt?.header).toEqual(jwt.header)
@@ -69,7 +69,7 @@ describe('SD JWT', () => {
 
     const encoded = sdJwt.encodeSdJwt()
 
-    const newSdJwt = await SdJwt.fromEncode(encoded, hasher)
+    const newSdJwt = await SdJwt.fromEncode(encoded, { hasher })
     expect(newSdJwt).toBeDefined()
     const newJwt = newSdJwt.jwt
     expect(newJwt?.header).toEqual(jwt.header)
@@ -90,7 +90,7 @@ describe('SD JWT', () => {
       disclosures: [],
     })
 
-    const keys = await sdJwt.keys(hasher)
+    const keys = await sdJwt.keys({ hasher })
     expect(keys).toBeDefined()
     expect(keys).toEqual(['foo'])
   })
@@ -109,7 +109,7 @@ describe('SD JWT', () => {
       disclosures: [],
     })
 
-    const keys = await sdJwt.presentableKeys(hasher)
+    const keys = await sdJwt.presentableKeys({ hasher })
     expect(keys).toBeDefined()
     expect(keys).toEqual([])
   })
@@ -128,7 +128,7 @@ describe('SD JWT', () => {
       disclosures: [],
     })
 
-    const claims = await sdJwt.getClaims(hasher)
+    const claims = await sdJwt.getClaims({ hasher })
     expect(claims).toBeDefined()
     expect(claims).toEqual({
       foo: 'bar',
@@ -226,7 +226,7 @@ describe('SD JWT', () => {
       disclosures,
     })
 
-    const keys = await sdJwt.presentableKeys(hasher)
+    const keys = await sdJwt.presentableKeys({ hasher })
 
     expect(keys).toBeDefined()
     expect(keys).toEqual(['firstname'])
@@ -268,7 +268,9 @@ describe('SD JWT', () => {
       generateSalt
     )
 
-    const { disclosureKeymap, unpackedObj } = await unpack(packedClaims as Record<string, unknown>, disclosures, hasher)
+    const { disclosureKeymap, unpackedObj } = await unpack(packedClaims as Record<string, unknown>, disclosures, {
+      hasher,
+    })
     expect(disclosureKeymap).toBeDefined()
     expect(unpackedObj).toBeDefined()
     expect(unpackedObj).toEqual({
@@ -315,7 +317,7 @@ describe('SD JWT', () => {
     }
 
     const { packedClaims, disclosures } = await pack(claims, disclosureFrame, hash, generateSalt)
-    const { unpackedObj } = await unpack(packedClaims as Record<string, unknown>, disclosures, hasher)
+    const { unpackedObj } = await unpack(packedClaims as Record<string, unknown>, disclosures, { hasher })
 
     expect(unpackedObj).toEqual(claims)
   })
@@ -335,7 +337,7 @@ describe('SD JWT', () => {
     })
 
     const credential = sdJwt.encodeSdJwt()
-    const decoded = await SdJwt.decodeSdJwt(credential, hasher)
+    const decoded = await SdJwt.decodeSdJwt(credential, { hasher })
     expect(jwt.header).toEqual(decoded.jwt.header)
     expect(jwt.payload).toEqual(decoded.jwt.payload)
     expect(jwt.signature).toEqual(decoded.jwt.signature)
@@ -371,12 +373,12 @@ describe('SD JWT', () => {
     const sdJwt = new SdJwt({ jwt, disclosures })
     const compact = sdJwt.encodeSdJwt()
 
-    const decoded = await SdJwt.fromEncode(compact, hasher)
-    const claims1 = await decoded.getClaims(hasher)
+    const decoded = await SdJwt.fromEncode(compact, { hasher })
+    const claims1 = await decoded.getClaims({ hasher })
     expect(claims1).toEqual(claims)
 
     // Second call to getClaims on the same decoded instance must not throw
-    const claims2 = await decoded.getClaims(hasher)
+    const claims2 = await decoded.getClaims({ hasher })
     expect(claims2).toEqual(claims)
   })
 
@@ -410,11 +412,11 @@ describe('SD JWT', () => {
     const sdJwt = new SdJwt({ jwt, disclosures })
     const compact = sdJwt.encodeSdJwt()
 
-    const decoded = await SdJwt.fromEncode(compact, hasher)
-    const claims1 = await decoded.getClaims(hasher)
+    const decoded = await SdJwt.fromEncode(compact, { hasher })
+    const claims1 = await decoded.getClaims({ hasher })
     expect(claims1).toEqual(claims)
 
-    const claims2 = await decoded.getClaims(hasher)
+    const claims2 = await decoded.getClaims({ hasher })
     expect(claims2).toEqual(claims)
   })
 })

@@ -517,10 +517,9 @@ export class SdJwtVcInstance<
       throw new SdJwtError('Invalid SD JWT: missing payload')
     }
 
-    const { _sd_alg, payload } = getSdAlgAndPayload(
-      sdjwt.jwt.payload as Record<string, unknown>,
-      this.allowedHashAlgorithms
-    )
+    const { _sd_alg, payload } = getSdAlgAndPayload(sdjwt.jwt.payload as Record<string, unknown>, {
+      allowedHashAlgorithms: this.allowedHashAlgorithms,
+    })
     const disclosures = await createHashMapping(sdjwt.disclosures ?? [], { hasher, alg: _sd_alg })
     if (validateDisclosures) assertDisclosuresReferenced(payload, disclosures)
 

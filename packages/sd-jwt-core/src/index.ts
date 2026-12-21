@@ -246,7 +246,7 @@ async function calculateSdHash(
   if (!sdjwt.jwt?.payload) {
     throw new SdJwtError('Invalid SD JWT', { code: 'INVALID_SD_JWT' })
   }
-  const { _sd_alg } = getSdAlgAndPayload(sdjwt.jwt.payload, allowedHashAlgorithms)
+  const { _sd_alg } = getSdAlgAndPayload(sdjwt.jwt.payload, { allowedHashAlgorithms })
   return uint8ArrayToBase64Url(await hasher(sdJwtWithoutKeyBinding, _sd_alg))
 }
 
@@ -361,12 +361,10 @@ async function processDisclosures(
     throw new SdJwtError('Invalid SD JWT', { code: 'INVALID_SD_JWT' })
   }
 
-  const { unpackedObj, disclosureKeymap } = await unpack(
-    sdjwt.jwt.payload,
-    sdjwt.disclosures ?? [],
+  const { unpackedObj, disclosureKeymap } = await unpack(sdjwt.jwt.payload, sdjwt.disclosures ?? [], {
     hasher,
-    allowedHashAlgorithms
-  )
+    allowedHashAlgorithms,
+  })
   return { claims: unpackedObj as Record<string, unknown>, disclosedClaimPaths: Object.keys(disclosureKeymap) }
 }
 
@@ -622,7 +620,7 @@ export class SdJwtInstance<
     return this.userConfig.allowedDisclosureHashAlgorithms ?? DEFAULT_SECURE_HASH_ALGORITHMS
   }
 
-  protected get decodeOptions(): DecodeSdJwtOptions<HeaderSchema, BaseSchema> {
+  protected get decodeOptions(): Omit<DecodeSdJwtOptions<HeaderSchema, BaseSchema>, 'hasher'> {
     return {
       headerSchema: this.headerSchema,
       payloadSchema: this.signedPayloadSchema,
@@ -639,7 +637,7 @@ export class SdJwtInstance<
 
   /** Decodes an SD-JWT with the schemas of this instance. */
   private async decodeSdJwt(encodedSdJwt: SdJwtCompact, hasher: Hasher): Promise<SdJwt<HeaderSchema, BaseSchema>> {
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher, this.decodeOptions)
+    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, { ...this.decodeOptions, hasher })
     this.validateIssuerSignedJwtHeader(sdjwt.jwt?.header)
     return sdjwt
   }
@@ -760,7 +758,10 @@ export class SdJwtInstance<
     }
 
     if (!sdjwt.jwt?.payload) throw new SdJwtError('Payload not found')
-    const presentSdJwtWithoutKb = await sdjwt.present(presentationFrame, hasher, this.allowedHashAlgorithms)
+    const presentSdJwtWithoutKb = await sdjwt.present(presentationFrame, {
+      hasher,
+      allowedHashAlgorithms: this.allowedHashAlgorithms,
+    })
 
     if (!options?.kb) {
       return presentSdJwtWithoutKb
@@ -912,7 +913,9 @@ export class SdJwtInstance<
     // Check required claim keys, against the claims as they were disclosed
     if (sdjwt && options?.requiredClaimKeys) {
       try {
-        const keys = disclosed ? listKeys(disclosed.claims) : await sdjwt.keys(hasher, this.allowedHashAlgorithms)
+        const keys = disclosed
+          ? listKeys(disclosed.claims)
+          : await sdjwt.keys({ hasher, allowedHashAlgorithms: this.allowedHashAlgorithms })
         const missingKeys = options.requiredClaimKeys.filter((k) => !keys.includes(k))
         if (missingKeys.length > 0) {
           addError('MISSING_REQUIRED_CLAIMS', `Missing required claim keys: ${missingKeys.join(', ')}`, { missingKeys })
@@ -1012,19 +1015,19 @@ export class SdJwtInstance<
   public async keys(encodedSdJwt: SdJwtCompact) {
     const hasher = this.requireHasher()
     const sdjwt = await this.decodeSdJwt(encodedSdJwt, hasher)
-    return sdjwt.keys(hasher, this.allowedHashAlgorithms)
+    return sdjwt.keys({ hasher, allowedHashAlgorithms: this.allowedHashAlgorithms })
   }
 
   public async presentableKeys(encodedSdJwt: SdJwtCompact) {
     const hasher = this.requireHasher()
     const sdjwt = await this.decodeSdJwt(encodedSdJwt, hasher)
-    return sdjwt.presentableKeys(hasher, this.allowedHashAlgorithms)
+    return sdjwt.presentableKeys({ hasher, allowedHashAlgorithms: this.allowedHashAlgorithms })
   }
 
   public async getClaims(encodedSdJwt: SdJwtCompact) {
     const hasher = this.requireHasher()
     const sdjwt = await this.decodeSdJwt(encodedSdJwt, hasher)
-    return sdjwt.getClaims(hasher, this.allowedHashAlgorithms)
+    return sdjwt.getClaims({ hasher, allowedHashAlgorithms: this.allowedHashAlgorithms })
   }
 
   public toFlattenJson(encodedSdJwt: SdJwtCompact) {
@@ -1064,7 +1067,7 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
     return this.userConfig.allowedDisclosureHashAlgorithms ?? DEFAULT_SECURE_HASH_ALGORITHMS
   }
 
-  protected get decodeOptions(): DecodeSdJwtOptions {
+  protected get decodeOptions(): Omit<DecodeSdJwtOptions, 'hasher'> {
     return { allowedHashAlgorithms: this.allowedHashAlgorithms }
   }
 
@@ -1166,13 +1169,16 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
   ): Promise<GeneralJson> {
     const hasher = this.requireHasher()
     const encodedSdJwt = generalJson.toEncoded(0)
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher, this.decodeOptions)
+    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, { ...this.decodeOptions, hasher })
     if (sdjwt.kbJwt) {
       throw new SdJwtError('Holder cannot present an SD-JWT with KB-JWT')
     }
 
     if (!sdjwt.jwt?.payload) throw new SdJwtError('Payload not found')
-    const disclosures = await sdjwt.getPresentDisclosures(presentationFrame, hasher, this.allowedHashAlgorithms)
+    const disclosures = await sdjwt.getPresentDisclosures(presentationFrame, {
+      hasher,
+      allowedHashAlgorithms: this.allowedHashAlgorithms,
+    })
     const encodedDisclosures = disclosures.map((d) => d.encode())
     const presentedGeneralJson = new GeneralJson({
       payload: generalJson.payload,
@@ -1184,7 +1190,10 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
       return presentedGeneralJson
     }
 
-    const presentSdJwtWithoutKb = await sdjwt.present(presentationFrame, hasher, this.allowedHashAlgorithms)
+    const presentSdJwtWithoutKb = await sdjwt.present(presentationFrame, {
+      hasher,
+      allowedHashAlgorithms: this.allowedHashAlgorithms,
+    })
     const sdHash = await calculateSdHash(presentSdJwtWithoutKb, sdjwt, hasher, this.allowedHashAlgorithms)
 
     const kbJwt = await createKeyBindingJwt(this.userConfig, options.kb, sdHash)
@@ -1201,7 +1210,7 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
     const { payload, headers, signers } = await this.validate(generalJson, options)
 
     const encodedSdJwt = generalJson.toEncoded(0)
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher, this.decodeOptions)
+    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, { ...this.decodeOptions, hasher })
 
     if (options?.requiredClaimKeys) {
       const keys = listKeys(payload)
@@ -1261,7 +1270,7 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
     )
 
     const encodedSdJwt = generalJson.toEncoded(0)
-    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, hasher, this.decodeOptions)
+    const sdjwt = await SdJwt.fromEncode(encodedSdJwt, { ...this.decodeOptions, hasher })
     const { claims } = await processDisclosures(sdjwt, hasher, this.allowedHashAlgorithms)
     // Every signature is bound to the `iss` of the claims, as each establishes its own signer
     verifyDisclosedClaims({ claims, signatures: results, options })
@@ -1287,19 +1296,19 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
 
   public async keys(generalSdjwt: GeneralJson) {
     const hasher = this.requireHasher()
-    const sdjwt = await SdJwt.fromEncode(generalSdjwt.toEncoded(0), hasher, this.decodeOptions)
-    return sdjwt.keys(hasher, this.allowedHashAlgorithms)
+    const sdjwt = await SdJwt.fromEncode(generalSdjwt.toEncoded(0), { ...this.decodeOptions, hasher })
+    return sdjwt.keys({ hasher, allowedHashAlgorithms: this.allowedHashAlgorithms })
   }
 
   public async presentableKeys(generalSdjwt: GeneralJson) {
     const hasher = this.requireHasher()
-    const sdjwt = await SdJwt.fromEncode(generalSdjwt.toEncoded(0), hasher, this.decodeOptions)
-    return sdjwt.presentableKeys(hasher, this.allowedHashAlgorithms)
+    const sdjwt = await SdJwt.fromEncode(generalSdjwt.toEncoded(0), { ...this.decodeOptions, hasher })
+    return sdjwt.presentableKeys({ hasher, allowedHashAlgorithms: this.allowedHashAlgorithms })
   }
 
   public async getClaims(generalSdjwt: GeneralJson) {
     const hasher = this.requireHasher()
-    const sdjwt = await SdJwt.fromEncode(generalSdjwt.toEncoded(0), hasher, this.decodeOptions)
-    return sdjwt.getClaims(hasher, this.allowedHashAlgorithms)
+    const sdjwt = await SdJwt.fromEncode(generalSdjwt.toEncoded(0), { ...this.decodeOptions, hasher })
+    return sdjwt.getClaims({ hasher, allowedHashAlgorithms: this.allowedHashAlgorithms })
   }
 }

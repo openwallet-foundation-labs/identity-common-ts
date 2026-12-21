@@ -9,8 +9,6 @@ import { transformPresentationFrame } from './present'
 import {
   type DisclosureFrame,
   encodePathSegment,
-  type HashAlgorithm,
-  type Hasher,
   type HasherAndAlg,
   type PresentationFrame,
   type SaltGenerator,
@@ -19,6 +17,7 @@ import {
   SD_LIST_KEY,
   SD_SEPARATOR,
   type SdJwtCompact,
+  type SdJwtHashOptions,
 } from './types'
 import { Disclosure, SdJwtError } from './utils'
 import { type DisclosedPayload, zSdJwtHeader, zSdJwtPayload } from './z-sd-jwt'
@@ -51,7 +50,7 @@ export type SdJwtData<HeaderSchema extends BaseSchema, PayloadSchema extends Bas
 export interface DecodeSdJwtOptions<
   HeaderSchema extends BaseSchema = typeof zSdJwtHeader,
   PayloadSchema extends BaseSchema = typeof zSdJwtPayload,
-> {
+> extends SdJwtHashOptions {
   /**
    * Schema the header of the issuer-signed JWT is validated with, and typed from. `zSdJwtHeader` is
    * always applied as well.
@@ -68,13 +67,6 @@ export interface DecodeSdJwtOptions<
    * @default zSdJwtPayload
    */
   payloadSchema?: PayloadSchema
-
-  /**
-   * The `_sd_alg` values that are accepted.
-   *
-   * @default DEFAULT_SECURE_HASH_ALGORITHMS
-   */
-  allowedHashAlgorithms?: ReadonlyArray<HashAlgorithm>
 }
 
 /**
@@ -100,8 +92,7 @@ export class SdJwt<
     PayloadSchema extends BaseSchema = typeof zSdJwtPayload,
   >(
     sdjwt: SdJwtCompact,
-    hasher: Hasher,
-    options?: DecodeSdJwtOptions<HeaderSchema, PayloadSchema>
+    options: DecodeSdJwtOptions<HeaderSchema, PayloadSchema>
   ): Promise<{
     jwt: Jwt<HeaderSchema, PayloadSchema>
     disclosures: Array<Disclosure>
@@ -112,10 +103,10 @@ export class SdJwt<
     const jwt = SdJwt.extractJwtFromParts(encodedJwt, options)
     const kbJwt = encodedKeyBindingJwt ? SdJwt.decodeKbJwt(encodedKeyBindingJwt) : undefined
 
-    const { _sd_alg } = getSdAlgAndPayload(jwt.payload as Record<string, unknown>, options?.allowedHashAlgorithms)
+    const { _sd_alg } = getSdAlgAndPayload(jwt.payload as Record<string, unknown>, options)
 
     const disclosures = await Promise.all(
-      encodedDisclosures.map((ed) => Disclosure.fromEncode(ed, { alg: _sd_alg, hasher }))
+      encodedDisclosures.map((ed) => Disclosure.fromEncode(ed, { alg: _sd_alg, hasher: options.hasher }))
     )
 
     return {
@@ -175,10 +166,9 @@ export class SdJwt<
     PayloadSchema extends BaseSchema = typeof zSdJwtPayload,
   >(
     encodedSdJwt: SdJwtCompact,
-    hasher: Hasher,
-    options?: DecodeSdJwtOptions<HeaderSchema, PayloadSchema>
+    options: DecodeSdJwtOptions<HeaderSchema, PayloadSchema>
   ): Promise<SdJwt<HeaderSchema, PayloadSchema>> {
-    const { jwt, disclosures, kbJwt } = await SdJwt.decodeSdJwt(encodedSdJwt, hasher, options)
+    const { jwt, disclosures, kbJwt } = await SdJwt.decodeSdJwt(encodedSdJwt, options)
 
     return new SdJwt<HeaderSchema, PayloadSchema>({
       jwt,
@@ -196,10 +186,9 @@ export class SdJwt<
 
   public async present<T extends Record<string, unknown>>(
     presentFrame: PresentationFrame<T> | undefined,
-    hasher: Hasher,
-    allowedHashAlgorithms?: ReadonlyArray<HashAlgorithm>
+    options: SdJwtHashOptions
   ): Promise<SdJwtCompact> {
-    const disclosures = await this.getPresentDisclosures(presentFrame, hasher, allowedHashAlgorithms)
+    const disclosures = await this.getPresentDisclosures(presentFrame, options)
     const presentSdJwt = new SdJwt({
       jwt: this.jwt,
       disclosures,
@@ -210,19 +199,16 @@ export class SdJwt<
 
   public async getPresentDisclosures<T extends Record<string, unknown>>(
     presentFrame: PresentationFrame<T> | undefined,
-    hasher: Hasher,
-    allowedHashAlgorithms?: ReadonlyArray<HashAlgorithm>
+    options: SdJwtHashOptions
   ): Promise<Disclosure<unknown>[]> {
     const payload = this.rawPayload
     const disclosures = this.disclosures ?? []
-    const { _sd_alg: alg } = getSdAlgAndPayload(payload, allowedHashAlgorithms)
-    const hash = { alg, hasher }
+    const { _sd_alg: alg } = getSdAlgAndPayload(payload, options)
+    const hash = { alg, hasher: options.hasher }
     const hashmap = await createHashMapping(disclosures, hash)
-    const { disclosureKeymap } = await unpack(payload, disclosures, hasher, allowedHashAlgorithms)
+    const { disclosureKeymap } = await unpack(payload, disclosures, options)
 
-    const keys = presentFrame
-      ? transformPresentationFrame(presentFrame)
-      : await this.presentableKeys(hasher, allowedHashAlgorithms)
+    const keys = presentFrame ? transformPresentationFrame(presentFrame) : await this.presentableKeys(options)
     return keys.map((k) => hashmap[disclosureKeymap[k]]).filter((d) => d !== undefined)
   }
 
@@ -245,15 +231,12 @@ export class SdJwt<
     return data.join(SD_SEPARATOR)
   }
 
-  public async keys(hasher: Hasher, allowedHashAlgorithms?: ReadonlyArray<HashAlgorithm>): Promise<string[]> {
-    return listKeys(await this.getClaims<Record<string, unknown>>(hasher, allowedHashAlgorithms)).sort()
+  public async keys(options: SdJwtHashOptions): Promise<string[]> {
+    return listKeys(await this.getClaims<Record<string, unknown>>(options)).sort()
   }
 
-  public async presentableKeys(
-    hasher: Hasher,
-    allowedHashAlgorithms?: ReadonlyArray<HashAlgorithm>
-  ): Promise<string[]> {
-    const { disclosureKeymap } = await unpack(this.rawPayload, this.disclosures ?? [], hasher, allowedHashAlgorithms)
+  public async presentableKeys(options: SdJwtHashOptions): Promise<string[]> {
+    const { disclosureKeymap } = await unpack(this.rawPayload, this.disclosures ?? [], options)
     return Object.keys(disclosureKeymap).sort()
   }
 
@@ -261,11 +244,8 @@ export class SdJwt<
    * The claims of the SD-JWT once the disclosures are processed, typed from the payload schema of the
    * issuer-signed JWT.
    */
-  public async getClaims<T = DisclosedPayload<z.infer<PayloadSchema>>>(
-    hasher: Hasher,
-    allowedHashAlgorithms?: ReadonlyArray<HashAlgorithm>
-  ): Promise<T> {
-    const { unpackedObj } = await unpack(this.rawPayload, this.disclosures ?? [], hasher, allowedHashAlgorithms)
+  public async getClaims<T = DisclosedPayload<z.infer<PayloadSchema>>>(options: SdJwtHashOptions): Promise<T> {
+    const { unpackedObj } = await unpack(this.rawPayload, this.disclosures ?? [], options)
     return unpackedObj as T
   }
 }

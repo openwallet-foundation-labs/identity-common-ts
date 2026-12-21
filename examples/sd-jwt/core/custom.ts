@@ -42,14 +42,14 @@ import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
   const sdJwtToken = await sdjwt.decode(credential)
 
   // You can get the keys of the claims from the decoded SD JWT
-  const keys = await sdJwtToken.keys(digest)
+  const keys = await sdJwtToken.keys({ hasher: digest })
   console.log({ keys })
 
   // You can get the claims from the decoded SD JWT
-  const payloads = await sdJwtToken.getClaims(digest)
+  const payloads = await sdJwtToken.getClaims({ hasher: digest })
 
   // You can get the presentable keys from the decoded SD JWT
-  const presentableKeys = await sdJwtToken.presentableKeys(digest)
+  const presentableKeys = await sdJwtToken.presentableKeys({ hasher: digest })
 
   console.log({
     payloads: JSON.stringify(payloads, null, 2),

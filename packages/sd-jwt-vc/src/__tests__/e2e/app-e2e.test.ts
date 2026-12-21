@@ -64,7 +64,7 @@ describe('App', () => {
     expect(validated).toBeDefined()
 
     const decoded = await sdjwt.decode(encodedSdjwt)
-    const keys = await decoded.keys(digest)
+    const keys = await decoded.keys({ hasher: digest })
     expect(keys).toEqual([
       'data',
       'data.firstname',
@@ -85,9 +85,9 @@ describe('App', () => {
       'ssn',
       'vct',
     ])
-    const payloads = await decoded.getClaims(digest)
+    const payloads = await decoded.getClaims({ hasher: digest })
     expect(payloads).toEqual(claims)
-    const presentableKeys = await decoded.presentableKeys(digest)
+    const presentableKeys = await decoded.presentableKeys({ hasher: digest })
     expect(presentableKeys).toEqual([
       'data.list',
       'data.list.0',

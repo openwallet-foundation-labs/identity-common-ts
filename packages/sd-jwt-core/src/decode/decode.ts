@@ -5,14 +5,14 @@ import {
   DEFAULT_SECURE_HASH_ALGORITHMS,
   encodePathSegment,
   type HashAlgorithm,
-  type Hasher,
   type HasherAndAlg,
   type HasherAndAlgSync,
-  type HasherSync,
   IANA_HASH_ALGORITHMS,
   SD_DIGEST,
   SD_LIST_KEY,
   SD_SEPARATOR,
+  type SdJwtHashOptions,
+  type SdJwtHashSyncOptions,
 } from '../types'
 import { Disclosure, SdJwtError } from '../utils'
 
@@ -94,12 +94,15 @@ export const getSdJwtWithoutKeyBinding = (sdjwt: string): string => {
 
 // Decode the sdjwt into the jwt, disclosures and keybinding jwt
 // jwt, disclosures and keybinding jwt are also decoded
-export const decodeSdJwt = async (sdjwt: string, hasher: Hasher): Promise<DecodedSdJwt> => {
+export const decodeSdJwt = async (
+  sdjwt: string,
+  { hasher, allowedHashAlgorithms }: SdJwtHashOptions
+): Promise<DecodedSdJwt> => {
   const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
   const jwt = decodeJwt(encodedJwt)
   const kbJwt = encodedKeyBindingJwt ? decodeJwt(encodedKeyBindingJwt) : undefined
 
-  const { _sd_alg } = getSdAlgAndPayload(jwt.payload)
+  const { _sd_alg } = getSdAlgAndPayload(jwt.payload, { allowedHashAlgorithms })
 
   const disclosures = await Promise.all(
     encodedDisclosures.map((ed) => Disclosure.fromEncode(ed, { alg: _sd_alg, hasher }))
@@ -112,12 +115,15 @@ export const decodeSdJwt = async (sdjwt: string, hasher: Hasher): Promise<Decode
   }
 }
 
-export const decodeSdJwtSync = (sdjwt: string, hasher: HasherSync): DecodedSdJwt => {
+export const decodeSdJwtSync = (
+  sdjwt: string,
+  { hasher, allowedHashAlgorithms }: SdJwtHashSyncOptions
+): DecodedSdJwt => {
   const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
   const jwt = decodeJwt(encodedJwt)
   const kbJwt = encodedKeyBindingJwt ? decodeJwt(encodedKeyBindingJwt) : undefined
 
-  const { _sd_alg } = getSdAlgAndPayload(jwt.payload)
+  const { _sd_alg } = getSdAlgAndPayload(jwt.payload, { allowedHashAlgorithms })
 
   const disclosures = encodedDisclosures.map((ed) => Disclosure.fromEncodeSync(ed, { alg: _sd_alg, hasher }))
 
@@ -133,9 +139,9 @@ export const decodeSdJwtSync = (sdjwt: string, hasher: HasherSync): DecodedSdJwt
 export const getClaims = async <T = Record<string, unknown>>(
   rawPayload: Record<string, unknown>,
   disclosures: Array<Disclosure>,
-  hasher: Hasher
+  options: SdJwtHashOptions
 ): Promise<T> => {
-  const { unpackedObj } = await unpack(rawPayload, disclosures, hasher)
+  const { unpackedObj } = await unpack(rawPayload, disclosures, options)
   // The caller supplies T to match their expected shape
   return unpackedObj as T
 }
@@ -143,9 +149,9 @@ export const getClaims = async <T = Record<string, unknown>>(
 export const getClaimsSync = <T = Record<string, unknown>>(
   rawPayload: Record<string, unknown>,
   disclosures: Array<Disclosure>,
-  hasher: HasherSync
+  options: SdJwtHashSyncOptions
 ): T => {
-  const { unpackedObj } = unpackSync(rawPayload, disclosures, hasher)
+  const { unpackedObj } = unpackSync(rawPayload, disclosures, options)
   // The caller supplies T to match their expected shape
   return unpackedObj as T
 }
@@ -346,7 +352,7 @@ export const createHashMappingSync = (disclosures: Array<Disclosure>, hash: Hash
 // Extract _sd_alg. If it is not present, it is assumed to be sha-256
 export const getSdAlgAndPayload = (
   SdJwtPayload: Record<string, unknown>,
-  allowedAlgorithms: ReadonlyArray<HashAlgorithm> = DEFAULT_SECURE_HASH_ALGORITHMS
+  { allowedHashAlgorithms = DEFAULT_SECURE_HASH_ALGORITHMS }: Pick<SdJwtHashOptions, 'allowedHashAlgorithms'> = {}
 ) => {
   const { _sd_alg, ...payload } = SdJwtPayload
   if (_sd_alg === undefined) {
@@ -358,7 +364,7 @@ export const getSdAlgAndPayload = (
   if (!IANA_HASH_ALGORITHMS.includes(_sd_alg as (typeof IANA_HASH_ALGORITHMS)[number])) {
     throw new SdJwtError(`Invalid _sd_alg: ${_sd_alg}`)
   }
-  if (!allowedAlgorithms.includes(_sd_alg as HashAlgorithm)) {
+  if (!allowedHashAlgorithms.includes(_sd_alg as HashAlgorithm)) {
     throw new SdJwtError(`Disallowed _sd_alg: ${_sd_alg}`)
   }
   return { _sd_alg, payload }
@@ -370,10 +376,9 @@ export const getSdAlgAndPayload = (
 export const unpack = async (
   SdJwtPayload: Record<string, unknown>,
   disclosures: Array<Disclosure>,
-  hasher: Hasher,
-  allowedAlgorithms?: ReadonlyArray<HashAlgorithm>
+  { hasher, allowedHashAlgorithms }: SdJwtHashOptions
 ) => {
-  const { _sd_alg, payload } = getSdAlgAndPayload(SdJwtPayload, allowedAlgorithms)
+  const { _sd_alg, payload } = getSdAlgAndPayload(SdJwtPayload, { allowedHashAlgorithms })
   const hash = { hasher, alg: _sd_alg }
   const map = await createHashMapping(disclosures, hash)
 
@@ -383,10 +388,9 @@ export const unpack = async (
 export const unpackSync = (
   SdJwtPayload: Record<string, unknown>,
   disclosures: Array<Disclosure>,
-  hasher: HasherSync,
-  allowedAlgorithms?: ReadonlyArray<HashAlgorithm>
+  { hasher, allowedHashAlgorithms }: SdJwtHashSyncOptions
 ) => {
-  const { _sd_alg, payload } = getSdAlgAndPayload(SdJwtPayload, allowedAlgorithms)
+  const { _sd_alg, payload } = getSdAlgAndPayload(SdJwtPayload, { allowedHashAlgorithms })
   const hash = { hasher, alg: _sd_alg }
   const map = createHashMappingSync(disclosures, hash)
 

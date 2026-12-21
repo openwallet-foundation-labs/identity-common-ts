@@ -118,8 +118,25 @@ export type HasherAndAlg = {
   alg: string
 }
 
+/** The hasher the digests of an SD-JWT are computed with, and the `_sd_alg` values that are accepted. */
+export interface SdJwtHashOptions {
+  hasher: Hasher
+
+  /**
+   * The `_sd_alg` values that are accepted.
+   *
+   * @default DEFAULT_SECURE_HASH_ALGORITHMS
+   */
+  allowedHashAlgorithms?: ReadonlyArray<HashAlgorithm>
+}
+
 // This functions are sync versions
 export type HasherSync = (data: string, alg: string) => Uint8Array
+
+/** {@link SdJwtHashOptions} with a synchronous hasher. */
+export interface SdJwtHashSyncOptions extends Omit<SdJwtHashOptions, 'hasher'> {
+  hasher: HasherSync
+}
 export type SaltGeneratorSync = (length: number) => string
 export type HasherAndAlgSync = {
   hasher: HasherSync
