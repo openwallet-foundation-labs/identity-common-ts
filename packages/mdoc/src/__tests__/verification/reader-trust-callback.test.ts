@@ -34,7 +34,7 @@ const notCheckedReason = 'Not checked, as the reader auth signature or x5t is in
  * A request for an mDL and a loyalty card, in which the reader signs both doc requests with a certificate issued by
  * its CA. The reader sends only its own certificate, unless `includeCaCertificate` is set.
  */
-async function createSignedRequest(options: { includeCaCertificate?: boolean } = {}) {
+async function createSignedRequest(options: { includeCaCertificate?: boolean; nonce?: Uint8Array } = {}) {
   const { readerKey, readerCertificate, readerCaCertificate } = await createReaderCertificateChain()
   const createdRequest = await IsoMdocDcApi.createRequest(
     {
@@ -43,6 +43,7 @@ async function createSignedRequest(options: { includeCaCertificate?: boolean } =
         { docType: loyaltyDocType, namespaces: { [loyaltyDocType]: { member_id: true } } },
       ],
       recipientPublicKey: CoseKey.fromJwk(RECIPIENT_JWK_PUBLIC),
+      nonce: options.nonce,
       readerAuth: {
         signingKey: readerKey,
         algorithm: SignatureAlgorithm.ES256,
@@ -72,6 +73,30 @@ function withDocRequests(signed: SignedRequest, docRequests: Array<DocRequest>):
     deviceRequest,
     request: { ...signed.request, deviceRequest: base64url.encode(deviceRequest.encode()) },
   }
+}
+
+/**
+ * A request in which reader A signs the mDL doc request and reader B the loyalty card doc request, each with a
+ * certificate issued by its own CA. ISO/IEC 18013-5 9.1.4 gives each doc request its own reader auth and x5chain.
+ */
+async function createRequestFromTwoReaders() {
+  // One nonce gives both requests the same session transcript, so their doc requests can be put in one request.
+  const nonce = mdocContext.crypto.random(16)
+  const readerA = await createSignedRequest({ nonce })
+  const readerB = await createSignedRequest({ nonce })
+  expect(readerB.request.encryptionInfo).toBe(readerA.request.encryptionInfo)
+
+  const signed = withDocRequests(readerA, [readerA.deviceRequest.docRequests[0], readerB.deviceRequest.docRequests[1]])
+  return { signed, readerA, readerB }
+}
+
+/** The path the context validates from the reader certificate to its CA */
+async function validatedChain(reader: { readerCertificate: Uint8Array; readerCaCertificate: Uint8Array }) {
+  const { chain } = await mdocContext.x509.verifyCertificateChain({
+    trustedCertificates: [reader.readerCaCertificate],
+    x5chain: [reader.readerCertificate],
+  })
+  return chain
 }
 
 /**
@@ -116,7 +141,7 @@ function collect(checks: Array<VerificationAssessment>): VerificationCallback {
 }
 
 interface VerifyOptions {
-  trustedCertificates: GetTrustedReaderCertificatesCallback
+  trustedCertificates: Array<Uint8Array> | GetTrustedReaderCertificatesCallback
   verificationCallback?: VerificationCallback
   disableCertificateChainValidation?: boolean
   /** The origin to verify at, `origin` by default */
@@ -124,12 +149,16 @@ interface VerifyOptions {
   context?: typeof mdocContext
 }
 
-// Each verifies the reader auth of every doc request, and returns the device request it verified.
-const entryPoints: Array<[string, (signed: SignedRequest, options: VerifyOptions) => Promise<DeviceRequest>]> = [
+type VerifiedDocRequest = { docRequest: DocRequest; trustedReaderCertificateChain?: Array<Uint8Array> }
+
+// Each verifies the reader auth of every doc request, and returns the doc requests it verified.
+const entryPoints: Array<
+  [string, (signed: SignedRequest, options: VerifyOptions) => Promise<Array<VerifiedDocRequest>>]
+> = [
   [
     'Holder.verifyDeviceRequest',
     async (signed, options) => {
-      await Holder.verifyDeviceRequest(
+      const { docRequests } = await Holder.verifyDeviceRequest(
         {
           deviceRequest: signed.deviceRequest,
           sessionTranscript: await SessionTranscript.forIsoMdocDcApi(
@@ -142,7 +171,7 @@ const entryPoints: Array<[string, (signed: SignedRequest, options: VerifyOptions
         },
         options.context ?? mdocContext
       )
-      return signed.deviceRequest
+      return docRequests
     },
   ],
   [
@@ -158,10 +187,13 @@ const entryPoints: Array<[string, (signed: SignedRequest, options: VerifyOptions
         },
         options.context ?? mdocContext
       )
-      return parsedRequest.deviceRequest
+      return parsedRequest.docRequests
     },
   ],
 ]
+
+const trustedChains = (docRequests: Array<VerifiedDocRequest>) =>
+  docRequests.map(({ trustedReaderCertificateChain }) => trustedReaderCertificateChain)
 
 describe.each(entryPoints)('%s with a GetTrustedReaderCertificatesCallback', (_, verify) => {
   test('checks the chain of each doc request against the certificates returned for it', async () => {
@@ -170,7 +202,7 @@ describe.each(entryPoints)('%s with a GetTrustedReaderCertificatesCallback', (_,
     const calls: Array<Parameters<GetTrustedReaderCertificatesCallback>[0]> = []
     const log: Array<string> = []
 
-    const deviceRequest = await verify(signed, {
+    const docRequests = await verify(signed, {
       trustedCertificates: async (options) => {
         calls.push(options)
         log.push(`trust lookup for ${options.itemsRequest.docType}`)
@@ -193,9 +225,33 @@ describe.each(entryPoints)('%s with a GetTrustedReaderCertificatesCallback', (_,
     ])
     expect(calls).toHaveLength(2)
     for (const [index, { itemsRequest, certificateChain }] of calls.entries()) {
-      expect(itemsRequest).toBe(deviceRequest.docRequests[index].itemsRequest)
+      expect(itemsRequest).toBe(docRequests[index].docRequest.itemsRequest)
       expect(certificateChain).toEqual([signed.readerCertificate])
     }
+    expect(trustedChains(docRequests)).toEqual([await validatedChain(signed), undefined])
+  })
+
+  test('checks the chain of each reader against the certificates returned for the doc request it signed', async () => {
+    const { signed, readerA, readerB } = await createRequestFromTwoReaders()
+    const calls: Array<Parameters<GetTrustedReaderCertificatesCallback>[0]> = []
+    const checks: Array<VerificationAssessment> = []
+
+    const docRequests = await verify(signed, {
+      trustedCertificates: (options) => {
+        calls.push(options)
+        return options.itemsRequest.docType === mdlDocType
+          ? [readerA.readerCaCertificate]
+          : [readerB.readerCaCertificate]
+      },
+      verificationCallback: collect(checks),
+    })
+
+    expect(calls.map(({ itemsRequest, certificateChain }) => [itemsRequest.docType, certificateChain])).toEqual([
+      [mdlDocType, [readerA.readerCertificate]],
+      [loyaltyDocType, [readerB.readerCertificate]],
+    ])
+    expect(checks.filter(({ check }) => check === chainCheck).map(({ status }) => status)).toEqual(['PASSED', 'PASSED'])
+    expect(trustedChains(docRequests)).toEqual([await validatedChain(readerA), await validatedChain(readerB)])
   })
 
   test('gets a copy of the chain the reader sent, so reordering it does not change the chain that is validated', async () => {
@@ -215,7 +271,7 @@ describe.each(entryPoints)('%s with a GetTrustedReaderCertificatesCallback', (_,
     }
     const checks: Array<VerificationAssessment> = []
 
-    const deviceRequest = await verify(signed, {
+    const docRequests = await verify(signed, {
       trustedCertificates: ({ certificateChain }) => {
         receivedChains.push([...certificateChain])
         certificateChain.reverse()
@@ -228,10 +284,7 @@ describe.each(entryPoints)('%s with a GetTrustedReaderCertificatesCallback', (_,
     expect(receivedChains).toEqual([sentChain, sentChain])
     expect(validatedChains).toEqual([sentChain, sentChain])
     expect(checks.filter(({ check }) => check === chainCheck).map(({ status }) => status)).toEqual(['PASSED', 'PASSED'])
-    expect(deviceRequest.docRequests.map(({ readerAuth }) => readerAuth?.certificateChain)).toEqual([
-      sentChain,
-      sentChain,
-    ])
+    expect(docRequests.map(({ docRequest }) => docRequest.readerAuth?.certificateChain)).toEqual([sentChain, sentChain])
   })
 
   test('is not called for a reader auth whose signature is invalid', async () => {
@@ -298,7 +351,7 @@ describe.each(entryPoints)('%s with a GetTrustedReaderCertificatesCallback', (_,
     const [signedDocRequest, { itemsRequest }] = signed.deviceRequest.docRequests
     const docTypes: Array<string> = []
 
-    await verify(withDocRequests(signed, [signedDocRequest, DocRequest.create({ itemsRequest })]), {
+    const docRequests = await verify(withDocRequests(signed, [signedDocRequest, DocRequest.create({ itemsRequest })]), {
       trustedCertificates: (options) => {
         docTypes.push(options.itemsRequest.docType)
         return [signed.readerCaCertificate]
@@ -306,6 +359,7 @@ describe.each(entryPoints)('%s with a GetTrustedReaderCertificatesCallback', (_,
     })
 
     expect(docTypes).toEqual([mdlDocType])
+    expect(trustedChains(docRequests)).toEqual([await validatedChain(signed), undefined])
   })
 
   test('rejects with the error the callback throws, instead of failing a check', async () => {
@@ -342,7 +396,7 @@ describe.each(entryPoints)('%s with a GetTrustedReaderCertificatesCallback', (_,
     const checks: Array<VerificationAssessment> = []
     let calls = 0
 
-    await verify(signed, {
+    const docRequests = await verify(signed, {
       trustedCertificates: () => {
         calls++
         return []
@@ -353,5 +407,49 @@ describe.each(entryPoints)('%s with a GetTrustedReaderCertificatesCallback', (_,
 
     expect(calls).toBe(0)
     expect(checks.filter(({ check }) => check === chainCheck)).toEqual([])
+    expect(trustedChains(docRequests)).toEqual([undefined, undefined])
+  })
+})
+
+describe.each(entryPoints)('%s with trusted reader certificates', (_, verify) => {
+  test('returns the trusted chain of each doc request whose reader is trusted', async () => {
+    const { signed, readerA, readerB } = await createRequestFromTwoReaders()
+    const checks: Array<VerificationAssessment> = []
+
+    const docRequests = await verify(signed, {
+      trustedCertificates: [readerA.readerCaCertificate],
+      verificationCallback: collect(checks),
+    })
+
+    expect(docRequests.map(({ docRequest }) => docRequest.readerAuth?.certificateChain)).toEqual([
+      [readerA.readerCertificate],
+      [readerB.readerCertificate],
+    ])
+    expect(checks.filter(({ check }) => check === chainCheck).map(({ status }) => status)).toEqual(['PASSED', 'FAILED'])
+    expect(trustedChains(docRequests)).toEqual([await validatedChain(readerA), undefined])
+  })
+
+  test('returns no trusted chain for a reader auth whose signature is invalid, even when its chain is trusted', async () => {
+    const signed = await createSignedRequest()
+    const checks: Array<VerificationAssessment> = []
+
+    // The reader signs the session transcript, which binds the origin.
+    const docRequests = await verify(signed, {
+      origin: 'https://other.example.com',
+      trustedCertificates: [signed.readerCaCertificate],
+      verificationCallback: collect(checks),
+    })
+
+    expect(
+      checks.filter(({ category }) => category === 'READER_AUTH').map(({ status, check }) => `${status}: ${check}`)
+    ).toEqual([
+      `FAILED: ${signatureCheck}`,
+      `PASSED: ${x5tCheck}`,
+      `PASSED: ${chainCheck}`,
+      `FAILED: ${signatureCheck}`,
+      `PASSED: ${x5tCheck}`,
+      `PASSED: ${chainCheck}`,
+    ])
+    expect(trustedChains(docRequests)).toEqual([undefined, undefined])
   })
 })

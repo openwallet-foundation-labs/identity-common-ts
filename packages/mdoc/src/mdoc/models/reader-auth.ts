@@ -26,6 +26,16 @@ export type GetTrustedReaderCertificatesCallback = (options: {
   certificateChain: Array<Uint8Array>
 }) => OrPromise<Array<Uint8Array>>
 
+export type ReaderAuthVerificationResult = {
+  /**
+   * The certificate chain of the reader up to a trusted certificate. Undefined when certificate chain validation is
+   * disabled, or when a check of the reader auth failed and the verification callback did not throw. The default
+   * verification callback throws on the first failed check, so to answer only the doc requests of a trusted reader,
+   * pass one that doesn't throw.
+   */
+  trustedReaderCertificateChain?: Array<Uint8Array>
+}
+
 export class ReaderAuth extends Sign1 {
   public async verify(
     options: {
@@ -47,7 +57,7 @@ export class ReaderAuth extends Sign1 {
       now?: Date
     },
     ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto'>
-  ) {
+  ): Promise<ReaderAuthVerificationResult> {
     const readerAuthentication =
       options.readerAuthentication instanceof ReaderAuthentication
         ? options.readerAuthentication
@@ -94,6 +104,7 @@ export class ReaderAuth extends Sign1 {
       onCheck({ status: 'FAILED', check: x5tCheck, reason: err instanceof Error ? err.message : 'Unknown error' })
     }
 
+    let trustedReaderCertificateChain: Array<Uint8Array> | undefined
     if (!options.disableCertificateChainValidation) {
       const trusted = options.trustedCertificates
 
@@ -105,7 +116,7 @@ export class ReaderAuth extends Sign1 {
           check: 'Reader certificate chain must be trusted',
           reason: 'Not checked, as the reader auth signature or x5t is invalid',
         })
-        return
+        return {}
       }
 
       // The callback gets a copy of the array, so reordering or replacing its entries doesn't change the chain that is
@@ -123,11 +134,15 @@ export class ReaderAuth extends Sign1 {
           throw new Error('No trusted reader certificates provided.')
         }
 
-        await ctx.x509.verifyCertificateChain({
+        const { chain } = await ctx.x509.verifyCertificateChain({
           trustedCertificates,
           x5chain: this.certificateChain,
           now: options.now ?? new Date(),
         })
+
+        // The x5chain is in the unprotected header, so anyone can send the chain of a trusted reader. It only
+        // identifies the reader when the signature and x5t checks passed.
+        if (!hasFailedCheck) trustedReaderCertificateChain = chain
 
         onCheck({
           status: 'PASSED',
@@ -141,6 +156,8 @@ export class ReaderAuth extends Sign1 {
         })
       }
     }
+
+    return { trustedReaderCertificateChain }
   }
 
   public static create(options: ReaderAuthOptions) {

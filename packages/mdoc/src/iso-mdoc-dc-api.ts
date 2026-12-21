@@ -35,6 +35,7 @@ import {
   MissingOriginError,
   ReaderAuth,
   ReaderAuthentication,
+  type ReaderAuthVerificationResult,
   SessionTranscript,
   SignatureAlgorithmDoesNotMatchSigningKeyAlgorithmError,
   type StatusVerificationOptions,
@@ -98,8 +99,9 @@ export type IsoMdocDcApiParsedDocRequest = {
    * through the verification callback.
    */
   hasReaderAuth: boolean
+  /** The certificate chain of the reader auth as the reader sent it, whether or not it is trusted */
   readerCertificateChain?: Array<Uint8Array>
-}
+} & ReaderAuthVerificationResult
 
 export type IsoMdocDcApiParsedRequest = {
   origin: string
@@ -312,8 +314,9 @@ export class IsoMdocDcApi {
     for (const docRequest of deviceRequest.docRequests) {
       const { readerAuth } = docRequest
 
+      let readerAuthResult: ReaderAuthVerificationResult | undefined
       if (readerAuth) {
-        await readerAuth.verify(
+        readerAuthResult = await readerAuth.verify(
           {
             readerAuthentication: { itemsRequest: docRequest.itemsRequest, sessionTranscript },
             verificationCallback: options.verificationCallback,
@@ -331,6 +334,7 @@ export class IsoMdocDcApi {
         namespaces: docRequest.itemsRequest.namespaces,
         hasReaderAuth: !!readerAuth,
         readerCertificateChain: readerAuth?.certificateChain,
+        trustedReaderCertificateChain: readerAuthResult?.trustedReaderCertificateChain,
       })
     }
 
