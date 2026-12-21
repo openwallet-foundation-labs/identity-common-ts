@@ -17,3 +17,13 @@ test('should parse authorization server metadata', () => {
   expect(r2.success).toBe(false)
   expect(r2.error?.issues).toBeInstanceOf(Array)
 })
+
+test('rejects invalid authorization details metadata', () => {
+  expect(
+    zAuthorizationServerMetadata.safeParse({
+      issuer: 'https://authorization.com',
+      token_endpoint: 'https://authorization.com/token',
+      authorization_details_types_supported: [''],
+    }).success
+  ).toBe(false)
+})

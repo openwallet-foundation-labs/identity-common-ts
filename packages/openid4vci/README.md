@@ -61,6 +61,27 @@ advertised JWK passed to it.
 Request and response compression are not supported; `zip` parameters are rejected
 and issuers must not advertise compression support.
 
+### Authorization details
+
+The authorization, pushed authorization and token request parsers of
+`@openid4vc/oauth2` parse the RFC 9396 `authorization_details` parameter. Issuers
+pass it to `parseOpenid4vciAuthorizationDetails(authorizationDetails, issuerMetadata)`
+to validate the `openid_credential` authorization details of OpenID4VCI 1.0
+Section 5.1.1, then to `getCredentialConfigurationsForAuthorizationDetails` with the
+credential configurations they can issue to select the requested ones. Both throw an
+`Oauth2ServerErrorResponseError` with `invalid_authorization_details`.
+
+```ts
+const authorizationDetails = parseOpenid4vciAuthorizationDetails(
+  parsedAccessTokenRequest.accessTokenRequest.authorization_details,
+  issuerMetadata
+)
+const credentialConfigurations = getCredentialConfigurationsForAuthorizationDetails(
+  authorizationDetails,
+  issuerMetadata.credentialIssuer.credential_configurations_supported
+)
+```
+
 ## Dependencies
 
 - [@openid4vc/oauth2](https://www.npmjs.com/package/@openid4vc/oauth2)
