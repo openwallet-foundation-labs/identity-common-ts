@@ -29,12 +29,6 @@ export type StatusValueCheckContext = {
 
 export type StatusValueChecker = (status: number, context: StatusValueCheckContext) => Promise<void>
 
-/** `details` of the error with code `STATUS_INVALID` that the default status value check throws. */
-export type StatusInvalidErrorDetails = Pick<StatusValueCheckContext, 'uri' | 'idx'> & {
-  /** The status of the credential, e.g. `1` for invalid (revoked) or `2` for suspended. */
-  status: number
-}
-
 /** `details` of the `SdJwtError` with the code `STATUS_LIST_FETCH_FAILED`. */
 export type StatusListFetchFailedErrorDetails = {
   /** URI of the status list. */
@@ -68,8 +62,8 @@ export type SdJwtVcConfig = SdJwtConfig & {
     verifyJws?: VerifyJwsCallback
     // fetches the status list from the uri. If not provided, the library will assume that the response is a compact JWT.
     fetchStatusList?: StatusListFetcher
-    // checks the status value at `idx` and decides if it is valid. If not provided, only 0 (valid) is accepted.
-    // To have safeVerify report an invalid status as STATUS_INVALID, throw an SdJwtError with the code 'STATUS_INVALID'.
+    // checks the status value at `idx` and decides if it is valid. If not provided, a status other than 0 (valid) is a StatusListError with a status_not_valid issue.
+    // To have safeVerify report an invalid status as STATUS_INVALID, throw an SdJwtError with the verificationErrorCode 'STATUS_INVALID'.
     checkStatusValue?: StatusValueChecker
     // maximum size in bytes the status list may inflate to. If not provided, it will default to 16 MiB, 2^27 statuses at 1 bit per status.
     maxDecompressedBytes?: number

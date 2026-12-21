@@ -14,15 +14,9 @@ import {
 } from '@owf/jose'
 import type z from 'zod'
 import { decodeJwt as decodeCompactJwt } from './decode'
-import { type JwtRole, toJwtTimeClaimError } from './time-claim-error'
 import type { Base64urlString } from './types'
 import { SdJwtError } from './utils'
-
-/**
- * The clock skew {@link Jwt.verify} allows unless `skewSeconds` says otherwise, which is the default
- * of `@owf/jose`. It is passed explicitly, so that a failed time check reports the skew it applied.
- */
-const DEFAULT_JWT_SKEW_SECONDS = 30
+import { toSdJwtError } from './utils/error-mapping'
 
 /** Signs a JWT through a `@owf/jose` sign callback. The `alg` of the header is taken from the signer. */
 export type JwtSigning = {
@@ -207,8 +201,8 @@ export class Jwt<
   protected readonly payloadSchema: PayloadSchema
   private encoded?: string
 
-  /** The JWT this is, which selects the error codes of a failed time check. */
-  protected readonly role: JwtRole = 'jwt'
+  /** Where the issues of this JWT are in the SD-JWT it is part of, e.g. `kbJwt` for the Key Binding JWT. */
+  protected readonly issuePath: ReadonlyArray<string | number> = []
 
   constructor(data?: JwtData<HeaderSchema, PayloadSchema>) {
     this.header = data?.header as z.infer<HeaderSchema> | undefined
@@ -233,16 +227,19 @@ export class Jwt<
 
   /** Sets the header, payload and signature from a compact JWT, validated with the schemas of this JWT. */
   protected decode(encodedJwt: string): this {
-    const { header, payload, signature } = decodeCompactJwt(encodedJwt, {
-      headerSchema: this.headerSchema,
-      payloadSchema: this.payloadSchema,
-    })
-
-    this.header = header
-    this.payload = payload
-    this.signature = signature
-    this.encoded = encodedJwt
-    return this
+    try {
+      const { header, payload, signature } = decodeCompactJwt(encodedJwt, {
+        headerSchema: this.headerSchema,
+        payloadSchema: this.payloadSchema,
+      })
+      this.header = header
+      this.payload = payload
+      this.signature = signature
+      this.encoded = encodedJwt
+      return this
+    } catch (error) {
+      throw toSdJwtError(error, ...this.issuePath)
+    }
   }
 
   /** Replaces the header. The JWT has to be signed again, so the signature is cleared. */
@@ -269,7 +266,11 @@ export class Jwt<
    */
   public async sign({ signJws, signer }: JwtSigning): Promise<string> {
     if (!this.payload) {
-      throw new SdJwtError('Sign Error: Invalid JWT')
+      throw new SdJwtError('Sign Error: the JWT has no payload', {
+        code: 'missing_value',
+        path: [...this.issuePath, 'payload'],
+        context: { expected: 'object' },
+      })
     }
 
     const signed = await signJwt({
@@ -280,6 +281,8 @@ export class Jwt<
       payloadSchema: this.payloadSchema as BaseSchema,
       signer,
       signJwsCallback: signJws,
+    }).catch((error: unknown) => {
+      throw toSdJwtError(error, ...this.issuePath)
     })
 
     this.header = signed.header
@@ -297,7 +300,11 @@ export class Jwt<
    */
   public encodeJwt(): string {
     if (!this.encoded) {
-      throw new SdJwtError('Serialize Error: the JWT is not signed. Sign it, or create it with fromEncode.')
+      throw new SdJwtError('Serialize Error: the JWT is not signed. Sign it, or create it with fromEncode.', {
+        code: 'missing_value',
+        path: [...this.issuePath, 'signature'],
+        context: { expected: 'a signature' },
+      })
     }
 
     return this.encoded
@@ -307,22 +314,18 @@ export class Jwt<
    * Verifies the JWT with `@owf/jose`: the signature over the JWT as it was signed or received, the
    * algorithm, the `crit` header parameters, and the claims.
    *
-   * A failed `iat`, `nbf`, `exp` or maximum age check is a `JwtTimeClaimError`, which carries the
-   * values the check compared.
+   * @throws SdJwtError with the issues of `@owf/jose`, e.g. `expired` at `exp` with the `now` and
+   *   `skewSeconds` the claims were verified with.
    */
   public async verify(
     verification: JwtVerification,
     options?: JwtVerifyOptions
   ): Promise<{ header: z.infer<HeaderSchema>; payload: z.infer<PayloadSchema>; signer: JwsSignerWithJwk }> {
-    const now = options?.now ?? new Date()
-    const skewSeconds = options?.skewSeconds ?? DEFAULT_JWT_SKEW_SECONDS
-
+    const jwt = this.encodeJwt()
     try {
       const { header, payload, signer } = await verifyJwt({
         ...options,
-        now,
-        skewSeconds,
-        jwt: this.encodeJwt(),
+        jwt,
         headerSchema: this.headerSchema as BaseSchema,
         payloadSchema: this.payloadSchema as BaseSchema,
         verifyJwsCallback: verification.verifyJws,
@@ -332,13 +335,7 @@ export class Jwt<
 
       return { header, payload, signer }
     } catch (error) {
-      throw toJwtTimeClaimError(error, {
-        role: this.role,
-        payload: this.payload as Record<string, unknown> | undefined,
-        now,
-        skewSeconds,
-        maxAgeSeconds: options?.maxAgeSeconds,
-      })
+      throw toSdJwtError(error, ...this.issuePath)
     }
   }
 }

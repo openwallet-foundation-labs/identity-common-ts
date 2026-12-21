@@ -1,9 +1,10 @@
 import { parseWithErrorHandling } from '@owf/identity-common'
-import { JoseError, jwsHeaderFromSigner, signFlattenedJws } from '@owf/jose'
+import { jwsHeaderFromSigner, signFlattenedJws } from '@owf/jose'
 import { splitSdJwt } from './decode'
 import type { JwtSigning } from './jwt'
 import { SD_SEPARATOR } from './types'
 import { SdJwtError } from './utils'
+import { toSdJwtError } from './utils/error-mapping'
 import { zSdJwtHeader } from './z-sd-jwt'
 
 export type GeneralJsonData = {
@@ -53,7 +54,7 @@ export class GeneralJson {
 
     const { 0: protectedHeader, 1: payload, 2: signature } = jwt.split('.')
     if (!protectedHeader || !payload || !signature) {
-      throw new SdJwtError('Invalid JWT')
+      throw new SdJwtError('Invalid JWT', { code: 'invalid_format', context: { format: 'jwt' } })
     }
 
     return new GeneralJson({
@@ -71,16 +72,28 @@ export class GeneralJson {
 
   public static fromSerialized(json: GeneralJsonSerialized) {
     if (!json.signatures[0]) {
-      throw new SdJwtError('Invalid JSON')
+      throw new SdJwtError('Invalid JSON', {
+        code: 'too_small',
+        path: ['signatures'],
+        context: { minimum: 1, inclusive: true, origin: 'array' },
+      })
     }
     // RFC 7515 Section 4.1.11: crit MUST be integrity protected
-    if (json.signatures.some((s) => s.header && 'crit' in s.header)) {
-      throw new SdJwtError('crit MUST only appear in the protected header')
+    const unprotectedCrit = json.signatures.findIndex((s) => s.header && 'crit' in s.header)
+    if (unprotectedCrit !== -1) {
+      throw new SdJwtError('crit MUST only appear in the protected header', {
+        code: 'invalid_crit',
+        path: ['signatures', unprotectedCrit, 'header', 'crit'],
+      })
     }
     for (let index = 1; index < json.signatures.length; index++) {
       const header = json.signatures[index].header
-      if (header && ('disclosures' in header || 'kb_jwt' in header)) {
-        throw new SdJwtError('disclosures and kb_jwt MUST only appear in the first unprotected header')
+      const member = header && (['disclosures', 'kb_jwt'] as const).find((name) => name in header)
+      if (member) {
+        throw new SdJwtError('disclosures and kb_jwt MUST only appear in the first unprotected header', {
+          code: 'not_allowed',
+          path: ['signatures', index, 'header', member],
+        })
       }
     }
     const disclosures = json.signatures[0].header?.disclosures ?? []
@@ -129,7 +142,7 @@ export class GeneralJson {
 
   public toEncoded(index: number) {
     if (index < 0 || index >= this.signatures.length) {
-      throw new SdJwtError('Index out of bounds')
+      throw new SdJwtError('Index out of bounds', { code: 'invalid_argument', context: { argument: 'index' } })
     }
     const data: string[] = []
 
@@ -163,7 +176,7 @@ export class GeneralJson {
       zSdJwtHeader,
       { ...jwsHeaderFromSigner(signer), ...protectedHeader, alg: signer.alg },
       'Unable to add the signature, invalid protected header',
-      JoseError
+      SdJwtError
     )
 
     const { jws } = await signFlattenedJws({
@@ -172,6 +185,8 @@ export class GeneralJson {
       encodePayload: false,
       signer,
       signJwsCallback: signJws,
+    }).catch((error: unknown) => {
+      throw toSdJwtError(error)
     })
 
     this.signatures.push({ protected: jws.protected, signature: jws.signature, kid })

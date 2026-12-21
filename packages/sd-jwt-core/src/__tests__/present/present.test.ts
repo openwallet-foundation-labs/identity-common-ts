@@ -290,8 +290,8 @@ describe('Present tests', () => {
       },
     ]
 
-    expect(() => selectDisclosures(payload, disclosures, presentationFrame)).toThrowError(
-      'Unreferenced disclosure(s) detected in SD-JWT'
+    expect(() => selectDisclosures(payload, disclosures, presentationFrame)).toThrow(
+      expect.objectContaining({ issues: [expect.objectContaining({ code: 'unreferenced_disclosure' })] })
     )
   })
 })

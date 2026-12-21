@@ -3,7 +3,7 @@ import { hasher as digest, generateSalt } from '@owf/crypto'
 import { base64url } from '@owf/identity-common'
 import { JoseError } from '@owf/jose'
 import { decodeStatusListJwt, StatusList, StatusListError, signStatusListJwt } from '@owf/token-status-list'
-import { type DisclosureFrame, JwtTimeClaimError, SdJwtError, SdJwtInstance } from '@sd-jwt/core'
+import { type DisclosureFrame, SdJwtError, SdJwtInstance } from '@sd-jwt/core'
 import { SignJWT } from 'jose'
 import { describe, expect, test, vi } from 'vitest'
 import z from 'zod'
@@ -125,7 +125,7 @@ describe('App', () => {
     const credential = await issuer.issue(payload, { _sd: [claim] } as unknown as DisclosureFrame<SdJwtVcPayload>)
     await expect(sdjwt.verify(credential)).rejects.toMatchObject({
       code: 'INVALID_SD_JWT',
-      message: `Protected claims must not be selectively disclosed: ${claim}`,
+      issues: [expect.objectContaining({ code: 'not_allowed', path: [claim] })],
     })
     const result = await sdjwt.safeVerify(credential)
     expect(result.success).toBe(false)
@@ -139,7 +139,11 @@ describe('App', () => {
     const sdjwt = new SdJwtVcInstance(config)
     const credential = await issuer.issue({ iat, iss, vct }, { _sd: ['vct'] })
 
-    await expect(sdjwt.verify(credential)).rejects.toThrow(JoseError)
+    await expect(sdjwt.verify(credential)).rejects.toMatchObject({
+      code: 'INVALID_JWT_FORMAT',
+      cause: expect.any(JoseError),
+      issues: [expect.objectContaining({ code: 'missing_value', path: ['vct'] })],
+    })
     const result = await sdjwt.safeVerify(credential)
     expect(result.success).toBe(false)
     expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_FORMAT'])
@@ -150,7 +154,7 @@ describe('App', () => {
     const config = { signJws, signAlg: 'EdDSA', verifyJws, hasher: digest, saltGenerator: generateSalt }
 
     await expect(new SdJwtVcInstance(config).issue({ iat, iss, vct: '' })).rejects.toMatchObject({
-      details: [expect.objectContaining({ code: 'too_small', path: ['vct'] })],
+      issues: [expect.objectContaining({ code: 'too_small', path: ['vct'] })],
     })
   })
 
@@ -170,7 +174,7 @@ describe('App', () => {
     })
     await expect(
       sdjwt.issue({ iat, iss, vct, status: { status_list: { idx: -1, uri: 'https://example.com/status-list' } } })
-    ).rejects.toMatchObject({ details: [expect.objectContaining({ path: ['status', 'status_list', 'idx'] })] })
+    ).rejects.toMatchObject({ issues: [expect.objectContaining({ path: ['status', 'status_list', 'idx'] })] })
   })
 
   test('a narrower header schema does not accept a credential whose typ is not that of an SD-JWT VC', async () => {
@@ -212,7 +216,7 @@ describe('App', () => {
 
     await expect(sdjwt.verify(credential)).rejects.toMatchObject({
       code: 'INVALID_SD_JWT',
-      message: 'Protected claims must not be selectively disclosed: status',
+      issues: [expect.objectContaining({ code: 'not_allowed', path: ['status'] })],
     })
     const result = await sdjwt.safeVerify(credential)
     expect(result.success).toBe(false)
@@ -257,7 +261,7 @@ describe('App', () => {
     for (const presentation of [credential, await issuer.present(credential, {})]) {
       await expect(sdjwt.verify(presentation)).rejects.toMatchObject({
         code: 'INVALID_SD_JWT',
-        message: `Protected claims must not have selectively disclosable parts: ${claim}`,
+        issues: [expect.objectContaining({ code: 'not_allowed', path: [claim] })],
       })
       const result = await sdjwt.safeVerify(presentation)
       expect(result.success).toBe(false)
@@ -267,8 +271,11 @@ describe('App', () => {
     // Also reported when the signature does not verify, from the issuer-signed claims alone
     const rejecting = new SdJwtVcInstance({ ...config, verifyJws: () => ({ verified: false as const }) })
     const failed = await rejecting.safeVerify(credential)
-    expect(failed.errors?.map((e) => e.message)).toContain(
-      `Protected claims must not have selectively disclosable parts: ${claim}`
+    expect(failed.errors).toContainEqual(
+      expect.objectContaining({
+        code: 'INVALID_SD_JWT',
+        details: expect.objectContaining({ issues: [expect.objectContaining({ code: 'not_allowed', path: [claim] })] }),
+      })
     )
     // The same claim without selectively disclosable parts is not reported
     const control = await rejecting.safeVerify(await issuer.issue(payload, {}))
@@ -394,15 +401,16 @@ describe('Revocation', () => {
       ],
     }
 
+    // The message lists the issues below its first line
     await expect(unavailable.verify(encoded)).rejects.toMatchObject({
       code: 'STATUS_LIST_FETCH_FAILED',
-      message,
+      message: expect.stringContaining(`${message}\n`),
       details,
       cause: fetchError,
     })
     await expect(unavailable.safeVerify(encoded)).resolves.toMatchObject({
       success: false,
-      errors: [{ code: 'STATUS_LIST_FETCH_FAILED', message }],
+      errors: [{ code: 'STATUS_LIST_FETCH_FAILED', message: expect.stringContaining(message) }],
     })
   })
 
@@ -462,10 +470,10 @@ describe('Revocation', () => {
     const expectedPayload: SdJwtVcPayload = { iat, iss, vct, ...claims }
     const encodedSdjwt = await sdjwt.issue(expectedPayload)
     const result = sdjwt.verify(encodedSdjwt)
+    // The status list check of `@owf/token-status-list`, whose error says the status list failed
+    await expect(result).rejects.toBeInstanceOf(StatusListError)
     await expect(result).rejects.toMatchObject({
-      message: 'Status is not valid',
-      code: 'STATUS_INVALID',
-      details: { uri: 'https://example.com/status-list', idx: 1, status: 1 },
+      issues: [expect.objectContaining({ code: 'status_not_valid', context: { idx: 1, status: 1 } })],
     })
 
     const safeResult = await sdjwt.safeVerify(encodedSdjwt)
@@ -575,7 +583,12 @@ describe('Revocation', () => {
         verifyJws: createTestKey(statusListKeyPair).verifyJws,
         checkStatusValue: async (status: number) => {
           if (status !== 0)
-            throw new SdJwtError('Credential has been revoked', { details: { status }, code: 'STATUS_INVALID' })
+            throw new SdJwtError('Credential has been revoked', {
+              details: { status },
+              code: 'invalid_value',
+              path: ['status'],
+              verificationErrorCode: 'STATUS_INVALID',
+            })
         },
       },
     })
@@ -598,7 +611,8 @@ describe('Revocation', () => {
   })
 
   test.each([
-    [new SdJwtError('Type metadata does not match', { code: 'INVALID_VCT' }), 'INVALID_VCT'],
+    [new SdJwtError('Type metadata does not match', { verificationErrorCode: 'INVALID_VCT' }), 'INVALID_VCT'],
+    [new SdJwtError('Type metadata could not be fetched', { code: 'unavailable' }), 'VCT_VERIFICATION_FAILED'],
     [new Error('Type metadata could not be fetched'), 'VCT_VERIFICATION_FAILED'],
   ])('safeVerify keeps the code of a failed type metadata check: %s', async (error, expectedCode) => {
     const { signJws, verifyJws } = createSignerVerifier()
@@ -835,10 +849,9 @@ describe('Revocation', () => {
     const error = await sdjwtWithExpiredList.verify(encodedSdjwt, { currentDate: 5000 }).catch((e: unknown) => e)
     // An expired status list, not an expired credential: its own error, with the expired claim as an issue
     expect(error).toBeInstanceOf(StatusListError)
-    expect(error).not.toBeInstanceOf(JwtTimeClaimError)
     expect((error as StatusListError).findIssue('expired')).toMatchObject({
       path: ['exp'],
-      context: { expiredAt: new Date(2000 * 1000) },
+      context: { expiredAt: new Date(2000 * 1000), now: new Date(5000 * 1000), skewSeconds: 0 },
     })
 
     // safeVerify reports the status list token, not the credential, as what did not verify
@@ -874,9 +887,55 @@ describe('Revocation', () => {
       details: { uri: 'https://example.com/status-list' },
       cause: fetchError,
     })
+    expect((error as SdJwtError).findIssue('fetch_failed')).toMatchObject({
+      message: fetchError.message,
+      context: { type: 'statusList', url: 'https://example.com/status-list', failure: 'request' },
+    })
 
     const result = await sdjwtWithFailingFetch.safeVerify(encodedSdjwt)
     expect(result.errors?.map((e) => e.code)).toEqual(['STATUS_LIST_FETCH_FAILED'])
+  })
+
+  test.each([
+    ['an error response', new Response('gone', { status: 404 }), 'status'],
+    [
+      'a response that is not a Status List Token',
+      new Response('{}', { headers: { 'content-type': 'application/json' } }),
+      'content_type',
+    ],
+  ])('the default status list fetcher reports %s as fetch_failed', async (_, response, failure) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response)
+    )
+    try {
+      const sdjwtWithDefaultFetcher = new SdJwtVcInstance({
+        signJws,
+        signAlg: 'EdDSA',
+        verifyJws,
+        hasher: digest,
+        saltGenerator: generateSalt,
+      })
+      const uri = 'https://example.com/status-list'
+      const encodedSdjwt = await sdjwtWithDefaultFetcher.issue({
+        iat,
+        iss,
+        vct,
+        status: { status_list: { uri, idx: 0 } },
+      })
+
+      const error = await sdjwtWithDefaultFetcher.verify(encodedSdjwt).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(SdJwtError)
+      expect(error).toMatchObject({
+        verificationErrorCode: 'STATUS_LIST_FETCH_FAILED',
+        details: { uri },
+        issues: [
+          expect.objectContaining({ code: 'fetch_failed', context: expect.objectContaining({ url: uri, failure }) }),
+        ],
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   test('the status options of the instance reject a status list token signed with the key in its jwk header', async () => {
@@ -936,7 +995,9 @@ describe('Revocation', () => {
       status: { status_list: { uri: 'https://example.com/status-list', idx: 1 } },
     })
 
-    await expect(strictSdjwt.verify(revoked)).rejects.toMatchObject({ code: 'STATUS_INVALID' })
+    await expect(strictSdjwt.verify(revoked)).rejects.toEqual(
+      expect.objectContaining({ issues: [expect.objectContaining({ code: 'status_not_valid' })] })
+    )
     const result = await strictSdjwt.safeVerify(revoked)
     expect(result.errors?.map((e) => e.code)).toEqual(['STATUS_INVALID'])
   })

@@ -2,7 +2,7 @@ import { nowInSeconds, secondsToDate } from '@owf/identity-common'
 import { JoseError } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { Jwt } from '../jwt'
-import { base64urlEncode, JwtTimeClaimError, SdJwtError } from '../utils'
+import { base64urlEncode, SdJwtError } from '../utils'
 import { claimIssue, validationIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
@@ -107,7 +107,7 @@ describe('JWT', () => {
       payload: { foo: 'bar' },
     })
     const newJwt = Jwt.fromEncode(await jwt.sign({ signJws, signer }))
-    await expect(newJwt.verify({ verifyJws, signer })).rejects.toThrow(JoseError)
+    await expect(newJwt.verify({ verifyJws, signer })).rejects.toThrow(SdJwtError)
     await expect(newJwt.verify({ verifyJws, signer })).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))
   })
 
@@ -170,7 +170,8 @@ describe('JWT', () => {
     await jwt.sign({ signJws, signer })
 
     const error = await jwt.verify({ verifyJws, signer }).catch((e) => e)
-    expect(error).toBeInstanceOf(JoseError)
+    expect(error).toBeInstanceOf(SdJwtError)
+    expect(error.cause).toBeInstanceOf(JoseError)
     expect(error.message).toContain(message)
     expect(error.message).toContain('is in the future')
   })
@@ -187,11 +188,16 @@ describe('JWT', () => {
     const error = await jwt
       .verify({ verifyJws, signer }, { now: secondsToDate(1000), skewSeconds: 0 })
       .catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(JwtTimeClaimError)
+    expect(error).toBeInstanceOf(SdJwtError)
     expect(error).toMatchObject({
       code: 'JWT_NOT_YET_VALID',
-      issues: [expect.objectContaining({ code: 'not_yet_valid', path: ['iat'] })],
-      details: { claim: 'iat', value: 1100, currentDate: 1000, skewSeconds: 0 },
+      issues: [
+        expect.objectContaining({
+          code: 'not_yet_valid',
+          path: ['iat'],
+          context: { validFrom: secondsToDate(1100), now: secondsToDate(1000), skewSeconds: 0 },
+        }),
+      ],
     })
   })
 
@@ -207,11 +213,16 @@ describe('JWT', () => {
     const error = await jwt
       .verify({ verifyJws, signer }, { now: secondsToDate(1000), skewSeconds: 0 })
       .catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(JwtTimeClaimError)
+    expect(error).toBeInstanceOf(SdJwtError)
     expect(error).toMatchObject({
       code: 'JWT_NOT_YET_VALID',
-      issues: [expect.objectContaining({ code: 'not_yet_valid', path: ['nbf'] })],
-      details: { claim: 'nbf', value: 1100, currentDate: 1000, skewSeconds: 0 },
+      issues: [
+        expect.objectContaining({
+          code: 'not_yet_valid',
+          path: ['nbf'],
+          context: { validFrom: secondsToDate(1100), now: secondsToDate(1000), skewSeconds: 0 },
+        }),
+      ],
     })
   })
 
@@ -238,19 +249,24 @@ describe('JWT', () => {
     const error = await jwt
       .verify({ verifyJws, signer }, { now: secondsToDate(1100), skewSeconds: 0 })
       .catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(JwtTimeClaimError)
-    // A claim that does not verify is a `@owf/jose` claim error, whichever claim it is
-    expect(error).toBeInstanceOf(JoseError)
+    // A claim that does not verify is an `SdJwtError` with the issues of `@owf/jose`, whichever claim it is
+    expect(error).toBeInstanceOf(SdJwtError)
+    expect((error as SdJwtError).cause).toBeInstanceOf(JoseError)
     expect(error).toMatchObject({
-      name: 'JwtTimeClaimError',
+      name: 'SdJwtError',
       message: expect.stringContaining(`The 'exp' claim`),
       code: 'JWT_EXPIRED',
-      issues: [expect.objectContaining({ code: 'expired', path: ['exp'] })],
-      details: { claim: 'exp', value: 1000, currentDate: 1100, skewSeconds: 0 },
+      issues: [
+        expect.objectContaining({
+          code: 'expired',
+          path: ['exp'],
+          context: { expiredAt: secondsToDate(1000), now: secondsToDate(1100), skewSeconds: 0 },
+        }),
+      ],
     })
   })
 
-  test('verify with expired reports the allowed skew in the details', async () => {
+  test('verify with expired reports the default skew of 30 seconds', async () => {
     const { signJws, verifyJws, signer } = createTestKey()
 
     const jwt = new Jwt({
@@ -259,13 +275,10 @@ describe('JWT', () => {
     })
     await jwt.sign({ signJws, signer })
 
-    const error = await jwt
-      .verify({ verifyJws, signer }, { now: secondsToDate(1100), skewSeconds: 30 })
-      .catch((e: unknown) => e)
-    expect((error as JwtTimeClaimError).details).toEqual({
-      claim: 'exp',
-      value: 1000,
-      currentDate: 1100,
+    const error = await jwt.verify({ verifyJws, signer }, { now: secondsToDate(1100) }).catch((e: unknown) => e)
+    expect((error as SdJwtError).findIssue('expired')?.context).toEqual({
+      expiredAt: secondsToDate(1000),
+      now: secondsToDate(1100),
       skewSeconds: 30,
     })
   })
@@ -334,7 +347,7 @@ describe('JWT', () => {
 
     // mismatching string
     const mismatch = jwt.verify({ verifyJws, signer }, { expectedIssuer: 'https://other.example.com' })
-    await expect(mismatch).rejects.toThrow(JoseError)
+    await expect(mismatch).rejects.toThrow(SdJwtError)
     await expect(mismatch).rejects.toEqual(claimIssue('iss', 'claim_value_mismatch'))
 
     // missing iss claim
@@ -344,7 +357,7 @@ describe('JWT', () => {
     })
     await jwtNoIss.sign({ signJws, signer })
     const missing = jwtNoIss.verify({ verifyJws, signer }, { expectedIssuer: 'https://issuer.example.com' })
-    await expect(missing).rejects.toThrow(JoseError)
+    await expect(missing).rejects.toThrow(SdJwtError)
     await expect(missing).rejects.toEqual(claimIssue('iss', 'claim_missing'))
   })
 
@@ -367,7 +380,7 @@ describe('JWT', () => {
 
     // mismatching string
     const mismatch = jwt.verify({ verifyJws, signer }, { expectedSubject: 'user-456' })
-    await expect(mismatch).rejects.toThrow(JoseError)
+    await expect(mismatch).rejects.toThrow(SdJwtError)
     await expect(mismatch).rejects.toEqual(claimIssue('sub', 'claim_value_mismatch'))
 
     // missing sub claim
@@ -377,7 +390,7 @@ describe('JWT', () => {
     })
     await jwtNoSub.sign({ signJws, signer })
     const missing = jwtNoSub.verify({ verifyJws, signer }, { expectedSubject: 'user-123' })
-    await expect(missing).rejects.toThrow(JoseError)
+    await expect(missing).rejects.toThrow(SdJwtError)
     await expect(missing).rejects.toEqual(claimIssue('sub', 'claim_missing'))
   })
 
@@ -406,7 +419,13 @@ describe('JWT', () => {
     ).rejects.toMatchObject({
       message: expect.stringContaining('is more than 60 seconds in the past'),
       code: 'JWT_TOO_OLD',
-      details: { claim: 'iat', value: 1000, currentDate: 1061, skewSeconds: 0, maxAgeSeconds: 60 },
+      issues: [
+        expect.objectContaining({
+          code: 'expired',
+          path: ['iat'],
+          context: { expiredAt: secondsToDate(1060), now: secondsToDate(1061), skewSeconds: 0, maxAgeSeconds: 60 },
+        }),
+      ],
     })
 
     // exceeded maxAge but saved by skew
@@ -424,7 +443,7 @@ describe('JWT', () => {
       { verifyJws, signer },
       { now: secondsToDate(1000), maxAgeSeconds: 60, skewSeconds: 0 }
     )
-    await expect(missing).rejects.toThrow(JoseError)
+    await expect(missing).rejects.toThrow(SdJwtError)
     await expect(missing).rejects.toEqual(claimIssue('iat', 'claim_missing'))
   })
 })

@@ -28,46 +28,33 @@ const vectors = vectorsFile.vectors.filter((vector) => layers.includes(vector.la
 const controls = vectors.filter((vector) => vector.expected === 'accept')
 const refused = vectors.filter((vector) => vector.expected === 'reject')
 
-// The first line of the error each vector is refused with
-const reasons: Record<string, string> = {
-  'issuer-crit': 'Invalid JWS crit header parameter',
-  'kb-crit': 'Invalid JWS crit header parameter',
-  'kb-aud-array': 'Invalid Key Binding JWT',
-  'kb-aud-no-prefix': 'Verify Error: Invalid Key Binding JWT.',
-  'digest-twice': 'Duplicate digest found in SD-JWT payload',
-  'claim-overwrite': 'Disclosed claim name "given_name" conflicts with existing payload key',
-  'disclosed-exp': 'Protected claims must not be selectively disclosed: exp',
-  'disclosed-iss': 'Protected claims must not be selectively disclosed: iss',
-  'disclosure-four-elements': 'Invalid disclosure data',
-  'disclosure-named-sd': 'Reserved disclosure claim name "_sd" is not allowed',
-  'kb-typ-jwt': 'Invalid Key Binding JWT',
-  'kb-alg-none': 'Unable to parse the JWS, it does not have a signature. An unsecured JWS is not supported.',
-  'kb-alg-hs256':
-    "Verify Error: Invalid Key Binding JWT. The JWS uses the symmetric algorithm 'HS256'. Set 'allowSymmetricAlgorithms' if a MAC is expected here.",
-  'kb-iat-nan': 'Unable to decode the JWT payload, it is not valid base64url encoded JSON',
-  'kb-exp-string': 'Invalid Key Binding JWT',
-  'issuer-sig-der': 'Verify Error: Invalid JWT Signature.',
-  'kb-aud-missing': 'Invalid Key Binding JWT',
-  'kb-nonce-missing': 'Invalid Key Binding JWT',
-  'status-list-unreachable': 'The status list could not be fetched: fetch failed',
-  'status-list-not-a-token': 'Invalid Status List Token',
-  'status-list-lst-truncated': 'The status list cannot be decompressed',
-  'status-list-wrong-key': 'Error during verification of the Status List Token.',
-  'status-list-no-authority': 'Error during verification of the Status List Token.',
-  'status-list-expired': 'Error during verification of the Status List Token.',
-  'status-list-index-past-end': 'The index is not in the status list',
-}
-
-// These share their first line with other vectors: the issue of the error or its causes says what failed
-const issues: Record<string, { code: string; path: Array<string | number> }> = {
+// What each vector is refused for: the code and path of the issue of its error
+const reasons: Record<string, { code: string; path: Array<string | number> }> = {
+  'issuer-crit': { code: 'unsupported_crit', path: ['crit', 0] },
+  'kb-crit': { code: 'unsupported_crit', path: ['kbJwt', 'crit', 0] },
   'kb-aud-array': { code: 'invalid_type', path: ['kbJwt', 'aud'] },
-  'kb-aud-missing': { code: 'missing_value', path: ['kbJwt', 'aud'] },
-  'kb-exp-string': { code: 'invalid_type', path: ['kbJwt', 'exp'] },
-  'kb-nonce-missing': { code: 'missing_value', path: ['kbJwt', 'nonce'] },
+  'kb-aud-no-prefix': { code: 'claim_value_mismatch', path: ['kbJwt', 'aud'] },
+  'digest-twice': { code: 'duplicate_digest', path: ['_sd'] },
+  'claim-overwrite': { code: 'not_allowed', path: ['given_name'] },
+  'disclosed-exp': { code: 'not_allowed', path: ['exp'] },
+  'disclosed-iss': { code: 'not_allowed', path: ['iss'] },
+  'disclosure-four-elements': { code: 'invalid_format', path: ['disclosures', 3] },
+  'disclosure-named-sd': { code: 'not_allowed', path: ['disclosures', 3, 1] },
   'kb-typ-jwt': { code: 'invalid_typ', path: ['kbJwt', 'typ'] },
-  'status-list-expired': { code: 'expired', path: ['exp'] },
+  'kb-alg-none': { code: 'invalid_format', path: ['kbJwt', 'signature'] },
+  'kb-alg-hs256': { code: 'invalid_value', path: ['kbJwt', 'alg'] },
+  'kb-iat-nan': { code: 'invalid_format', path: ['kbJwt', 'payload'] },
+  'kb-exp-string': { code: 'invalid_type', path: ['kbJwt', 'exp'] },
+  'issuer-sig-der': { code: 'invalid_signature', path: [] },
+  'kb-aud-missing': { code: 'missing_value', path: ['kbJwt', 'aud'] },
+  'kb-nonce-missing': { code: 'missing_value', path: ['kbJwt', 'nonce'] },
+  'status-list-unreachable': { code: 'fetch_failed', path: [] },
+  'status-list-not-a-token': { code: 'invalid_format', path: [] },
+  'status-list-lst-truncated': { code: 'invalid_status_list', path: [] },
   'status-list-wrong-key': { code: 'invalid_signature', path: [] },
   'status-list-no-authority': { code: 'invalid_signature', path: [] },
+  'status-list-expired': { code: 'expired', path: ['exp'] },
+  'status-list-index-past-end': { code: 'index_out_of_range', path: [] },
 }
 
 /** The issues of an error and its causes */
@@ -142,9 +129,6 @@ describe('Polaris negative vectors for SD-JWT VC presentations', () => {
       (error: unknown) => error
     )
     expect(error).toBeInstanceOf(Error)
-    expect((error as Error).message.split('\n')[0]).toBe(reasons[vector.id])
-    if (issues[vector.id]) {
-      expect(issuesOf(error)).toContainEqual(expect.objectContaining(issues[vector.id]))
-    }
+    expect(issuesOf(error)).toContainEqual(expect.objectContaining(reasons[vector.id]))
   })
 })

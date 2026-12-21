@@ -1,4 +1,4 @@
-import { type BaseSchema, parseWithErrorHandling, prefixIssuePaths } from '@owf/identity-common'
+import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
 import { JoseError } from '@owf/jose'
 import type z from 'zod'
 import { createHashMapping, type DecodeJwtOptions, getSdAlgAndPayload, splitSdJwt, unpack } from './decode'
@@ -20,15 +20,22 @@ import {
   type SdJwtHashOptions,
 } from './types'
 import { Disclosure, SdJwtError } from './utils'
+import { decodeDisclosures, toSdJwtError } from './utils/error-mapping'
 import { type DisclosedPayload, zSdJwtHeader, zSdJwtPayload } from './z-sd-jwt'
 
 const createDisclosureSalt = async (saltGenerator: SaltGenerator, seenSalts: Set<string>) => {
   const salt = await saltGenerator(16)
   if (typeof salt !== 'string') {
-    throw new SdJwtError('SaltGenerator must return a string')
+    throw new SdJwtError('SaltGenerator must return a string', {
+      code: 'invalid_argument',
+      context: { argument: 'saltGenerator' },
+    })
   }
   if (seenSalts.has(salt)) {
-    throw new SdJwtError('Duplicate disclosure salt detected')
+    throw new SdJwtError('Duplicate disclosure salt detected', {
+      code: 'invalid_argument',
+      context: { argument: 'saltGenerator' },
+    })
   }
   seenSalts.add(salt)
   return salt
@@ -36,24 +43,10 @@ const createDisclosureSalt = async (saltGenerator: SaltGenerator, seenSalts: Set
 
 const addDisclosureDigest = (digest: string, seenDigests: Set<string>) => {
   if (seenDigests.has(digest)) {
-    throw new SdJwtError('Duplicate disclosure digest detected')
+    throw new SdJwtError('Duplicate disclosure digest detected', { code: 'duplicate_digest', context: { digest } })
   }
   seenDigests.add(digest)
 }
-
-const JWS_PARTS: ReadonlyArray<string | number> = ['protected', 'payload', 'signature']
-
-/**
- * Whether `@owf/jose` rejects a JWT as not well-formed, with an `invalid_format` issue at the token or one
- * of its parts, or as using a feature it does not support, rather than for a header or payload that does
- * not validate
- */
-const isMalformedJwt = (error: JoseError) =>
-  error.issues.some(
-    ({ code, path }) =>
-      code === 'unsupported' ||
-      (code === 'invalid_format' && (path.length === 0 || (path.length === 1 && JWS_PARTS.includes(path[0]))))
-  )
 
 export type SdJwtData<HeaderSchema extends BaseSchema, PayloadSchema extends BaseSchema> = {
   jwt?: Jwt<HeaderSchema, PayloadSchema>
@@ -115,29 +108,17 @@ export class SdJwt<
     const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
 
     const jwt = SdJwt.extractJwtFromParts(encodedJwt, options)
-    const kbJwt = encodedKeyBindingJwt ? SdJwt.decodeKbJwt(encodedKeyBindingJwt) : undefined
+    // The issues of the Key Binding JWT are below `kbJwt`
+    const kbJwt = encodedKeyBindingJwt ? KbJwt.fromKbEncode(encodedKeyBindingJwt) : undefined
 
     const { _sd_alg } = getSdAlgAndPayload(jwt.payload as Record<string, unknown>, options)
 
-    const disclosures = await Promise.all(
-      encodedDisclosures.map((ed) => Disclosure.fromEncode(ed, { alg: _sd_alg, hasher: options.hasher }))
-    )
+    const disclosures = await decodeDisclosures(encodedDisclosures, { alg: _sd_alg, hasher: options.hasher })
 
     return {
       jwt,
       disclosures,
       kbJwt,
-    }
-  }
-
-  /** Decodes the key binding JWT, with its issues under `kbJwt` to tell them from those of the issuer-signed JWT. */
-  private static decodeKbJwt(encodedKbJwt: string): KbJwt {
-    try {
-      return KbJwt.fromKbEncode(encodedKbJwt)
-    } catch (error) {
-      // Only issues of a structure that does not validate get the path, a JWT that is not well-formed stays as it is
-      if (!(error instanceof JoseError) || isMalformedJwt(error)) throw error
-      throw new JoseError('Invalid Key Binding JWT', { issues: prefixIssuePaths('kbJwt', error.issues) })
     }
   }
 
@@ -155,11 +136,16 @@ export class SdJwt<
       payloadSchema: options?.payloadSchema ?? (zSdJwtPayload as BaseSchema as PayloadSchema),
     })
 
-    if (options?.headerSchema && (options.headerSchema as BaseSchema) !== zSdJwtHeader) {
-      parseWithErrorHandling(zSdJwtHeader, jwt.header, 'Invalid SD-JWT header', JoseError)
-    }
-    if (options?.payloadSchema && (options.payloadSchema as BaseSchema) !== zSdJwtPayload) {
-      parseWithErrorHandling(zSdJwtPayload, jwt.payload, 'Invalid SD-JWT payload', JoseError)
+    // Reported as the JWT that `@owf/jose` decoded, see `SdJwtError.code`
+    try {
+      if (options?.headerSchema && (options.headerSchema as BaseSchema) !== zSdJwtHeader) {
+        parseWithErrorHandling(zSdJwtHeader, jwt.header, 'Invalid SD-JWT header', JoseError)
+      }
+      if (options?.payloadSchema && (options.payloadSchema as BaseSchema) !== zSdJwtPayload) {
+        parseWithErrorHandling(zSdJwtPayload, jwt.payload, 'Invalid SD-JWT payload', JoseError)
+      }
+    } catch (error) {
+      throw toSdJwtError(error)
     }
 
     return jwt
@@ -194,7 +180,10 @@ export class SdJwt<
 
   private get rawPayload(): Record<string, unknown> {
     if (!this.jwt?.payload || !this.disclosures) {
-      throw new SdJwtError('Invalid sd-jwt: jwt or disclosures is missing')
+      throw new SdJwtError('Invalid sd-jwt: jwt or disclosures is missing', {
+        code: 'missing_value',
+        context: { expected: 'an issuer-signed JWT and its disclosures' },
+      })
     }
     return this.jwt.payload as Record<string, unknown>
   }
@@ -231,7 +220,10 @@ export class SdJwt<
     const data: string[] = []
 
     if (!this.jwt) {
-      throw new SdJwtError('Invalid sd-jwt: jwt is missing')
+      throw new SdJwtError('Invalid sd-jwt: jwt is missing', {
+        code: 'missing_value',
+        context: { expected: 'an issuer-signed JWT' },
+      })
     }
 
     const encodedJwt = this.jwt.encodeJwt()

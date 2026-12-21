@@ -15,7 +15,7 @@ const verifyJws: VerifyJwsCallback = async (_signer, { signingInput, signature }
 
 **Breaking:** `Jwt`, `KbJwt`, `SdJwt`, `SdJwtInstance` and `SdJwtVcInstance` are generic over zod schemas instead of types. The JWT classes and `decodeJwt` take a `headerSchema` and `payloadSchema`, and the instances a `headerSchema` and `decodedPayloadSchema`, with which they validate and type what they issue and verify. `zSdJwtHeader`, `zSdJwtPayload`, `zSdJwtDecodedPayload`, `zKbJwtHeader`, `zKbJwtPayload`, `zSdJwtVcHeader`, `zSdJwtVcPayload` and `zSdJwtVcDecodedPayload` are exported to compose them from.
 
-**Breaking:** decoding and verifying a JWT raises the `JoseError` of `@owf/jose` instead of an `SdJwtError`, with a code such as `invalid_format` or `invalid_signature`, and `SdJwtError` extends `IdentityError` of `@owf/identity-common`. A claim that does not verify, such as an `expectedIssuer` or `expectedVct` that does not match, throws a `JoseError` with a `claim_missing` or `claim_value_mismatch` issue. `JwtTimeClaimError` extends `JoseError` instead of `SdJwtError`, with the same `code` and `details` and the issues of the claims. `safeVerify` classifies a `JoseError`, which has no `code`, by the code and path of its first issue.
+**Breaking:** `SdJwtError` extends `IdentityError` of `@owf/identity-common`. Decoding and verifying a JWT throws an `SdJwtError` with the issues of `@owf/jose`, with a code such as `invalid_format` or `invalid_signature`.
 
 **Breaking:** the `Signer`, `SignerSync`, `Verifier`, `VerifierSync`, `KbVerifier` and `JwtPayload` types, `validateJwtPayload` (use `verifyJwtClaims` of `@owf/jose`) and the `skipJwtClaimValidation` option are removed, and `VerifierOptions` no longer accepts arbitrary options. `Jwt.sign`, `Jwt.verify`, `KbJwt.verifyKb` and `GeneralJson.addSignature` take the `@owf/jose` callbacks in an options object. `KbJwt.verifyKb` takes the `cnf` claim of the SD-JWT instead of its `payload`. `Jwt.verify` takes the options of `verifyJwt` of `@owf/jose`, such as `now` instead of `currentDate`, with its 30 second default clock skew, and the `Jwt` constructor no longer takes `signature` or `encoded`.
 
@@ -32,7 +32,7 @@ const verifyJws: VerifyJwsCallback = async (_signer, { signingInput, signature }
 
 Verification is stricter:
 
-- `alg: none` in any casing and symmetric algorithms (unless `allowSymmetricAlgorithms` is set) are rejected. A `crit` header parameter is rejected with a `JoseError` with an `unsupported_crit` issue, unless it is listed in the new `understoodCriticalParameters` option.
+- `alg: none` in any casing and symmetric algorithms (unless `allowSymmetricAlgorithms` is set) are rejected. A `crit` header parameter is rejected with an `unsupported_crit` issue, unless it is listed in the new `understoodCriticalParameters` option.
 - The key binding JWT must be signed with the key the `cnf` claim names by `jwk`, `jkt` or `kid`, so key binding fails for an SD-JWT without such a `cnf`.
 - A key binding JWT without `iat`, `aud`, `nonce` or `sd_hash`, or with an empty one, can no longer be decoded. An empty `_sd_alg` or digest in `_sd` is rejected too.
 - A DID signer of the issuer-signed JWT must match `iss`, also when `iss` is selectively disclosed, and the issuer-signed JWT must not have `typ` `kb+jwt`.

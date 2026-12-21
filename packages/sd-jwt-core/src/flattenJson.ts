@@ -43,7 +43,7 @@ export class FlattenJson {
 
     const { 0: protectedHeader, 1: payload, 2: signature } = jwt.split('.')
     if (!protectedHeader || !payload || !signature) {
-      throw new SdJwtError('Invalid JWT')
+      throw new SdJwtError('Invalid JWT', { code: 'invalid_format', context: { format: 'jwt' } })
     }
 
     return new FlattenJson({

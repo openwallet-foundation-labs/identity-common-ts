@@ -69,8 +69,12 @@ describe('GeneralJson', () => {
     })
 
     expect(GeneralJson.fromSerialized(serialize({ kid: 'key-2' }))).toBeDefined()
-    expect(() => GeneralJson.fromSerialized(serialize({ kid: 'key-2', crit: ['kid'] }))).toThrowError(
-      'crit MUST only appear in the protected header'
+    // RFC 7515 Section 4.1.11: crit must be integrity protected
+    expect(() => GeneralJson.fromSerialized(serialize({ kid: 'key-2', crit: ['kid'] }))).toThrow(
+      expect.objectContaining({
+        code: 'INVALID_JWT_SIGNATURE',
+        issues: [expect.objectContaining({ code: 'invalid_crit', path: ['signatures', 1, 'header', 'crit'] })],
+      })
     )
   })
 

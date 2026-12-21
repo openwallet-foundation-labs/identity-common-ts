@@ -1,5 +1,4 @@
 import { hasher as digest, generateSalt } from '@owf/crypto'
-import { JoseError } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { unpackObj } from '../decode'
 import { GeneralJson, Jwt, KbJwt, SdJwtInstance } from '../index'
@@ -19,15 +18,16 @@ describe('RFC 9901 audit fixes', () => {
       encoded: 'array-disclosure',
     })
 
-    expect(() => unpackObj({ _sd: 'object-digest' }, {})).toThrow('Invalid _sd claim: expected array of strings')
+    expect(() => unpackObj({ _sd: 'object-digest' }, {})).toThrow(validationIssue(['_sd'], 'invalid_type'))
     expect(() => unpackObj({ items: [{ '...': 'array-digest', extra: true }] }, {})).toThrow(
-      'Invalid array disclosure placeholder'
+      validationIssue(['items', 0], 'invalid_format', { format: 'array element digest' })
     )
+    // RFC 9901 Section 7.1 step 3.c: a disclosure of the other kind is not valid where the digest is
     expect(() => unpackObj({ _sd: ['array-digest'] }, { 'array-digest': arrayDisclosure })).toThrow(
-      'Array disclosure cannot be used as an object property'
+      validationIssue(['_sd'], 'invalid_format', { format: 'object property disclosure' })
     )
     expect(() => unpackObj({ items: [{ '...': 'object-digest' }] }, { 'object-digest': objectDisclosure })).toThrow(
-      'Object-property disclosure cannot be used as an array element'
+      validationIssue(['items', 0], 'invalid_format', { format: 'array element disclosure' })
     )
   })
 
@@ -42,7 +42,10 @@ describe('RFC 9901 audit fixes', () => {
     })
 
     expect(() => unpackObj({ _sd: ['digest-1', 'digest-2'] }, { 'digest-1': first, 'digest-2': second })).toThrow(
-      'Disclosed claim name "name" conflicts with another disclosure'
+      validationIssue(['name'], 'not_allowed')
+    )
+    expect(() => unpackObj({ name: 'Bob', _sd: ['digest-1'] }, { 'digest-1': first })).toThrow(
+      validationIssue(['name'], 'not_allowed')
     )
   })
 
@@ -80,7 +83,7 @@ describe('RFC 9901 audit fixes', () => {
     // `none` is rejected in any casing, when the JWT is decoded and when it is signed
     for (const alg of ['none', 'NONE', 'None']) {
       expect(() => Jwt.fromEncode(`${encode({ alg })}.${encode({ exp: 100 })}.c2lnbmF0dXJl`)).toThrow(
-        /alg value may not be 'none'/i
+        validationIssue(['alg'], 'invalid_value')
       )
       await expect(
         new Jwt({ header: {}, payload: {} }).sign({ signJws, signer: { method: 'custom', alg } })
@@ -88,7 +91,7 @@ describe('RFC 9901 audit fixes', () => {
     }
 
     expect(() => Jwt.fromEncode(`${encode({ alg: 'EdDSA' })}.${encode({ exp: '100' })}.c2lnbmF0dXJl`)).toThrow(
-      'Invalid JWT payload'
+      claimIssue('exp', 'invalid_type')
     )
 
     await expect(
@@ -113,8 +116,8 @@ describe('RFC 9901 audit fixes', () => {
     })
     await jwt.sign({ signJws, signer })
 
-    await expect(jwt.verify({ verifyJws, signer }, { expectedAudience: 'verifier-b' })).rejects.toThrow(
-      `The 'aud' claim`
+    await expect(jwt.verify({ verifyJws, signer }, { expectedAudience: 'verifier-b' })).rejects.toEqual(
+      claimIssue('aud', 'claim_value_mismatch')
     )
   })
 
@@ -134,7 +137,7 @@ describe('RFC 9901 audit fixes', () => {
         nonce: 'nonce',
         expectedAudience: 'verifier-b',
       })
-    ).rejects.toEqual(claimIssue('aud', 'claim_value_mismatch'))
+    ).rejects.toEqual(validationIssue(['kbJwt', 'aud'], 'claim_value_mismatch'))
 
     const tooOld = kbJwt.verifyKb({
       verifyJws,
@@ -143,12 +146,15 @@ describe('RFC 9901 audit fixes', () => {
       now: new Date(1000 * 1000),
       maxAgeSeconds: 50,
     })
-    await expect(tooOld).rejects.toThrow('is more than 50 seconds in the past')
-    await expect(tooOld).rejects.toMatchObject({
-      message: expect.stringContaining('Key Binding JWT'),
-      code: 'KEY_BINDING_JWT_TOO_OLD',
-      details: { claim: 'iat', value: 900, currentDate: 1000, skewSeconds: 0, maxAgeSeconds: 50 },
-    })
+    await expect(tooOld).rejects.toMatchObject({ code: 'KEY_BINDING_JWT_TOO_OLD' })
+    await expect(tooOld).rejects.toEqual(
+      validationIssue(['kbJwt', 'iat'], 'expired', {
+        expiredAt: new Date(950 * 1000),
+        now: new Date(1000 * 1000),
+        skewSeconds: 0,
+        maxAgeSeconds: 50,
+      })
+    )
 
     // A string iat is refused before signing, and when decoded
     const invalidPayload = { iat: '900', aud: 'verifier-a', nonce: 'nonce', sd_hash: 'hash' }
@@ -160,12 +166,12 @@ describe('RFC 9901 audit fixes', () => {
         signJws,
         signer,
       })
-    ).rejects.toThrow(JoseError)
+    ).rejects.toEqual(validationIssue(['kbJwt', 'iat'], 'invalid_type'))
 
     const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
     expect(() =>
       KbJwt.fromKbEncode(`${encode({ typ: 'kb+jwt', alg: 'EdDSA' })}.${encode(invalidPayload)}.c2lnbmF0dXJl`)
-    ).toThrow(JoseError)
+    ).toThrow(validationIssue(['kbJwt', 'iat'], 'invalid_type'))
   })
 
   test('rejects insecure disclosure hash algorithms by default', () => {
@@ -181,7 +187,7 @@ describe('RFC 9901 audit fixes', () => {
           saltGenerator: generateSalt,
           hashAlg: 'sha-256-32',
         })
-    ).toThrow('Disallowed hash algorithm: sha-256-32')
+    ).toThrow(validationIssue([], 'invalid_argument', { argument: 'hashAlg' }))
   })
 
   test('rejects duplicate salts during issuance', async () => {
@@ -194,8 +200,8 @@ describe('RFC 9901 audit fixes', () => {
       saltGenerator: () => 'same-salt',
     })
 
-    await expect(sdjwt.issue({ first: 'a', second: 'b' }, { _sd: ['first', 'second'] })).rejects.toThrow(
-      'Duplicate disclosure salt detected'
+    await expect(sdjwt.issue({ first: 'a', second: 'b' }, { _sd: ['first', 'second'] })).rejects.toEqual(
+      validationIssue([], 'invalid_argument', { argument: 'saltGenerator' })
     )
   })
 
@@ -212,7 +218,7 @@ describe('RFC 9901 audit fixes', () => {
           },
         ],
       })
-    ).toThrow('disclosures and kb_jwt MUST only appear in the first unprotected header')
+    ).toThrow(validationIssue(['signatures', 1, 'header', 'disclosures'], 'not_allowed'))
   })
 
   test('escapes presentation paths with literal dots in claim names', () => {

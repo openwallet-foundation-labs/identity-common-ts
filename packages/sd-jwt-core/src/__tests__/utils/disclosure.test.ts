@@ -59,7 +59,12 @@ describe('Disclosure', () => {
     const salt = generateSalt(16)
     const data: [string, string, string] = [salt, 'name', 'James']
     data.push('any')
-    expect(() => new Disclosure(data)).toThrow()
+    expect(() => new Disclosure(data)).toThrow(
+      expect.objectContaining({
+        name: 'SdJwtError',
+        issues: [expect.objectContaining({ code: 'invalid_format', path: [] })],
+      })
+    )
     try {
       new Disclosure(data)
     } catch (e: unknown) {

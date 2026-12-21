@@ -7,7 +7,7 @@ import { SdJwtGeneralJsonInstance, SdJwtInstance, type SdJwtPayload } from '../i
 import { Jwt, type VerifierOptions } from '../jwt'
 import { KbJwt } from '../kbjwt'
 import { KB_JWT_TYP, type VerificationErrorCode } from '../types'
-import { Disclosure, JwtTimeClaimError, SdJwtError } from '../utils'
+import { Disclosure, SdJwtError } from '../utils'
 import { claimIssue, validationIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
@@ -175,7 +175,7 @@ describe('index', () => {
           _sd: ['foo'],
         }
       )
-    ).rejects.toThrow('Reserved field name "_sd" is not allowed')
+    ).rejects.toEqual(validationIssue(['_sd'], 'not_allowed'))
   })
 
   test('issue rejects a selectively disclosable registered claim that verify would reject, compact and General JSON', async () => {
@@ -192,9 +192,8 @@ describe('index', () => {
   })
 
   test.each(['_sd', '...'])('rejects disclosure resolving to reserved claim name %s', async (reservedClaimName) => {
-    expect(() => new Disclosure(['salt', reservedClaimName, 'reserved'])).toThrow(
-      `Reserved disclosure claim name "${reservedClaimName}" is not allowed`
-    )
+    // RFC 9901 Section 7.1 step 3.c.ii.2
+    expect(() => new Disclosure(['salt', reservedClaimName, 'reserved'])).toThrow(validationIssue([1], 'not_allowed'))
   })
 
   test('verify failed', async () => {
@@ -213,7 +212,11 @@ describe('index', () => {
       _sd: ['foo'],
     })
 
-    await expect(sdjwt.verify(credential)).rejects.toThrow('Verify Error: Invalid JWT Signature.')
+    await expect(sdjwt.verify(credential)).rejects.toMatchObject({
+      code: 'INVALID_JWT_SIGNATURE',
+      cause: expect.any(JoseError),
+      issues: [expect.objectContaining({ code: 'invalid_signature', path: [] })],
+    })
   })
 
   test('verify failed with kbJwt', async () => {
@@ -250,8 +253,8 @@ describe('index', () => {
       }
     )
 
-    await expect(sdjwt.verify(presentation, { keyBinding: { nonce: '342' } })).rejects.toThrow(
-      'Verify Error: Invalid Key Binding JWT.'
+    await expect(sdjwt.verify(presentation, { keyBinding: { nonce: '342' } })).rejects.toEqual(
+      validationIssue(['kbJwt'], 'invalid_signature')
     )
   })
 
@@ -409,7 +412,7 @@ describe('index', () => {
       sdjwt.issue(credentialClaims(), {
         _sd: ['foo'],
       })
-    ).rejects.toThrow('Hasher not found')
+    ).rejects.toEqual(validationIssue([], 'invalid_argument', { argument: 'hasher' }))
   })
 
   test('decode rejects invalid _sd_alg values', async () => {
@@ -431,7 +434,7 @@ describe('index', () => {
     payload._sd_alg = 'SHA-256'
     parts[1] = Buffer.from(JSON.stringify(payload)).toString('base64url')
 
-    await expect(sdjwt.decode(parts.join('.'))).rejects.toThrow('Invalid _sd_alg: SHA-256')
+    await expect(sdjwt.decode(parts.join('.'))).rejects.toEqual(validationIssue(['_sd_alg'], 'unsupported'))
   })
 
   test('SaltGenerator not found', async () => {
@@ -442,7 +445,7 @@ describe('index', () => {
       sdjwt.issue(credentialClaims(), {
         _sd: ['foo'],
       })
-    ).rejects.toThrow('SaltGenerator not found')
+    ).rejects.toEqual(validationIssue([], 'invalid_argument', { argument: 'saltGenerator' }))
   })
 
   test('Signer not found', async () => {
@@ -454,7 +457,7 @@ describe('index', () => {
       sdjwt.issue(credentialClaims(), {
         _sd: ['foo'],
       })
-    ).rejects.toThrow('Signer not found')
+    ).rejects.toEqual(validationIssue([], 'invalid_argument', { argument: 'signJws' }))
   })
 
   test('Verifier not found', async () => {
@@ -484,7 +487,10 @@ describe('index', () => {
         },
       }
     )
-    await expect(sdjwt.verify(presentation, { requiredClaimKeys: ['foo'] })).rejects.toThrow('Verifier not found')
+    await expect(sdjwt.verify(presentation, { requiredClaimKeys: ['foo'] })).rejects.toMatchObject({
+      code: 'VERIFIER_NOT_FOUND',
+      issues: [expect.objectContaining({ code: 'invalid_argument', context: { argument: 'verifyJws' } })],
+    })
   })
 
   test('kbSigner not found', async () => {
@@ -521,7 +527,7 @@ describe('index', () => {
           },
         }
       )
-    ).rejects.toThrow('Key Binding Signer not found')
+    ).rejects.toEqual(validationIssue(['kbJwt'], 'invalid_argument', { argument: 'keyBinding.signJws' }))
   })
 
   test('keyBinding.signAlg not found', async () => {
@@ -552,7 +558,9 @@ describe('index', () => {
         },
       }
     )
-    await expect(presentation).rejects.toThrow('Key Binding sign algorithm not specified')
+    await expect(presentation).rejects.toEqual(
+      validationIssue(['kbJwt'], 'invalid_argument', { argument: 'keyBinding.signAlg' })
+    )
   })
 
   test('config applies the keyBinding options over those of the instance', async () => {
@@ -588,11 +596,15 @@ describe('index', () => {
       _sd: ['foo'],
     })
     const sdjwt = new SdJwtInstance({})
-    await expect(sdjwt.keys('')).rejects.toThrow('Hasher not found')
-    await expect(sdjwt.presentableKeys('')).rejects.toThrow('Hasher not found')
-    await expect(sdjwt.getClaims('')).rejects.toThrow('Hasher not found')
-    expect(() => sdjwt.decode('')).toThrowError('Hasher not found')
-    await expect(sdjwt.present(credential, { foo: true })).rejects.toThrow('Hasher not found')
+    const hasherNotFound = expect.objectContaining({
+      code: 'HASHER_NOT_FOUND',
+      issues: [expect.objectContaining({ code: 'invalid_argument', context: { argument: 'hasher' } })],
+    })
+    await expect(sdjwt.keys('')).rejects.toEqual(hasherNotFound)
+    await expect(sdjwt.presentableKeys('')).rejects.toEqual(hasherNotFound)
+    await expect(sdjwt.getClaims('')).rejects.toEqual(hasherNotFound)
+    expect(() => sdjwt.decode('')).toThrow(hasherNotFound)
+    await expect(sdjwt.present(credential, { foo: true })).rejects.toEqual(hasherNotFound)
   })
 
   test('presentableKeys', async () => {
@@ -805,7 +817,10 @@ describe('index', () => {
     expect(keyBindingResult.errors?.map((e) => e.code)).toEqual(['UNKNOWN_ERROR'])
 
     const codedVerifyJws: VerifyJwsCallback = () => {
-      throw new SdJwtError('The issuer is not trusted', { code: 'INVALID_ISSUER' })
+      throw new SdJwtError('The issuer is not trusted', {
+        code: 'untrusted_signer',
+        verificationErrorCode: 'INVALID_ISSUER',
+      })
     }
     const codedResult = await new SdJwtInstance({ hasher: digest, verifyJws: codedVerifyJws }).safeVerify(
       presentation,
@@ -1175,7 +1190,7 @@ describe('index', () => {
 
     // mismatch
     const mismatch = sdjwt.verify(credential, { expectedVct: 'https://other.example.com' })
-    await expect(mismatch).rejects.toThrow(JoseError)
+    await expect(mismatch).rejects.toThrow(SdJwtError)
     await expect(mismatch).rejects.toEqual(claimIssue('vct', 'claim_value_mismatch'))
 
     // missing vct claim
@@ -1246,7 +1261,8 @@ describe('index', () => {
       const verificationOptions = { ...options, ...expected }
 
       const verification = sdjwt.verify(presentation, verificationOptions)
-      await expect(verification).rejects.toThrow(JoseError)
+      await expect(verification).rejects.toThrow(SdJwtError)
+      await expect(verification).rejects.toMatchObject({ code })
       await expect(verification).rejects.toEqual(error)
       const result = await sdjwt.safeVerify(presentation, verificationOptions)
       expect(result.success).toBe(false)
@@ -1284,7 +1300,7 @@ describe('index', () => {
       await expectCredentialRejection(
         { maxAgeSeconds: 5 },
         'JWT_TOO_OLD',
-        expect.objectContaining({ code: 'JWT_TOO_OLD', details: expect.objectContaining({ claim: 'iat' }) })
+        validationIssue(['iat'], 'expired', { maxAgeSeconds: 5 })
       )
     })
 
@@ -1315,11 +1331,12 @@ describe('index', () => {
         maxAgeSeconds: 3600,
         keyBinding: { ...options.keyBinding, maxAgeSeconds: 60 },
       })
-      await expect(verification).rejects.toBeInstanceOf(JwtTimeClaimError)
+      await expect(verification).rejects.toBeInstanceOf(SdJwtError)
       await expect(verification).rejects.toMatchObject({
         code: 'KEY_BINDING_JWT_TOO_OLD',
         message: expect.stringContaining('Key Binding JWT'),
       })
+      await expect(verification).rejects.toEqual(validationIssue(['kbJwt', 'iat'], 'expired', { maxAgeSeconds: 60 }))
     })
 
     test('does not apply the credential audience to the key binding JWT', async () => {
@@ -1343,7 +1360,8 @@ describe('index', () => {
         })
       ).rejects.toMatchObject({
         message: expect.stringContaining('Verify Error: Invalid Key Binding JWT.'),
-        issues: [expect.objectContaining({ code: 'claim_value_mismatch', path: ['aud'] })],
+        code: 'KEY_BINDING_SIGNATURE_INVALID',
+        issues: [expect.objectContaining({ code: 'claim_value_mismatch', path: ['kbJwt', 'aud'] })],
       })
     })
 
@@ -1452,7 +1470,7 @@ describe('critical header parameters (RFC 7515 Section 4.1.11)', () => {
 
     const presentation = await present(crit)
     await expect(sdjwt.verify(presentation, { keyBinding: { nonce: 'nonce' } })).rejects.toEqual(
-      validationIssue(['crit', 0], 'unsupported_crit')
+      validationIssue(['kbJwt', 'crit', 0], 'unsupported_crit')
     )
     const result = await sdjwt.safeVerify(presentation, { keyBinding: { nonce: 'nonce' } })
     expect(result.success).toBe(false)
@@ -1473,5 +1491,102 @@ describe('critical header parameters (RFC 7515 Section 4.1.11)', () => {
 
     await expect(sdjwt.verify(await issue())).resolves.toHaveProperty('payload')
     await expect(sdjwt.verify(await issue(crit))).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))
+  })
+})
+
+describe('the issues of an SD-JWT that does not verify', () => {
+  test('a presentation without the key binding JWT', async () => {
+    const { sdjwt, presentation, options } = await createKeyBoundPresentation()
+    const withoutKeyBinding = presentation.slice(0, presentation.lastIndexOf('~') + 1)
+
+    await expect(sdjwt.verify(withoutKeyBinding, options)).rejects.toMatchObject({
+      code: 'KEY_BINDING_JWT_MISSING',
+      issues: [expect.objectContaining({ code: 'missing_value', path: ['kbJwt'] })],
+    })
+  })
+
+  test('a key binding JWT whose sd_hash is not over the presentation', async () => {
+    const issuer = createTestKey()
+    const holder = createTestKey()
+    const sdjwt = new SdJwtInstance({
+      signJws: issuer.signJws,
+      signAlg: 'EdDSA',
+      verifyJws: issuer.verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      keyBinding: { signJws: holder.signJws, verifyJws: holder.verifyJws, signAlg: 'EdDSA' },
+    })
+    const now = nowInSeconds()
+    const credential = await sdjwt.issue({ a: 1, b: 2, cnf: { jwk: holder.publicJwk } }, { _sd: ['a', 'b'] })
+    const presentation = await sdjwt.present(
+      credential,
+      { a: true, b: true },
+      { kb: { payload: { iat: now, aud: 'aud', nonce: 'nonce' } } }
+    )
+    const [jwt, first, , kbJwt] = presentation.split('~')
+
+    await expect(sdjwt.verify([jwt, first, kbJwt].join('~'), { keyBinding: { nonce: 'nonce' } })).rejects.toMatchObject(
+      {
+        code: 'KEY_BINDING_SD_HASH_INVALID',
+        issues: [expect.objectContaining({ code: 'claim_value_mismatch', path: ['kbJwt', 'sd_hash'] })],
+      }
+    )
+  })
+
+  test('required claim keys that were not disclosed', async () => {
+    const { signJws, verifyJws } = createTestKey()
+    const sdjwt = new SdJwtInstance({
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+    })
+    const credential = await sdjwt.issue({ 'a.b': 1, address: { street: 'Main' } }, { address: { _sd: ['street'] } })
+    const presentation = await sdjwt.present(credential, {})
+
+    await expect(
+      sdjwt.verify(presentation, { requiredClaimKeys: ['a~1b', 'address.street', 'name'] })
+    ).rejects.toMatchObject({
+      code: 'MISSING_REQUIRED_CLAIMS',
+      issues: [
+        expect.objectContaining({ code: 'claim_missing', path: ['address', 'street'] }),
+        expect.objectContaining({ code: 'claim_missing', path: ['name'] }),
+      ],
+    })
+  })
+
+  test('a disclosure that does not decode, at its index', async () => {
+    const { signJws, verifyJws } = createTestKey()
+    const sdjwt = new SdJwtInstance({
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+    })
+    const credential = await sdjwt.issue({ a: 1, b: 2 }, { _sd: ['a', 'b'] })
+    const [jwt, first] = credential.split('~')
+    const notAnArray = base64url.encode(new TextEncoder().encode('{"salt":"s"}'))
+
+    await expect(sdjwt.verify(`${jwt}~${first}~${notAnArray}~`)).rejects.toMatchObject({
+      code: 'INVALID_SD_JWT',
+      issues: [
+        expect.objectContaining({
+          code: 'invalid_format',
+          path: ['disclosures', 1],
+          context: { format: 'disclosure' },
+        }),
+      ],
+    })
+    await expect(sdjwt.verify(`${jwt}~${first}~${first}~`)).rejects.toEqual(
+      validationIssue(['disclosures', 1], 'duplicate_digest')
+    )
+  })
+
+  test('a presentation that is presented again', async () => {
+    const { sdjwt, presentation } = await createKeyBoundPresentation()
+
+    await expect(sdjwt.present(presentation, {})).rejects.toEqual(validationIssue(['kbJwt'], 'not_allowed'))
   })
 })

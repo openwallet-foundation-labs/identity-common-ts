@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { unpackObj } from '../decode'
 import { Disclosure } from '../utils'
+import { validationIssue } from './helpers/issues'
 
 /**
  * Tests for RFC 9901 validation checks added to unpackObj / unpackObjInternal.
@@ -26,7 +27,7 @@ describe('RFC 9901 validation', () => {
     const map: Record<string, Disclosure> = {
       [digest]: makeDisclosure(digest, 'foo', 'bar'),
     }
-    expect(() => unpackObj(payload, map)).toThrow('Duplicate digest found in SD-JWT payload')
+    expect(() => unpackObj(payload, map)).toThrow(validationIssue(['_sd'], 'duplicate_digest', { digest }))
   })
 
   // ──────────────────────────────────────────
@@ -43,7 +44,7 @@ describe('RFC 9901 validation', () => {
     const map: Record<string, Disclosure> = {
       [digest]: makeDisclosure(digest, 'x', 'y'),
     }
-    expect(() => unpackObj(payload, map)).toThrow('Duplicate digest found in SD-JWT payload')
+    expect(() => unpackObj(payload, map)).toThrow(validationIssue(['_sd'], 'duplicate_digest', { digest }))
   })
 
   // ──────────────────────────────────────────
@@ -57,7 +58,7 @@ describe('RFC 9901 validation', () => {
     const map: Record<string, Disclosure> = {
       [digest]: makeDisclosure(digest, undefined, 'val'),
     }
-    expect(() => unpackObj(payload, map)).toThrow('Duplicate digest found in SD-JWT payload')
+    expect(() => unpackObj(payload, map)).toThrow(validationIssue(['arr', 1], 'duplicate_digest', { digest }))
   })
 
   // ──────────────────────────────────────────
@@ -71,7 +72,9 @@ describe('RFC 9901 validation', () => {
       [usedDigest]: makeDisclosure(usedDigest, 'a', 1),
       [unusedDigest]: makeDisclosure(unusedDigest, 'b', 2),
     }
-    expect(() => unpackObj(payload, map)).toThrow('Unreferenced disclosure(s) detected in SD-JWT')
+    expect(() => unpackObj(payload, map)).toThrow(
+      validationIssue([], 'unreferenced_disclosure', { digest: unusedDigest })
+    )
   })
 
   test('rejects when no digests exist in payload but disclosures provided', () => {
@@ -79,7 +82,7 @@ describe('RFC 9901 validation', () => {
     const map: Record<string, Disclosure> = {
       orphan: makeDisclosure('orphan', 'k', 'v'),
     }
-    expect(() => unpackObj(payload, map)).toThrow('Unreferenced disclosure(s) detected in SD-JWT')
+    expect(() => unpackObj(payload, map)).toThrow(validationIssue([], 'unreferenced_disclosure', { digest: 'orphan' }))
   })
 
   // ──────────────────────────────────────────
@@ -92,7 +95,7 @@ describe('RFC 9901 validation', () => {
     const map: Record<string, Disclosure> = {
       [digest]: makeDisclosure(digest, 'name', 'Mallory'),
     }
-    expect(() => unpackObj(payload, map)).toThrow('Disclosed claim name "name" conflicts with existing payload key')
+    expect(() => unpackObj(payload, map)).toThrow(validationIssue(['name'], 'not_allowed'))
   })
 
   // ──────────────────────────────────────────

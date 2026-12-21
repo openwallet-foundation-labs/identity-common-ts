@@ -11,11 +11,16 @@ export class Disclosure<T = unknown> {
   private _encoded: string | undefined
 
   public constructor(data: DisclosureData<T>, _meta?: { digest: string; encoded: string }) {
+    // RFC 9901 Section 4.2: a salt and a value, with the claim name in between for an object property
     if (!Array.isArray(data) || (data.length !== 2 && data.length !== 3)) {
-      throw new SdJwtError('Invalid disclosure data')
+      throw new SdJwtError('Invalid disclosure data', { code: 'invalid_format', context: { format: 'disclosure' } })
     }
     if (typeof data[0] !== 'string') {
-      throw new SdJwtError('Invalid disclosure salt')
+      throw new SdJwtError('Invalid disclosure salt', {
+        code: 'invalid_type',
+        path: [0],
+        context: { expected: 'string' },
+      })
     }
 
     // If the meta is provided, then we assume that the data is already encoded and digested
@@ -29,10 +34,18 @@ export class Disclosure<T = unknown> {
     }
     if (data.length === 3) {
       if (typeof data[1] !== 'string') {
-        throw new SdJwtError('Invalid disclosure claim name')
+        throw new SdJwtError('Invalid disclosure claim name', {
+          code: 'invalid_type',
+          path: [1],
+          context: { expected: 'string' },
+        })
       }
+      // RFC 9901 Section 7.1 step 3.c.ii.2
       if (data[1] === SD_DIGEST || data[1] === SD_LIST_KEY) {
-        throw new SdJwtError(`Reserved disclosure claim name "${data[1]}" is not allowed`)
+        throw new SdJwtError(`Reserved disclosure claim name "${data[1]}" is not allowed`, {
+          code: 'not_allowed',
+          path: [1],
+        })
       }
       this.salt = data[0]
       this.key = data[1]

@@ -2,7 +2,6 @@ import type { BaseSchema } from '@owf/identity-common'
 import {
   calculateJwkThumbprint,
   isSameJwk,
-  JoseError,
   type Jwk,
   type JwsSigner,
   type JwsSignerWithJwk,
@@ -11,9 +10,9 @@ import {
 } from '@owf/jose'
 import type z from 'zod'
 import { Jwt, type JwtData, type JwtDecodeOptions } from './jwt'
-import type { JwtRole } from './time-claim-error'
 import type { Hasher } from './types'
 import { SdJwtError } from './utils'
+import { toSdJwtError } from './utils/error-mapping'
 import { zKbJwtHeader, zKbJwtPayload } from './z-kb-jwt'
 
 /**
@@ -34,7 +33,8 @@ const keyBindingSignerFromConfirmation = (cnf: JwtConfirmation, alg: string): Jw
   if (cnf.jkt === undefined && cnf.kid === undefined) {
     const members = Object.keys(cnf).map((member) => `'${member}'`)
     throw new SdJwtError(
-      `Verify Error: the cnf claim names the key with ${members.length > 0 ? members.join(', ') : 'no member'}, which the Key Binding JWT cannot be verified against. The key has to be named by a 'jwk', 'jkt' or 'kid'.`
+      `Verify Error: the cnf claim names the key with ${members.length > 0 ? members.join(', ') : 'no member'}, which the Key Binding JWT cannot be verified against. The key has to be named by a 'jwk', 'jkt' or 'kid'.`,
+      { code: 'key_not_found', path: ['kbJwt', 'cnf'] }
     )
   }
 
@@ -43,7 +43,9 @@ const keyBindingSignerFromConfirmation = (cnf: JwtConfirmation, alg: string): Jw
 
 /** The RFC 7638 SHA-256 thumbprint of a key, which is what the `jkt` of a `cnf` claim holds. */
 const jwkSha256Thumbprint = (jwk: Jwk, hasher: Hasher) =>
-  calculateJwkThumbprint({ jwk, hashAlgorithm: 'sha-256', hashCallback: hasher })
+  calculateJwkThumbprint({ jwk, hashAlgorithm: 'sha-256', hashCallback: hasher }).catch((error: unknown) => {
+    throw toSdJwtError(error, 'kbJwt')
+  })
 
 export interface VerifyKbJwtOptions {
   /** Verifies the signature of the key binding JWT. */
@@ -91,8 +93,8 @@ export class KbJwt<
   HeaderSchema extends BaseSchema = typeof zKbJwtHeader,
   PayloadSchema extends BaseSchema = typeof zKbJwtPayload,
 > extends Jwt<HeaderSchema, PayloadSchema> {
-  /** A failed time check of a key binding JWT carries the `KEY_BINDING_JWT_*` error codes. */
-  protected readonly role: JwtRole = 'key-binding-jwt'
+  /** The issues of a Key Binding JWT are below `kbJwt`, which gives a failure the `KEY_BINDING_*` codes of `safeVerify`. */
+  protected readonly issuePath: ReadonlyArray<string | number> = ['kbJwt']
 
   /**
    * A key binding JWT. It is validated with `zKbJwtHeader` and `zKbJwtPayload` unless
@@ -116,7 +118,11 @@ export class KbJwt<
    * of these is rejected.
    *
    * Only the options of the key binding JWT apply: the expected issuer, subject or vct of the SD-JWT
-   * do not. A failed time check is a `JwtTimeClaimError` with a `KEY_BINDING_JWT_*` code.
+   * do not.
+   *
+   * @throws SdJwtError with its issues below `kbJwt`, e.g. `expired` at `['kbJwt', 'iat']` for a Key
+   *   Binding JWT older than `maxAgeSeconds`. A `cnf` claim that names no key it can be verified against is
+   *   `key_not_found`, and a key that is not the one it names `invalid_signature`.
    */
   public async verifyKb(options: VerifyKbJwtOptions): Promise<{
     header: z.infer<HeaderSchema>
@@ -125,20 +131,27 @@ export class KbJwt<
   }> {
     const alg = (this.header as { alg?: unknown } | undefined)?.alg
     if (typeof alg !== 'string') {
-      throw new SdJwtError('Verify Error: Invalid JWT')
+      throw new SdJwtError('Verify Error: Invalid JWT', {
+        code: 'missing_value',
+        path: ['kbJwt', 'alg'],
+        context: { expected: 'string' },
+      })
     }
 
+    // The key the Key Binding JWT is verified against is named by the cnf claim of the SD-JWT
     const { cnf } = options
     if (cnf === undefined) {
       throw new SdJwtError(
-        'Verify Error: the SD-JWT has no cnf claim, so there is no key the Key Binding JWT can be verified against'
+        'Verify Error: the SD-JWT has no cnf claim, so there is no key the Key Binding JWT can be verified against',
+        { code: 'key_not_found', path: ['kbJwt'] }
       )
     }
     const signer = keyBindingSignerFromConfirmation(cnf, alg)
     const { hasher } = options
     if (cnf.jkt !== undefined && !hasher) {
       throw new SdJwtError(
-        'Verify Error: the cnf claim names the key by its thumbprint, and a hasher is required to compute the thumbprint of the key the Key Binding JWT is verified with'
+        'Verify Error: the cnf claim names the key by its thumbprint, and a hasher is required to compute the thumbprint of the key the Key Binding JWT is verified with',
+        { code: 'invalid_argument', path: ['kbJwt'], context: { argument: 'hasher' } }
       )
     }
 
@@ -158,15 +171,15 @@ export class KbJwt<
     // The callback is told which key to verify against, but whether it did is only known from the key
     // it reports. A key binding JWT signed by any other key does not show possession of the bound key.
     if (cnf.jwk && !isSameJwk(result.signer.publicJwk, cnf.jwk)) {
-      throw new JoseError(
+      throw new SdJwtError(
         'Verify Error: the Key Binding JWT was not verified with the key in the cnf claim of the SD-JWT.',
-        { code: 'invalid_signature' }
+        { code: 'invalid_signature', path: ['kbJwt'], context: { alg } }
       )
     }
     if (cnf.jkt !== undefined && hasher && (await jwkSha256Thumbprint(result.signer.publicJwk, hasher)) !== cnf.jkt) {
-      throw new JoseError(
+      throw new SdJwtError(
         'Verify Error: the Key Binding JWT was not verified with the key whose thumbprint is the jkt in the cnf claim of the SD-JWT.',
-        { code: 'invalid_signature' }
+        { code: 'invalid_signature', path: ['kbJwt'], context: { alg } }
       )
     }
 

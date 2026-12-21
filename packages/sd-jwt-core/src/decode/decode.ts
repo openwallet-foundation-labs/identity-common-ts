@@ -15,6 +15,7 @@ import {
   type SdJwtHashSyncOptions,
 } from '../types'
 import { Disclosure, SdJwtError } from '../utils'
+import { decodeDisclosures, toSdJwtError } from '../utils/error-mapping'
 
 export interface DecodeJwtOptions<
   HeaderSchema extends BaseSchema = typeof zJwtHeader,
@@ -36,8 +37,8 @@ export interface DecodeJwtOptions<
  * rejected here. Whether the `crit` parameters are understood is a question for verification, so it
  * is not asked when a token is only decoded.
  *
- * @throws JoseError with an `invalid_format` issue if the JWT is not well-formed, or with an issue for
- *   each way it does not validate against the schemas.
+ * @throws SdJwtError with the issues of `@owf/jose`: an `invalid_format` issue if the JWT is not
+ *   well-formed, or an issue for each way it does not validate against the schemas.
  */
 export const decodeJwt = <
   HeaderSchema extends BaseSchema = typeof zJwtHeader,
@@ -46,17 +47,21 @@ export const decodeJwt = <
   jwt: string,
   options?: DecodeJwtOptions<HeaderSchema, PayloadSchema>
 ): { header: z.infer<HeaderSchema>; payload: z.infer<PayloadSchema>; signature: string } => {
-  const decoded = decodeJoseJwt({
-    jwt,
-    headerSchema: options?.headerSchema,
-    payloadSchema: options?.payloadSchema,
-    understoodCriticalParameters: 'any',
-  })
+  try {
+    const decoded = decodeJoseJwt({
+      jwt,
+      headerSchema: options?.headerSchema,
+      payloadSchema: options?.payloadSchema,
+      understoodCriticalParameters: 'any',
+    })
 
-  return {
-    header: decoded.header as z.infer<HeaderSchema>,
-    payload: decoded.payload as z.infer<PayloadSchema>,
-    signature: decoded.signature,
+    return {
+      header: decoded.header as z.infer<HeaderSchema>,
+      payload: decoded.payload as z.infer<PayloadSchema>,
+      signature: decoded.signature,
+    }
+  } catch (error) {
+    throw toSdJwtError(error)
   }
 }
 
@@ -68,7 +73,10 @@ export const decodeJwt = <
 export const splitSdJwt = (sdjwt: string): { jwt: string; disclosures: string[]; kbJwt?: string } => {
   const [encodedJwt, ...encodedDisclosures] = sdjwt.split(SD_SEPARATOR)
   if (encodedDisclosures.length === 0) {
-    throw new SdJwtError('Invalid SD-JWT: missing SD-JWT separator')
+    throw new SdJwtError('Invalid SD-JWT: missing SD-JWT separator', {
+      code: 'invalid_format',
+      context: { format: 'sd-jwt' },
+    })
   }
 
   const encodedKeyBindingJwt = encodedDisclosures.pop()
@@ -91,6 +99,15 @@ export const getSdJwtWithoutKeyBinding = (sdjwt: string): string => {
   return sdjwt.slice(0, sdjwt.lastIndexOf(SD_SEPARATOR) + 1)
 }
 
+/** Decodes the Key Binding JWT of an SD-JWT, with its issues below `kbJwt` */
+const decodeKeyBindingJwt = (encodedKeyBindingJwt: string) => {
+  try {
+    return decodeJwt(encodedKeyBindingJwt)
+  } catch (error) {
+    throw toSdJwtError(error, 'kbJwt')
+  }
+}
+
 // Decode the sdjwt into the jwt, disclosures and keybinding jwt
 // jwt, disclosures and keybinding jwt are also decoded
 export const decodeSdJwt = async (
@@ -99,13 +116,11 @@ export const decodeSdJwt = async (
 ): Promise<DecodedSdJwt> => {
   const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
   const jwt = decodeJwt(encodedJwt)
-  const kbJwt = encodedKeyBindingJwt ? decodeJwt(encodedKeyBindingJwt) : undefined
+  const kbJwt = encodedKeyBindingJwt ? decodeKeyBindingJwt(encodedKeyBindingJwt) : undefined
 
   const { _sd_alg } = getSdAlgAndPayload(jwt.payload, { allowedHashAlgorithms })
 
-  const disclosures = await Promise.all(
-    encodedDisclosures.map((ed) => Disclosure.fromEncode(ed, { alg: _sd_alg, hasher }))
-  )
+  const disclosures = await decodeDisclosures(encodedDisclosures, { alg: _sd_alg, hasher })
 
   return {
     jwt,
@@ -120,11 +135,17 @@ export const decodeSdJwtSync = (
 ): DecodedSdJwt => {
   const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
   const jwt = decodeJwt(encodedJwt)
-  const kbJwt = encodedKeyBindingJwt ? decodeJwt(encodedKeyBindingJwt) : undefined
+  const kbJwt = encodedKeyBindingJwt ? decodeKeyBindingJwt(encodedKeyBindingJwt) : undefined
 
   const { _sd_alg } = getSdAlgAndPayload(jwt.payload, { allowedHashAlgorithms })
 
-  const disclosures = encodedDisclosures.map((ed) => Disclosure.fromEncodeSync(ed, { alg: _sd_alg, hasher }))
+  const disclosures = encodedDisclosures.map((encoded, index) => {
+    try {
+      return Disclosure.fromEncodeSync(encoded, { alg: _sd_alg, hasher })
+    } catch (error) {
+      throw toSdJwtError(error, 'disclosures', index)
+    }
+  })
 
   return {
     jwt,
@@ -157,32 +178,52 @@ export const getClaimsSync = <T = Record<string, unknown>>(
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+type ClaimPath = Array<string | number>
+
+/** RFC 9901 Section 7.1 step 4: a digest may only be in the payload and its disclosures once */
+const addDigest = (digest: string, seenDigests: Set<string> | undefined, path: ClaimPath) => {
+  if (!seenDigests) return
+  if (seenDigests.has(digest)) {
+    throw new SdJwtError('Duplicate digest found in SD-JWT payload', {
+      code: 'duplicate_digest',
+      path,
+      context: { digest },
+    })
+  }
+  seenDigests.add(digest)
+}
+
 const unpackArray = (
   arr: Array<unknown>,
   map: Record<string, Disclosure>,
   prefix = '',
-  seenDigests?: Set<string>
+  seenDigests?: Set<string>,
+  path: ClaimPath = []
 ): { unpackedObj: unknown; disclosureKeymap: Record<string, string> } => {
   const keys: Record<string, string> = {}
   const unpackedArray: unknown[] = []
   arr.forEach((item, idx) => {
+    const itemPath = [...path, idx]
     if (isRecord(item)) {
       const hash = item[SD_LIST_KEY]
       if (SD_LIST_KEY in item) {
         if (Object.keys(item).length !== 1 || typeof hash !== 'string') {
-          throw new SdJwtError('Invalid array disclosure placeholder')
+          throw new SdJwtError('Invalid array disclosure placeholder', {
+            code: 'invalid_format',
+            path: itemPath,
+            context: { format: 'array element digest' },
+          })
         }
-        // RFC 9901 Section 7.1 step 4: reject duplicate digests
-        if (seenDigests) {
-          if (seenDigests.has(hash)) {
-            throw new SdJwtError('Duplicate digest found in SD-JWT payload')
-          }
-          seenDigests.add(hash)
-        }
+        addDigest(hash, seenDigests, itemPath)
         const disclosed = map[hash]
         if (disclosed) {
+          // RFC 9901 Section 7.1 step 3.c.iii.1
           if (typeof disclosed.key === 'string') {
-            throw new SdJwtError('Object-property disclosure cannot be used as an array element')
+            throw new SdJwtError('Object-property disclosure cannot be used as an array element', {
+              code: 'invalid_format',
+              path: itemPath,
+              context: { format: 'array element disclosure' },
+            })
           }
           const presentKey = prefix ? `${prefix}.${idx}` : `${idx}`
           keys[presentKey] = hash
@@ -196,20 +237,33 @@ const unpackArray = (
             clonedValue,
             map,
             presentKey,
-            seenDigests
+            seenDigests,
+            itemPath
           )
           unpackedArray.push(unpackedObj)
           Object.assign(keys, disclosureKeys)
         }
       } else {
         const newKey = prefix ? `${prefix}.${idx}` : `${idx}`
-        const { unpackedObj, disclosureKeymap: disclosureKeys } = unpackObjInternal(item, map, newKey, seenDigests)
+        const { unpackedObj, disclosureKeymap: disclosureKeys } = unpackObjInternal(
+          item,
+          map,
+          newKey,
+          seenDigests,
+          itemPath
+        )
         unpackedArray.push(unpackedObj)
         Object.assign(keys, disclosureKeys)
       }
     } else if (Array.isArray(item)) {
       const newKey = prefix ? `${prefix}.${idx}` : `${idx}`
-      const { unpackedObj, disclosureKeymap: disclosureKeys } = unpackObjInternal(item, map, newKey, seenDigests)
+      const { unpackedObj, disclosureKeymap: disclosureKeys } = unpackObjInternal(
+        item,
+        map,
+        newKey,
+        seenDigests,
+        itemPath
+      )
       unpackedArray.push(unpackedObj)
       Object.assign(keys, disclosureKeys)
     } else {
@@ -225,10 +279,17 @@ export const unpackObj = (obj: unknown, map: Record<string, Disclosure>) => {
   const result = unpackObjInternal(copiedObj, map, '', seenDigests)
 
   // RFC 9901 Section 7.1 step 5: reject unreferenced disclosures
-  const mapDigests = Object.keys(map)
-  const unusedDigests = mapDigests.filter((d) => !seenDigests.has(d))
+  const unusedDigests = Object.keys(map).filter((d) => !seenDigests.has(d))
   if (unusedDigests.length > 0) {
-    throw new SdJwtError('Unreferenced disclosure(s) detected in SD-JWT')
+    throw new SdJwtError('Unreferenced disclosure(s) detected in SD-JWT', {
+      issues: unusedDigests.map((digest) => ({
+        severity: 'error',
+        code: 'unreferenced_disclosure',
+        path: [],
+        message: `No digest references the disclosure with digest '${digest}'`,
+        context: { digest },
+      })),
+    })
   }
 
   return result
@@ -238,18 +299,19 @@ const unpackObjInternal = (
   obj: unknown,
   map: Record<string, Disclosure>,
   prefix = '',
-  seenDigests?: Set<string>
+  seenDigests?: Set<string>,
+  path: ClaimPath = []
 ): { unpackedObj: unknown; disclosureKeymap: Record<string, string> } => {
   const keys: Record<string, string> = {}
   if (typeof obj === 'object' && obj !== null) {
     if (Array.isArray(obj)) {
-      return unpackArray(obj, map, prefix, seenDigests)
+      return unpackArray(obj, map, prefix, seenDigests, path)
     }
 
     const record = obj as Record<string, unknown>
     for (const key in record) {
       if (prefix && key === '_sd_alg') {
-        throw new SdJwtError('Nested _sd_alg is not allowed')
+        throw new SdJwtError('Nested _sd_alg is not allowed', { code: 'not_allowed', path: [...path, key] })
       }
       if (key !== SD_DIGEST && key !== SD_LIST_KEY && typeof record[key] === 'object') {
         const escapedKey = encodePathSegment(key)
@@ -258,7 +320,8 @@ const unpackObjInternal = (
           record[key],
           map,
           newKey,
-          seenDigests
+          seenDigests,
+          [...path, key]
         )
         record[key] = unpackedObj
         Object.assign(keys, disclosureKeys)
@@ -270,28 +333,39 @@ const unpackObjInternal = (
     }
     const claims: Record<string, unknown> = {}
     if (_sd !== undefined) {
+      const digestsPath = [...path, SD_DIGEST]
       if (!Array.isArray(_sd) || !_sd.every((hash) => typeof hash === 'string')) {
-        throw new SdJwtError('Invalid _sd claim: expected array of strings')
+        throw new SdJwtError('Invalid _sd claim: expected array of strings', {
+          code: 'invalid_type',
+          path: digestsPath,
+          context: { expected: 'array of strings' },
+        })
       }
       for (const hash of _sd) {
-        // RFC 9901 Section 7.1 step 4: reject duplicate digests
-        if (seenDigests) {
-          if (seenDigests.has(hash)) {
-            throw new SdJwtError('Duplicate digest found in SD-JWT payload')
-          }
-          seenDigests.add(hash)
-        }
+        addDigest(hash, seenDigests, digestsPath)
         const disclosed = map[hash]
         if (disclosed) {
+          // RFC 9901 Section 7.1 step 3.c.ii.1
           if (typeof disclosed.key !== 'string') {
-            throw new SdJwtError('Array disclosure cannot be used as an object property')
+            throw new SdJwtError('Array disclosure cannot be used as an object property', {
+              code: 'invalid_format',
+              path: digestsPath,
+              context: { format: 'object property disclosure' },
+            })
           }
+          const claimPath = [...path, disclosed.key]
           // RFC 9901 Section 7.1 step 3c.ii.3: reject if claim name already exists
           if (disclosed.key in payload) {
-            throw new SdJwtError(`Disclosed claim name "${disclosed.key}" conflicts with existing payload key`)
+            throw new SdJwtError(`Disclosed claim name "${disclosed.key}" conflicts with existing payload key`, {
+              code: 'not_allowed',
+              path: claimPath,
+            })
           }
           if (disclosed.key in claims) {
-            throw new SdJwtError(`Disclosed claim name "${disclosed.key}" conflicts with another disclosure`)
+            throw new SdJwtError(`Disclosed claim name "${disclosed.key}" conflicts with another disclosure`, {
+              code: 'not_allowed',
+              path: claimPath,
+            })
           }
 
           const escapedKey = encodePathSegment(disclosed.key)
@@ -307,7 +381,8 @@ const unpackObjInternal = (
             clonedValue,
             map,
             presentKey,
-            seenDigests
+            seenDigests,
+            claimPath
           )
           claims[disclosed.key] = unpackedObj
           Object.assign(keys, disclosureKeys)
@@ -321,6 +396,14 @@ const unpackObjInternal = (
   return { unpackedObj: obj, disclosureKeymap: keys }
 }
 
+/** RFC 9901 Section 7.1 step 4: two disclosures with the same digest are the same digest twice */
+const duplicateDisclosure = (digest: string, index: number) =>
+  new SdJwtError('Duplicate disclosure digest detected', {
+    code: 'duplicate_digest',
+    path: ['disclosures', index],
+    context: { digest },
+  })
+
 // Creates a mapping of the digests of the disclosures to the actual disclosures
 export const createHashMapping = async (disclosures: Array<Disclosure>, hash: HasherAndAlg) => {
   const map: Record<string, Disclosure> = {}
@@ -328,7 +411,7 @@ export const createHashMapping = async (disclosures: Array<Disclosure>, hash: Ha
     const disclosure = disclosures[i]
     const digest = await disclosure.digest(hash)
     if (digest in map) {
-      throw new SdJwtError('Duplicate disclosure digest detected')
+      throw duplicateDisclosure(digest, i)
     }
     map[digest] = disclosure
   }
@@ -341,7 +424,7 @@ export const createHashMappingSync = (disclosures: Array<Disclosure>, hash: Hash
     const disclosure = disclosures[i]
     const digest = disclosure.digestSync(hash)
     if (digest in map) {
-      throw new SdJwtError('Duplicate disclosure digest detected')
+      throw duplicateDisclosure(digest, i)
     }
     map[digest] = disclosure
   }
@@ -358,13 +441,25 @@ export const getSdAlgAndPayload = (
     return { _sd_alg: 'sha-256', payload }
   }
   if (typeof _sd_alg !== 'string') {
-    throw new SdJwtError('Invalid _sd_alg: expected string')
+    throw new SdJwtError('Invalid _sd_alg: expected string', {
+      code: 'invalid_type',
+      path: ['_sd_alg'],
+      context: { expected: 'string' },
+    })
   }
   if (!IANA_HASH_ALGORITHMS.includes(_sd_alg as (typeof IANA_HASH_ALGORITHMS)[number])) {
-    throw new SdJwtError(`Invalid _sd_alg: ${_sd_alg}`)
+    throw new SdJwtError(`Invalid _sd_alg: ${_sd_alg}`, {
+      code: 'unsupported',
+      path: ['_sd_alg'],
+      context: { supported: [...IANA_HASH_ALGORITHMS] },
+    })
   }
   if (!allowedHashAlgorithms.includes(_sd_alg as HashAlgorithm)) {
-    throw new SdJwtError(`Disallowed _sd_alg: ${_sd_alg}`)
+    throw new SdJwtError(`Disallowed _sd_alg: ${_sd_alg}`, {
+      code: 'invalid_value',
+      path: ['_sd_alg'],
+      context: { allowed: [...allowedHashAlgorithms] },
+    })
   }
   return { _sd_alg, payload }
 }

@@ -13,11 +13,11 @@ import {
   omitUndefined,
   parseWithErrorHandling,
   parseWithSchema,
+  prefixIssuePaths,
   VALIDATION_CODES,
-  validationErrorMessage,
 } from '@owf/identity-common'
 import { JoseError } from '@owf/jose'
-import { fetchStatusList, StatusListError, StatusType, verifyStatusListJwt } from '@owf/token-status-list'
+import { fetchStatusList, StatusListError, verifyStatusListJwt } from '@owf/token-status-list'
 import {
   createHashMapping,
   type Disclosure,
@@ -36,20 +36,19 @@ import {
   SdJwtInstance,
   type SdJwtIssueOptions,
   type SdJwtIssuePayload,
+  type SdJwtValidationIssue,
   unpackObj,
   type VerificationError,
   type VerificationErrorCode,
   type VerifierOptions,
 } from '@sd-jwt/core'
-import z from 'zod'
+import type z from 'zod'
 import type {
   SdJwtVcConfig,
   SdJwtVcFetchType,
   SdJwtVcInstanceOptions,
   SdJwtVcVerifierOptions,
-  StatusInvalidErrorDetails,
   StatusListFetchFailedErrorDetails,
-  StatusValueCheckContext,
 } from './sd-jwt-vc-config'
 import {
   type Claim,
@@ -94,6 +93,25 @@ const hasSelectivelyDisclosableParts = (value: unknown): boolean => {
   if (typeof value !== 'object' || value === null) return false
   return SD_DIGEST in value || SD_LIST_KEY in value || Object.values(value).some(hasSelectivelyDisclosableParts)
 }
+
+/** A protected claim that is selectively disclosed, or has selectively disclosable parts */
+const notSelectivelyDisclosable = (claim: string, what: string): SdJwtValidationIssue => ({
+  severity: 'error',
+  code: 'not_allowed',
+  path: [claim],
+  message: `The protected claim '${claim}' ${what}`,
+})
+
+/** Type metadata that could not be resolved, e.g. as the resolver returned none */
+const typeMetadataUnavailable = (uri: string, message: string) =>
+  new SdJwtError(message, { code: 'unavailable', path: ['typeMetadata'], context: { uri } })
+
+/** Type metadata that could not be fetched, with how the fetch failed below `typeMetadata` */
+const typeMetadataFetchFailed = (issue: FetchFailedIssue, cause?: unknown) =>
+  new SdJwtError('The type metadata could not be fetched', {
+    issues: prefixIssuePaths('typeMetadata', [issue]),
+    cause,
+  })
 
 /**
  * Issues, presents and verifies SD-JWT VCs.
@@ -144,6 +162,7 @@ export class SdJwtVcInstance<
    * schema for a credential type cannot leave the rules of an SD-JWT VC unchecked.
    */
   protected validateIssuerSignedJwtHeader(header: unknown): void {
+    // A JoseError, as the header is of the JWT that `@owf/jose` decodes
     if ((this.headerSchema as z.ZodType) !== zSdJwtVcHeader) {
       parseWithErrorHandling(zSdJwtVcHeader, header, 'Invalid SD-JWT VC header', JoseError)
     }
@@ -169,16 +188,15 @@ export class SdJwtVcInstance<
    * @param disclosureFrame
    */
   protected validateDisclosureFrame(disclosureFrame?: DisclosureFrame<Extensible>): void {
-    if (disclosureFrame?._sd && Array.isArray(disclosureFrame._sd) && disclosureFrame._sd.length > 0) {
-      const reservedNamesInDisclosureFrame = disclosureFrame._sd.filter((key) => PROTECTED_CLAIMS.includes(String(key)))
-      if (reservedNamesInDisclosureFrame.length > 0) {
-        throw new SdJwtError('Cannot disclose protected field')
-      }
-    }
-    // Nor can their sub-claims, such as the status_list of status (SD-JWT VC draft 19, Section 2.2.2.3)
-    const frame = disclosureFrame as Record<string, unknown> | undefined
-    if (PROTECTED_CLAIMS.some((name) => frame?.[name] !== undefined)) {
-      throw new SdJwtError('Cannot disclose protected field')
+    const protectedClaim =
+      // A protected claim can't be selectively disclosable, nor can its sub-claims, such as the status_list
+      // of status (SD-JWT VC draft 19, Section 2.2.2.3)
+      (Array.isArray(disclosureFrame?._sd) ? disclosureFrame._sd : [])
+        .map(String)
+        .find((key) => PROTECTED_CLAIMS.includes(key)) ??
+      PROTECTED_CLAIMS.find((name) => (disclosureFrame as Record<string, unknown> | undefined)?.[name] !== undefined)
+    if (protectedClaim !== undefined) {
+      throw new SdJwtError('Cannot disclose protected field', { code: 'not_allowed', path: [protectedClaim] })
     }
   }
 
@@ -194,7 +212,7 @@ export class SdJwtVcInstance<
     const disclosed = disclosedClaimPaths.filter((path) => PROTECTED_CLAIMS.includes(path))
     if (disclosed.length > 0) {
       throw new SdJwtError(`Protected claims must not be selectively disclosed: ${disclosed.join(', ')}`, {
-        code: 'INVALID_SD_JWT',
+        issues: disclosed.map((claim) => notSelectivelyDisclosable(claim, 'must not be selectively disclosed')),
       })
     }
   }
@@ -213,11 +231,8 @@ export class SdJwtVcInstance<
    * The issuer-signed payload of the SD-JWT-VC, before any Disclosure is applied.
    */
   private async issuerSignedPayload(encodedSdJwt: string): Promise<Record<string, unknown>> {
-    const { payload } = await SdJwt.extractJwt(encodedSdJwt)
-    if (!payload) {
-      throw new SdJwtError('Invalid SD JWT', { code: 'INVALID_SD_JWT' })
-    }
-    return payload
+    // A decoded JWT has a payload
+    return (await SdJwt.extractJwt(encodedSdJwt)).payload as Record<string, unknown>
   }
 
   /**
@@ -229,7 +244,11 @@ export class SdJwtVcInstance<
     if (partlyDisclosable.length > 0) {
       throw new SdJwtError(
         `Protected claims must not have selectively disclosable parts: ${partlyDisclosable.join(', ')}`,
-        { code: 'INVALID_SD_JWT' }
+        {
+          issues: partlyDisclosable.map((claim) =>
+            notSelectivelyDisclosable(claim, 'must not have selectively disclosable parts')
+          ),
+        }
       )
     }
   }
@@ -272,20 +291,6 @@ export class SdJwtVcInstance<
   }
 
   /**
-   * Validates the status, throws an error if the status is not 0.
-   * @param status
-   * @param context where the status was read from
-   * @returns
-   */
-  private async checkStatusValue(status: number, { uri, idx }: StatusValueCheckContext): Promise<void> {
-    if (status !== StatusType.Valid) {
-      const details: StatusInvalidErrorDetails = { uri, idx, status }
-      throw new SdJwtError('Status is not valid', { details, code: 'STATUS_INVALID' })
-    }
-    return Promise.resolve()
-  }
-
-  /**
    * The claims of a verified SD-JWT VC that its status and its type metadata are looked up with: the
    * claims as they were disclosed, validated with `zSdJwtVcDecodedPayload`.
    *
@@ -299,14 +304,12 @@ export class SdJwtVcInstance<
       return payload as SdJwtVcDecodedPayload
     }
 
-    const result = parseWithSchema(zSdJwtVcDecodedPayload, await this.getClaims(encodedSdJwt))
-    if (!result.success) {
-      throw new SdJwtError(validationErrorMessage('Verify Error: Invalid SD-JWT VC claims', result.issues), {
-        details: result.issues,
-        code: 'INVALID_SD_JWT',
-      })
-    }
-    return result.data
+    return parseWithErrorHandling(
+      zSdJwtVcDecodedPayload,
+      await this.getClaims(encodedSdJwt),
+      'Verify Error: Invalid SD-JWT VC claims',
+      SdJwtError
+    )
   }
 
   /**
@@ -365,15 +368,18 @@ export class SdJwtVcInstance<
       errors.push(...baseResult.errors)
     }
 
-    // Also when the base verification failed, as the issuer-signed claims alone show it
+    // Also when the base verification failed, as the issuer-signed claims alone show it. An SD-JWT that
+    // cannot be decoded is reported by the base verification.
     let protectedClaimsValid = false
-    try {
-      this.validateProtectedClaimParts(await this.issuerSignedPayload(encodedSdJwt))
-      protectedClaimsValid = true
-    } catch (e) {
-      const error = ensureError(e)
-      // An SD-JWT that cannot be decoded is reported by the base verification
-      if (error instanceof SdJwtError && error.code) addError(error.code, error.message, error)
+    const signedPayload = await this.issuerSignedPayload(encodedSdJwt).catch(() => undefined)
+    if (signedPayload) {
+      try {
+        this.validateProtectedClaimParts(signedPayload)
+        protectedClaimsValid = true
+      } catch (e) {
+        const error = e as SdJwtError
+        addError(error.code, error.message, error)
+      }
     }
 
     // The status and the type metadata are only looked up for a credential that verified: the uris in
@@ -388,7 +394,7 @@ export class SdJwtVcInstance<
         claims = await this.sdJwtVcClaims(encodedSdJwt, result.payload)
       } catch (e) {
         const error = ensureError(e)
-        addError(error instanceof SdJwtError && error.code ? error.code : 'INVALID_SD_JWT', error.message, error)
+        addError(error instanceof SdJwtError ? error.code : 'INVALID_SD_JWT', error.message, error)
       }
     }
 
@@ -397,10 +403,16 @@ export class SdJwtVcInstance<
         await this.verifyStatus(claims, options)
       } catch (e) {
         const error = ensureError(e)
-        // A failure that carries a code (e.g. STATUS_INVALID from the status value check) keeps it;
-        // problems with the status list itself are wrapped without one
-        if (error instanceof SdJwtError && error.code) {
-          addError(error.code, error.message, error)
+        // A status that is not valid is STATUS_INVALID, and a status value check can set the code of its error.
+        // Any other failure is about the status list.
+        const code =
+          error instanceof StatusListError && error.findIssue('status_not_valid')
+            ? 'STATUS_INVALID'
+            : error instanceof SdJwtError
+              ? error.verificationErrorCode
+              : undefined
+        if (code) {
+          addError(code, error.message, error)
         } else {
           addError('STATUS_VERIFICATION_FAILED', `Status verification failed: ${error.message}`, error)
         }
@@ -420,8 +432,9 @@ export class SdJwtVcInstance<
           }
         } catch (e) {
           const error = ensureError(e)
-          if (error instanceof SdJwtError && error.code) {
-            addError(error.code, error.message, error)
+          // A type metadata fetcher can set the code of its error
+          if (error instanceof SdJwtError && error.verificationErrorCode) {
+            addError(error.verificationErrorCode, error.message, error)
           } else {
             addError('VCT_VERIFICATION_FAILED', `VCT verification failed: ${error.message}`, error)
           }
@@ -476,7 +489,11 @@ export class SdJwtVcInstance<
       const vct = (sdjwt.jwt?.payload as Record<string, unknown> | undefined)?.vct
       const metadataVct = isResolvedTypeMetadata(typeMetadata) ? typeMetadata.vctValues[0] : typeMetadata.vct
       if (vct !== metadataVct) {
-        throw new SdJwtError(`Type metadata vct '${metadataVct}' does not match the vct '${vct}' of the SD-JWT VC`)
+        throw new SdJwtError(`Type metadata vct '${metadataVct}' does not match the vct '${vct}' of the SD-JWT VC`, {
+          code: 'claim_value_mismatch',
+          path: ['typeMetadata', 'vct'],
+          context: { expected: [vct], actual: metadataVct },
+        })
       }
     }
 
@@ -484,7 +501,8 @@ export class SdJwtVcInstance<
       ? await this.toResolvedTypeMetadata(typeMetadata)
       : await this.getVct(encodedSdJwt, options)
     if (!resolvedMetadata) {
-      throw new SdJwtError('Type metadata not found or could not be resolved')
+      const vct = (sdjwt.jwt?.payload as Record<string, unknown> | undefined)?.vct
+      throw typeMetadataUnavailable(String(vct), 'Type metadata not found or could not be resolved')
     }
 
     return this.checkTypeMetadata(sdjwt, resolvedMetadata, { validateDisclosures: true })
@@ -493,7 +511,10 @@ export class SdJwtVcInstance<
   private async decodeForTypeMetadata(encodedSdJwt: string) {
     const sdjwt = await this.decode(encodedSdJwt)
     if (!sdjwt.jwt?.payload) {
-      throw new SdJwtError('Invalid SD JWT: missing payload')
+      throw new SdJwtError('Invalid SD JWT: missing payload', {
+        code: 'missing_value',
+        context: { expected: 'an issuer-signed JWT' },
+      })
     }
     return sdjwt
   }
@@ -504,8 +525,14 @@ export class SdJwtVcInstance<
     { validateDisclosures }: { validateDisclosures: boolean }
   ): Promise<TypeMetadataVerificationResult> {
     const hasher = this.userConfig.hasher
-    if (!hasher || !sdjwt.jwt?.payload) {
-      throw new SdJwtError('Invalid SD JWT: missing payload')
+    if (!hasher) {
+      throw new SdJwtError('Hasher not found', { code: 'invalid_argument', context: { argument: 'hasher' } })
+    }
+    if (!sdjwt.jwt?.payload) {
+      throw new SdJwtError('Invalid SD JWT: missing payload', {
+        code: 'missing_value',
+        context: { expected: 'an issuer-signed JWT' },
+      })
     }
 
     const { _sd_alg, payload } = getSdAlgAndPayload(sdjwt.jwt.payload as Record<string, unknown>, {
@@ -563,7 +590,11 @@ export class SdJwtVcInstance<
       })
       .filter((entry) => SRI_ALGORITHMS.includes(entry.alg) && entry.value)
     if (entries.length === 0) {
-      throw new SdJwtError(`Integrity check for ${url} failed: no supported algorithm in ${integrity}`)
+      throw new SdJwtError(`Integrity check for ${url} failed: no supported algorithm in ${integrity}`, {
+        code: 'unsupported',
+        path: ['typeMetadata'],
+        context: { supported: SRI_ALGORITHMS },
+      })
     }
     const alg = entries.reduce((strongest, entry) =>
       SRI_ALGORITHMS.indexOf(entry.alg) > SRI_ALGORITHMS.indexOf(strongest.alg) ? entry : strongest
@@ -571,7 +602,11 @@ export class SdJwtVcInstance<
     const expected = entries.filter((entry) => entry.alg === alg).map((entry) => entry.value)
 
     if (!this.userConfig.hasher) {
-      throw new SdJwtError('Hasher not found')
+      throw new SdJwtError('Hasher not found', {
+        code: 'invalid_argument',
+        path: ['typeMetadata'],
+        context: { argument: 'hasher' },
+      })
     }
     // SD-JWT VC draft 28 Section 6: the base64 decoded digest is compared octet for octet. CSP, which defines the
     // base64 of SRI, allows base64url too.
@@ -585,7 +620,11 @@ export class SdJwtVcInstance<
       }
     })
     if (!matches) {
-      throw new SdJwtError(`Integrity check for ${url} failed: the content does not match '${integrity}'`)
+      throw new SdJwtError(`Integrity check for ${url} failed: the content does not match '${integrity}'`, {
+        code: 'integrity_mismatch',
+        path: ['typeMetadata'],
+        context: { uri: url, integrity },
+      })
     }
   }
 
@@ -596,32 +635,38 @@ export class SdJwtVcInstance<
    * @returns
    */
   private async fetchWithIntegrity(url: string, integrity?: string): Promise<unknown> {
-    try {
-      const response = await fetchWithLimits(this.fetchOptions(this.userConfig.timeout ?? DEFAULT_FETCH_TIMEOUT_MS), {
-        type: 'typeMetadata',
-        url,
-        defaultMaxResponseBytes: DEFAULT_MAX_TYPE_METADATA_RESPONSE_BYTES,
-      })
-      // Not with the body of the response, as in statusListFetcher. Neither is response.json() used, as its
-      // SyntaxError quotes the start of the body.
-      if (!response.ok) {
-        throw new Error(`Error fetching ${url}: ${response.status} ${response.statusText}`)
-      }
-      const body = new Uint8Array(await response.arrayBuffer())
-      await this.validateIntegrity(body, url, integrity)
-      try {
-        return JSON.parse(bytesToString(body, { stripByteOrderMark: true }))
-      } catch {
-        throw new SdJwtError(`The type metadata fetched from ${url} is not valid JSON`)
-      }
-    } catch (e) {
-      const error = ensureError(e)
+    const request = { type: 'typeMetadata', url } as const
+    const response = await fetchWithLimits(this.fetchOptions(this.userConfig.timeout ?? DEFAULT_FETCH_TIMEOUT_MS), {
+      ...request,
+      defaultMaxResponseBytes: DEFAULT_MAX_TYPE_METADATA_RESPONSE_BYTES,
+    }).catch((error: unknown) => {
       // A failed request is the cause of the fetch_failed error of fetchWithLimits
       const requestError = error instanceof IdentityCommonError ? error.cause : error
-      if (requestError instanceof Error && requestError.name === 'TimeoutError') {
-        throw new Error(`Request to ${url} timed out`)
-      }
-      throw error
+      const issue =
+        requestError instanceof Error && requestError.name === 'TimeoutError'
+          ? fetchFailedIssue(request, 'request', 'The request timed out')
+          : error instanceof IdentityCommonError
+            ? error.findIssue(VALIDATION_CODES.FETCH_FAILED)
+            : undefined
+      throw typeMetadataFetchFailed(issue ?? fetchFailedIssue(request, 'request', errorMessageWithCause(error)), error)
+    })
+    // Not with the body of the response, as in statusListFetcher. Neither is the SyntaxError of JSON.parse the
+    // cause, as it quotes the start of the body.
+    if (!response.ok) {
+      const message = `Error fetching the type metadata: ${response.status} ${response.statusText}`
+      throw typeMetadataFetchFailed(fetchFailedIssue(request, 'status', message, response.status))
+    }
+    const body = new Uint8Array(await response.arrayBuffer())
+    await this.validateIntegrity(body, url, integrity)
+
+    try {
+      return JSON.parse(bytesToString(body, { stripByteOrderMark: true }))
+    } catch {
+      throw new SdJwtError(`The type metadata fetched from ${url} is not valid JSON`, {
+        code: 'invalid_format',
+        path: ['typeMetadata'],
+        context: { format: 'json' },
+      })
     }
   }
 
@@ -666,7 +711,8 @@ export class SdJwtVcInstance<
       if ((baseClaim.sd === 'always' || baseClaim.sd === 'never') && baseClaim.sd !== extendingClaim.sd) {
         const pathStr = JSON.stringify(extendingClaim.path)
         throw new SdJwtError(
-          `Cannot change 'sd' property from '${baseClaim.sd}' to '${extendingClaim.sd}' for claim at path ${pathStr}`
+          `Cannot change 'sd' property from '${baseClaim.sd}' to '${extendingClaim.sd}' for claim at path ${pathStr}`,
+          { code: 'invalid_value', path: ['typeMetadata', 'claims'], context: { allowed: [baseClaim.sd] } }
         )
       }
     }
@@ -766,18 +812,26 @@ export class SdJwtVcInstance<
 
     // Check max depth (security consideration from spec section 10.3)
     if (maxDepth !== -1 && depth > maxDepth) {
-      throw new SdJwtError(`Maximum VCT extends depth of ${maxDepth} exceeded`)
+      throw new SdJwtError(`Maximum VCT extends depth of ${maxDepth} exceeded`, {
+        code: 'too_big',
+        path: ['typeMetadata', 'extends'],
+        context: { maximum: maxDepth, inclusive: true, origin: 'extends' },
+      })
     }
 
     if (!parentTypeMetadata.extends) {
       throw new SdJwtError(
-        `Type metadata for vct '${parentTypeMetadata.vct}' has no 'extends' field. Unable to resolve extended type metadata document.`
+        `Type metadata for vct '${parentTypeMetadata.vct}' has no 'extends' field. Unable to resolve extended type metadata document.`,
+        { code: 'missing_value', path: ['typeMetadata', 'extends'], context: { expected: 'string' } }
       )
     }
 
     // Check for circular dependencies (security consideration from spec section 10.3)
     if (visitedVcts.has(parentTypeMetadata.extends)) {
-      throw new SdJwtError(`Circular dependency detected in VCT extends chain: ${parentTypeMetadata.extends}`)
+      throw new SdJwtError(`Circular dependency detected in VCT extends chain: ${parentTypeMetadata.extends}`, {
+        code: 'not_allowed',
+        path: ['typeMetadata', 'extends'],
+      })
     }
 
     // Mark this VCT as visited
@@ -792,7 +846,8 @@ export class SdJwtVcInstance<
     // The extends value ALWAYS must resolve to a value. A custom user provided resolver
     // can return a minimal on-demand type metadata document if it wants to support this use case
     if (!extendedTypeMetadata) {
-      throw new SdJwtError(
+      throw typeMetadataUnavailable(
+        parentTypeMetadata.extends,
         `Resolving VCT extends value '${parentTypeMetadata.extends}' resulted in an undefined result.`
       )
     }
@@ -833,20 +888,28 @@ export class SdJwtVcInstance<
     const data = await fetcher(vct, integrity)
     if (!data) return undefined
 
-    const validated = zTypeMetadataFormat.safeParse(data)
-    if (!validated.success) {
-      throw new SdJwtError(`Invalid VCT type metadata for vct '${vct}':\n${z.prettifyError(validated.error)}`)
+    const parsed = parseWithSchema(zTypeMetadataFormat, data)
+    if (!parsed.success) {
+      throw new SdJwtError(`Invalid VCT type metadata for vct '${vct}'`, {
+        issues: prefixIssuePaths('typeMetadata', parsed.issues),
+      })
     }
+    const validated = parsed.data
 
     // The vct values of a resolved chain are read from the documents, so a document describing
     // another type would let whoever hosts it choose the types a credential matches.
-    if (validated.data.vct !== vct) {
+    if (validated.vct !== vct) {
       throw new SdJwtError(
-        `Type metadata fetched for vct '${vct}' describes vct '${validated.data.vct}'. The vct of the type metadata must match.`
+        `Type metadata fetched for vct '${vct}' describes vct '${validated.vct}'. The vct of the type metadata must match.`,
+        {
+          code: 'claim_value_mismatch',
+          path: ['typeMetadata', 'vct'],
+          context: { expected: [vct], actual: validated.vct },
+        }
       )
     }
 
-    return validated.data
+    return validated
   }
 
   /**
@@ -870,7 +933,7 @@ export class SdJwtVcInstance<
         const {
           verifyJws = this.userConfig.verifyJws,
           fetchStatusList: fetchStatusListJwt = this.statusListFetcher.bind(this),
-          checkStatusValue = this.checkStatusValue.bind(this),
+          checkStatusValue,
           maxDecompressedBytes,
           ...instanceStatusListJwtVerification
         } = this.userConfig.status ?? {}
@@ -886,17 +949,26 @@ export class SdJwtVcInstance<
             : [fetchFailedIssue({ type: 'statusList', url: uri }, 'request', errorMessageWithCause(error))]
           const details: StatusListFetchFailedErrorDetails = { uri, issues }
           const message = `The status list could not be fetched: ${issues.map((issue) => issue.message).join(', ')}`
-          throw new SdJwtError(message, { code: 'STATUS_LIST_FETCH_FAILED', details, cause: error })
+          throw new SdJwtError(message, {
+            verificationErrorCode: 'STATUS_LIST_FETCH_FAILED',
+            issues,
+            details,
+            cause: error,
+          })
         })
 
         if (!verifyJws) {
-          throw new SdJwtError('No verifyJws or status.verifyJws callback provided')
+          throw new SdJwtError('No verifyJws or status.verifyJws callback provided', {
+            code: 'invalid_argument',
+            context: { argument: 'status.verifyJws' },
+          })
         }
 
         // Only the time options of the verification apply to the token: the others are about the credential
         const timeOptions = getJwtTimeValidationOptions(options)
         // `verifyStatusListJwt` checks that the token is a Status List Token, by its `typ`, before its
-        // signature is verified, and only decompresses the status list once the token verified.
+        // signature is verified, and only decompresses the status list once the token verified. Without
+        // `status.checkStatusValue`, it verifies that the status at `idx` is Valid.
         const { statusList, header, payload } = await verifyStatusListJwt({
           maxDecompressedBytes,
           ...instanceStatusListJwtVerification,
@@ -904,14 +976,15 @@ export class SdJwtVcInstance<
           ...omitUndefined(statusListJwtVerification),
           jwt: encodedStatusListJwt,
           uri,
+          idx: checkStatusValue ? undefined : idx,
           verifyJwsCallback: verifyJws,
           ...timeOptions,
         })
-        // Reads the status at `idx` from the decompressed bytes, without decoding the whole list
-        const status = statusList.getStatus(idx)
-
-        // validate the status
-        await checkStatusValue(status, { uri, idx, statusListJwt: { compact: encodedStatusListJwt, header, payload } })
+        if (checkStatusValue) {
+          // Reads the status at `idx` from the decompressed bytes, without decoding the whole list
+          const status = statusList.getStatus(idx)
+          await checkStatusValue(status, { uri, idx, statusListJwt: { compact: encodedStatusListJwt, header, payload } })
+        }
       }
     }
   }

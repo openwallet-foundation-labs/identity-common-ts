@@ -2,6 +2,7 @@ import { hasher as digest, generateSalt } from '@owf/crypto'
 import { createHashMapping, type DisclosureFrame, SdJwt } from '@sd-jwt/core'
 import { describe, expect, test, vi } from 'vitest'
 import { type SdJwtVcConfig, SdJwtVcInstance, type TypeMetadataFormat, verifyClaimsAgainstTypeMetadata } from '..'
+import { sdJwtIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
 const { signJws, verifyJws } = createTestKey()
@@ -382,8 +383,8 @@ describe('SD-JWT VC Type Metadata Verification', () => {
     const sdJwtVc = createInstance()
 
     const compact = await sdJwtVc.issue({ vct: 'urn:x', iss: 'https://issuer.example.com' })
-    await expect(sdJwtVc.verifyTypeMetadata(compact, { vct: 'urn:other', claims: [] })).rejects.toThrow(
-      "Type metadata vct 'urn:other' does not match the vct 'urn:x' of the SD-JWT VC"
+    await expect(sdJwtVc.verifyTypeMetadata(compact, { vct: 'urn:other', claims: [] })).rejects.toEqual(
+      sdJwtIssue(['typeMetadata', 'vct'], 'claim_value_mismatch', { expected: ['urn:x'], actual: 'urn:other' })
     )
     await expect(
       sdJwtVc.verifyTypeMetadata(compact, {
@@ -391,7 +392,7 @@ describe('SD-JWT VC Type Metadata Verification', () => {
         typeMetadataChain: [{ vct: 'urn:other' }],
         vctValues: ['urn:other'],
       })
-    ).rejects.toThrow("Type metadata vct 'urn:other' does not match")
+    ).rejects.toEqual(sdJwtIssue(['typeMetadata', 'vct'], 'claim_value_mismatch'))
   })
 
   test('rejects type metadata for a different vct before resolving its extends chain', async () => {
@@ -399,8 +400,8 @@ describe('SD-JWT VC Type Metadata Verification', () => {
     const sdJwtVc = createInstance({ vctFetcher })
 
     const compact = await sdJwtVc.issue({ vct: 'urn:x', iss: 'https://issuer.example.com' })
-    await expect(sdJwtVc.verifyTypeMetadata(compact, { vct: 'urn:other', extends: 'urn:base' })).rejects.toThrow(
-      "Type metadata vct 'urn:other' does not match the vct 'urn:x' of the SD-JWT VC"
+    await expect(sdJwtVc.verifyTypeMetadata(compact, { vct: 'urn:other', extends: 'urn:base' })).rejects.toEqual(
+      sdJwtIssue(['typeMetadata', 'vct'], 'claim_value_mismatch')
     )
     expect(vctFetcher).not.toHaveBeenCalled()
   })
@@ -619,7 +620,9 @@ describe('SD-JWT VC Type Metadata Verification', () => {
     })
     const compact = await sdJwtVc.issue({ vct: 'urn:x', iss: 'https://issuer.example.com' })
 
-    await expect(sdJwtVc.verify(compact)).rejects.toThrow("Type metadata fetched for vct 'urn:x' describes vct 'urn:y'")
+    await expect(sdJwtVc.verify(compact)).rejects.toEqual(
+      sdJwtIssue(['typeMetadata', 'vct'], 'claim_value_mismatch', { expected: ['urn:x'], actual: 'urn:y' })
+    )
   })
 
   test('does not treat type metadata with a mergedTypeMetadata key as resolved', async () => {

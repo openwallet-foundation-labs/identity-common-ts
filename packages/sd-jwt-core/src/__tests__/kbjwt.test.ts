@@ -1,10 +1,11 @@
-import { JoseError, type Jwk, type SignJwsCallback, type VerifyJwsCallback } from '@owf/jose'
+import { hasher as digest } from '@owf/crypto'
+import { JoseError, type Jwk, type JwtConfirmation, type SignJwsCallback, type VerifyJwsCallback } from '@owf/jose'
 import { describe, expect, test, vi } from 'vitest'
 import { Jwt } from '../jwt'
 import { KbJwt } from '../kbjwt'
-import { KB_JWT_TYP } from '../types'
-import { JwtTimeClaimError, SdJwtError } from '../utils'
-import { claimIssue, validationIssue } from './helpers/issues'
+import { type Hasher, KB_JWT_TYP } from '../types'
+import { SdJwtError } from '../utils'
+import { validationIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
 const kbPayload = {
@@ -82,14 +83,16 @@ describe('KB JWT', () => {
       header: { typ: KB_JWT_TYP },
       payload: { ...kbPayload, sd_hash: '' },
     })
-    await expect(kbJwt.sign({ signJws: key.signJws, signer: key.signer })).rejects.toThrow(JoseError)
+    await expect(kbJwt.sign({ signJws: key.signJws, signer: key.signer })).rejects.toEqual(
+      validationIssue(['kbJwt', 'sd_hash'], 'too_small')
+    )
 
     // A token with an empty sd_hash, signed without the key binding schemas
     const encoded = await new Jwt({ header: { typ: KB_JWT_TYP }, payload: { ...kbPayload, sd_hash: '' } }).sign({
       signJws: key.signJws,
       signer: key.signer,
     })
-    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseError)
+    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(validationIssue(['kbJwt', 'sd_hash'], 'too_small'))
   })
 
   test('rejects a token that is not a key binding JWT when decoding', async () => {
@@ -99,7 +102,7 @@ describe('KB JWT', () => {
       signer: key.signer,
     })
 
-    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseError)
+    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(validationIssue(['kbJwt', 'typ'], 'invalid_typ'))
   })
 
   test.each(['application/kb+jwt', 'KB+JWT'])('verify accepts the typ %s (RFC 7515 Section 4.1.9)', async (typ) => {
@@ -124,7 +127,7 @@ describe('KB JWT', () => {
       if (accepted) {
         await expect(verification).resolves.toHaveProperty('payload')
       } else {
-        await expect(verification).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))
+        await expect(verification).rejects.toEqual(validationIssue(['kbJwt', 'crit', 0], 'unsupported_crit'))
       }
     }
   })
@@ -134,7 +137,8 @@ describe('KB JWT', () => {
     const verifyJws: VerifyJwsCallback = () => ({ verified: false })
 
     const error = await decoded.verifyKb({ verifyJws, cnf, nonce: 'nonce' }).catch((e) => e)
-    expect(error).toEqual(validationIssue([], 'invalid_signature'))
+    expect(error).toEqual(validationIssue(['kbJwt'], 'invalid_signature'))
+    expect(error).toMatchObject({ code: 'KEY_BINDING_SIGNATURE_INVALID', cause: expect.any(JoseError) })
     expect(error.message).toContain('Verify Error: Invalid Key Binding JWT.')
   })
 
@@ -148,7 +152,7 @@ describe('KB JWT', () => {
         cnf,
         nonce: 'nonce',
       })
-    ).rejects.toThrow('Verify Error: Invalid JWT')
+    ).rejects.toEqual(validationIssue(['kbJwt', 'alg'], 'missing_value'))
 
     // With an alg, but never signed
     await expect(
@@ -157,15 +161,32 @@ describe('KB JWT', () => {
         cnf,
         nonce: 'nonce',
       })
-    ).rejects.toThrow(SdJwtError)
+    ).rejects.toEqual(validationIssue(['kbJwt', 'signature'], 'missing_value'))
   })
 
   test('verify fails when the SD-JWT has no cnf claim', async () => {
     const { key, decoded } = await createSignedKbJwt()
 
-    await expect(decoded.verifyKb({ verifyJws: key.verifyJws, cnf: undefined, nonce: 'nonce' })).rejects.toThrow(
-      'has no cnf claim'
+    await expect(decoded.verifyKb({ verifyJws: key.verifyJws, cnf: undefined, nonce: 'nonce' })).rejects.toEqual(
+      validationIssue(['kbJwt'], 'key_not_found')
     )
+  })
+
+  test('verify fails when the cnf claim names no key it can be verified against', async () => {
+    const { key, decoded } = await createSignedKbJwt()
+    const verifyKb = (cnf: JwtConfirmation, hasher?: Hasher) =>
+      decoded.verifyKb({ verifyJws: key.verifyJws, cnf, nonce: 'nonce', hasher })
+
+    await expect(verifyKb({ jku: 'https://holder.example/jwks' })).rejects.toEqual(
+      validationIssue(['kbJwt', 'cnf'], 'key_not_found')
+    )
+    await expect(verifyKb({ jkt: 'dGh1bWJwcmludA' })).rejects.toEqual(
+      validationIssue(['kbJwt'], 'invalid_argument', { argument: 'hasher' })
+    )
+    await expect(verifyKb({ jkt: 'dGh1bWJwcmludA' }, digest)).rejects.toMatchObject({
+      code: 'KEY_BINDING_SIGNATURE_INVALID',
+      issues: [expect.objectContaining({ code: 'invalid_signature', path: ['kbJwt'] })],
+    })
   })
 
   test('verify fails when the key binding JWT is not verified with the cnf key', async () => {
@@ -175,7 +196,7 @@ describe('KB JWT', () => {
     // The callback verifies with its own key, and reports it: that is not the key in cnf
     await expect(
       decoded.verifyKb({ verifyJws: key.verifyJws, cnf: { jwk: other.publicJwk }, nonce: 'nonce' })
-    ).rejects.toThrow('was not verified with the key in the cnf claim')
+    ).rejects.toEqual(validationIssue(['kbJwt'], 'invalid_signature'))
   })
 
   test('verify rejects a cnf that names the key by none of jwk, jkt and kid, without calling the callback', async () => {
@@ -213,7 +234,9 @@ describe('KB JWT', () => {
     const verify = (jwk: Jwk) => decoded.verifyKb({ verifyJws, cnf: { jwk }, nonce: 'nonce' })
 
     await expect(verify(akpJwk)).resolves.toHaveProperty('payload')
-    await expect(verify({ ...akpJwk, pub: 'b3RoZXIta2V5' })).rejects.toThrow(validationIssue([], 'invalid_signature'))
+    await expect(verify({ ...akpJwk, pub: 'b3RoZXIta2V5' })).rejects.toThrow(
+      validationIssue(['kbJwt'], 'invalid_signature')
+    )
   })
 
   test('verify fails with a different nonce', async () => {
@@ -235,12 +258,18 @@ describe('KB JWT', () => {
       now: new Date(5000 * 1000),
     })
     await expect(verification).rejects.toThrow(`The 'exp' claim`)
-    await expect(verification).rejects.toBeInstanceOf(JwtTimeClaimError)
+    await expect(verification).rejects.toBeInstanceOf(SdJwtError)
     await expect(verification).rejects.toMatchObject({
       message: expect.stringContaining('Key Binding JWT'),
       code: 'KEY_BINDING_JWT_EXPIRED',
-      details: { claim: 'exp', value: 1000, currentDate: 5000, skewSeconds: 0 },
     })
+    await expect(verification).rejects.toEqual(
+      validationIssue(['kbJwt', 'exp'], 'expired', {
+        expiredAt: new Date(1000 * 1000),
+        now: new Date(5000 * 1000),
+        skewSeconds: 0,
+      })
+    )
   })
 
   test('verify failed with iat in the future', async () => {
@@ -255,13 +284,19 @@ describe('KB JWT', () => {
         now: new Date(1000 * 1000),
       })
       .catch((e) => e)
-    expect(error).toBeInstanceOf(JoseError)
+    expect(error).toBeInstanceOf(SdJwtError)
     expect(error.message).toContain('is in the future')
     expect(error).toMatchObject({
       message: expect.stringContaining('Key Binding JWT'),
       code: 'KEY_BINDING_JWT_NOT_YET_VALID',
-      details: { claim: 'iat', value: 5000, currentDate: 1000, skewSeconds: 0 },
     })
+    expect(error).toEqual(
+      validationIssue(['kbJwt', 'iat'], 'not_yet_valid', {
+        validFrom: new Date(5000 * 1000),
+        now: new Date(1000 * 1000),
+        skewSeconds: 0,
+      })
+    )
   })
 
   test('verify failed with nbf in the future', async () => {
@@ -277,8 +312,8 @@ describe('KB JWT', () => {
     await expect(verification).rejects.toMatchObject({
       message: expect.stringContaining('Key Binding JWT'),
       code: 'KEY_BINDING_JWT_NOT_YET_VALID',
-      details: { claim: 'nbf', value: 5000, currentDate: 1000, skewSeconds: 0 },
     })
+    await expect(verification).rejects.toEqual(validationIssue(['kbJwt', 'nbf'], 'not_yet_valid'))
   })
 
   test('verify applies no clock skew by default', async () => {
@@ -287,7 +322,7 @@ describe('KB JWT', () => {
     // exp (1000) is only one second before the current date (1001)
     await expect(
       decoded.verifyKb({ verifyJws: key.verifyJws, cnf, nonce: 'nonce', now: new Date(1001 * 1000) })
-    ).rejects.toEqual(claimIssue('exp', 'expired'))
+    ).rejects.toEqual(validationIssue(['kbJwt', 'exp'], 'expired', { skewSeconds: 0 }))
   })
 
   test('verify succeeds for expired exp within the allowed skew', async () => {
@@ -316,14 +351,14 @@ describe('KB JWT', () => {
         header: { typ: KB_JWT_TYP },
         payload: draftPayload as unknown as typeof kbPayload,
       }).sign({ signJws: key.signJws, signer: key.signer })
-    ).rejects.toThrow(JoseError)
+    ).rejects.toEqual(validationIssue(['kbJwt', 'sd_hash'], 'missing_value'))
 
     // And refused when decoded, when signed without the key binding schemas
     const encoded = await new Jwt({ header: { typ: KB_JWT_TYP }, payload: draftPayload }).sign({
       signJws: key.signJws,
       signer: key.signer,
     })
-    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseError)
+    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(validationIssue(['kbJwt', 'sd_hash'], 'missing_value'))
   })
 
   test('verify checks keyBinding.allowedAlgorithms instead of allowedIssuerAlgorithms', async () => {
@@ -337,7 +372,7 @@ describe('KB JWT', () => {
     await expect(verifyKb()).resolves.toBeDefined()
     await expect(verifyKb(['EdDSA'])).resolves.toBeDefined()
     const disallowed = verifyKb(['ES256'])
-    await expect(disallowed).rejects.toThrow(validationIssue(['alg'], 'invalid_value'))
+    await expect(disallowed).rejects.toThrow(validationIssue(['kbJwt', 'alg'], 'invalid_value'))
     await expect(disallowed).rejects.toThrow("The JWS uses alg 'EdDSA', but the allowed algorithms are 'ES256'.")
   })
 })

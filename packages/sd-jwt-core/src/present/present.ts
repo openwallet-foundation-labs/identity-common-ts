@@ -164,7 +164,10 @@ export const selectDisclosures = <T extends Record<string, unknown>>(
   const selectedDisclosures: SerializedDisclosure[] = presentedDisclosures.map((d) => {
     const { salt, key, value, _digest } = d
     if (!_digest) {
-      throw new SdJwtError('Implementation error: _digest is not defined')
+      throw new SdJwtError('A serialized disclosure has no digest', {
+        code: 'invalid_argument',
+        context: { argument: 'disclosures' },
+      })
     }
     return {
       digest: _digest,

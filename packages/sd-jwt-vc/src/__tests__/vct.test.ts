@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vitest } from '
 import { SdJwtVcInstance } from '..'
 import type { SdJwtVcPayload } from '../sd-jwt-vc-payload'
 import type { TypeMetadataFormat } from '../sd-jwt-vc-type-metadata-format'
+import { sdJwtIssue } from './helpers/issues'
 import { createTestKey } from './helpers/keys'
 
 const exampleVctm = {
@@ -313,15 +314,15 @@ describe('App', () => {
     })
 
     test('rejects a digest that does not match', async () => {
-      await expect(sdjwt.verify(await issueWithIntegrity(wrongSha256))).rejects.toThrowError(
-        `Integrity check for ${vct} failed`
+      await expect(sdjwt.verify(await issueWithIntegrity(wrongSha256))).rejects.toEqual(
+        sdJwtIssue(['typeMetadata'], 'integrity_mismatch', { uri: vct, integrity: wrongSha256 })
       )
     })
 
     test('rejects the hex encoded digest', async () => {
       const hex = Array.from(digest(body, 'sha256'), (byte) => byte.toString(16).padStart(2, '0')).join('')
-      await expect(sdjwt.verify(await issueWithIntegrity(`sha256-${hex}`))).rejects.toThrowError(
-        `Integrity check for ${vct} failed`
+      await expect(sdjwt.verify(await issueWithIntegrity(`sha256-${hex}`))).rejects.toEqual(
+        sdJwtIssue(['typeMetadata'], 'integrity_mismatch')
       )
     })
 
@@ -331,7 +332,7 @@ describe('App', () => {
       ).resolves.toBeDefined()
       await expect(
         sdjwt.verify(await issueWithIntegrity(`${integrity(body, 'sha256')} ${integrity('other', 'sha384')}`))
-      ).rejects.toThrowError(`Integrity check for ${vct} failed`)
+      ).rejects.toEqual(sdJwtIssue(['typeMetadata'], 'integrity_mismatch'))
     })
 
     test('accepts any value of the strongest algorithm and ignores options', async () => {
@@ -342,8 +343,8 @@ describe('App', () => {
     })
 
     test('rejects integrity metadata without a supported algorithm', async () => {
-      await expect(sdjwt.verify(await issueWithIntegrity('md5-abc'))).rejects.toThrowError(
-        `Integrity check for ${vct} failed: no supported algorithm in md5-abc`
+      await expect(sdjwt.verify(await issueWithIntegrity('md5-abc'))).rejects.toEqual(
+        sdJwtIssue(['typeMetadata'], 'unsupported')
       )
     })
 
@@ -370,7 +371,11 @@ describe('App', () => {
       disclosureFrame as unknown as DisclosureFrame<SdJwtVcPayload>
     )
 
-    await expect(sdjwt.verify(encodedSdjwt)).rejects.toThrowError(`Request to ${vct} timed out`)
+    // A check that could not get the type metadata, which says nothing about the credential
+    await expect(sdjwt.verify(encodedSdjwt)).rejects.toEqual(
+      sdJwtIssue(['typeMetadata'], 'fetch_failed', { type: 'typeMetadata', url: vct, failure: 'request' })
+    )
+    await expect(sdjwt.verify(encodedSdjwt)).rejects.toThrow('The request timed out')
   })
 
   test('VCT Metadata retrieval', async () => {
@@ -558,7 +563,10 @@ describe('App', () => {
       disclosureFrame as unknown as DisclosureFrame<SdJwtVcPayload>
     )
 
-    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toThrowError()
+    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toMatchObject({
+      code: 'VCT_VERIFICATION_FAILED',
+      issues: [expect.objectContaining({ code: 'missing_value', path: ['typeMetadata', 'vct'] })],
+    })
   })
 
   test('getVct and verifyTypeMetadata fetch no type metadata of an SD-JWT VC with an invalid signature', async () => {
@@ -688,26 +696,25 @@ describe('App', () => {
       disclosureFrame as unknown as DisclosureFrame<SdJwtVcPayload>
     )
 
-    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toThrowError(
-      'Circular dependency detected in VCT extends chain: http://example.com/circular'
-    )
+    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toEqual(sdJwtIssue(['typeMetadata', 'extends'], 'not_allowed'))
   })
 
   test('VCT with a circular dependency back to the credential vct should throw error', async () => {
     const payload: SdJwtVcPayload = { iat, iss, vct: 'http://example.com/cycle-start', ...claims }
     const encodedSdjwt = await sdjwt.issue(payload, disclosureFrame as unknown as DisclosureFrame<SdJwtVcPayload>)
 
-    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toThrowError(
-      'Circular dependency detected in VCT extends chain: http://example.com/cycle-start'
-    )
+    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toEqual(sdJwtIssue(['typeMetadata', 'extends'], 'not_allowed'))
   })
 
   test('VCT Metadata retrieval fails when the type metadata describes another vct', async () => {
     const payload: SdJwtVcPayload = { iat, iss, vct: 'http://example.com/other-type', ...claims }
     const encodedSdjwt = await sdjwt.issue(payload, disclosureFrame as unknown as DisclosureFrame<SdJwtVcPayload>)
 
-    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toThrowError(
-      "Type metadata fetched for vct 'http://example.com/other-type' describes vct 'urn:eudi:pid:1'"
+    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toEqual(
+      sdJwtIssue(['typeMetadata', 'vct'], 'claim_value_mismatch', {
+        expected: ['http://example.com/other-type'],
+        actual: 'urn:eudi:pid:1',
+      })
     )
   })
 
@@ -715,8 +722,8 @@ describe('App', () => {
     const payload: SdJwtVcPayload = { iat, iss, vct: 'http://example.com/extends-other-type', ...claims }
     const encodedSdjwt = await sdjwt.issue(payload, disclosureFrame as unknown as DisclosureFrame<SdJwtVcPayload>)
 
-    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toThrowError(
-      "Type metadata fetched for vct 'http://example.com/other-type' describes vct 'urn:eudi:pid:1'"
+    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toEqual(
+      sdJwtIssue(['typeMetadata', 'vct'], 'claim_value_mismatch', { expected: ['http://example.com/other-type'] })
     )
   })
 
@@ -745,8 +752,8 @@ describe('App', () => {
       disclosureFrame as unknown as DisclosureFrame<SdJwtVcPayload>
     )
 
-    await expect(sdjwtWithShallowDepth.getVct(encodedSdjwt)).rejects.toThrowError(
-      'Maximum VCT extends depth of 1 exceeded'
+    await expect(sdjwtWithShallowDepth.getVct(encodedSdjwt)).rejects.toEqual(
+      sdJwtIssue(['typeMetadata', 'extends'], 'too_big', { maximum: 1 })
     )
   })
 
@@ -849,8 +856,8 @@ describe('App', () => {
       disclosureFrame as unknown as DisclosureFrame<SdJwtVcPayload>
     )
 
-    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toThrowError(
-      "Cannot change 'sd' property from 'always' to 'never' for claim at path [\"sensitiveData\"]"
+    await expect(sdjwt.getVct(encodedSdjwt)).rejects.toEqual(
+      sdJwtIssue(['typeMetadata', 'claims'], 'invalid_value', { allowed: ['always'] })
     )
   })
 

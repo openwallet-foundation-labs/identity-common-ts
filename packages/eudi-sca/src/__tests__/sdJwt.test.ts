@@ -78,11 +78,11 @@ suite('createKbJwt', () => {
     const kbJwt = new KbJwt({ header: { typ: 'kb+jwt' } })
 
     const error = await createKbJwt({ ...baseOptions, kbJwt }, mockCtx).catch((error) => error)
-    expect(error.issues.map((issue: { path: string[] }) => issue.path[0]).sort()).toEqual([
-      'aud',
-      'iat',
-      'nonce',
-      'sd_hash',
+    expect(error.issues.map((issue: { path: string[] }) => issue.path.join('.')).sort()).toEqual([
+      'kbJwt.aud',
+      'kbJwt.iat',
+      'kbJwt.nonce',
+      'kbJwt.sd_hash',
     ])
   })
 

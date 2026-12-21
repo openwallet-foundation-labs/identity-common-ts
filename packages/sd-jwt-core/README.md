@@ -110,6 +110,23 @@ The header is validated with `headerSchema`, and `zSdJwtHeader` is always applie
 `KbJwt` and `SdJwt` take a `headerSchema` and a `payloadSchema` for the JWT itself, and are typed from
 them.
 
+## Errors
+
+Every error is an `SdJwtError`, which extends `IdentityError` from `@owf/identity-common`. The codes of its issues say what failed, and their path says where: a claim at its own path, e.g. `['exp']`, the Key Binding JWT below `kbJwt`, e.g. `['kbJwt', 'nonce']`, and a disclosure below `['disclosures', index]`. An error of `@owf/jose` is reported with its issues, and the `JoseError` as `cause`.
+
+| Code | When | Context |
+| --- | --- | --- |
+| `invalid_format`, `invalid_typ`, … | the issuer-signed JWT, the Key Binding JWT or a disclosure does not decode or validate | see `@owf/jose` |
+| `invalid_signature`, `key_not_found`, `invalid_value` at `alg` | a signature does not verify, or the signer can't be established | see `@owf/jose` |
+| `expired`, `not_yet_valid` | a time claim, or the age of the JWT, does not verify | `expiredAt` or `validFrom`, with `now`, `skewSeconds` and `maxAgeSeconds` |
+| `claim_missing`, `claim_value_mismatch` | a claim is missing or not the expected value, such as `iss`, `vct`, `nonce`, `sd_hash`, or a key of `requiredClaimKeys` | `expected`, `actual` for a mismatch |
+| `duplicate_digest` | a digest is in the SD-JWT more than once (RFC 9901 Section 7.1, step 4) | `digest` |
+| `unreferenced_disclosure` | no digest references a disclosure (RFC 9901 Section 7.1, step 5) | `digest` |
+| `not_allowed` | a reserved claim name, or a disclosed claim that already exists (RFC 9901 Section 7.1, step 3.c) | |
+| `invalid_argument` | an option or callback is missing or can't be used, e.g. no `hasher` | `argument` |
+
+`SdJwtError.code` is the code `safeVerify` reports for the error, such as `JWT_EXPIRED` or `KEY_BINDING_SIGNATURE_INVALID`. It is derived from the issues. A callback can set it with the `verificationErrorCode` option.
+
 ## Examples
 
 Runnable examples are available in [`examples/sd-jwt/core`](../../examples/sd-jwt/core). Run them from the repository root:

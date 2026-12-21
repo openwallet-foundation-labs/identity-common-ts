@@ -55,7 +55,7 @@ describe('decode tests', () => {
 
   test('split rejects bare jwt without SD-JWT separator', () => {
     const sdjwt = 'h.p.s'
-    expect(() => splitSdJwt(sdjwt)).toThrow('Invalid SD-JWT: missing SD-JWT separator')
+    expect(() => splitSdJwt(sdjwt)).toThrow(validationIssue([], 'invalid_format', { format: 'sd-jwt' }))
   })
 
   test('split sdjwt with kbjwt', () => {
@@ -79,7 +79,9 @@ describe('decode tests', () => {
   test('decode rejects bare jwt without SD-JWT separator', async () => {
     const jwt =
       'eyJhbGciOiJIUzI1NiIsInR5cCI6InNkK2p3dCJ9.eyJsYXN0bmFtZSI6IkRvZSIsInNzbiI6IjEyMy00NS02Nzg5IiwiX3NkIjpbIk4yUXhZV1UxTlRnME1qQmpOR1JpWVRCaU1tRmtaamN5WXpSbFpXUmhaRGd5WkRCbE1qaGhZVGcwTnpJMU9XSXpZek5qWkdNNE1qZG1NVGN6TmpZd05RIiwiWlRSalkyUTVOemRoWkRVM05tWTFZV0UyTmpka01XVmpNRE16WXpOak5qQmtNak5pT0dZelpHSTBOelV4TURsak9EWTRNREEzWm1JeFpUY3daREZqTmciXSwiX3NkX2FsZyI6InNoYS0yNTYifQ.mX14Sw86xy8NFQta7tCfNmhVCqzfaJ_K3VEIhTjbLDY'
-    await expect(decodeSdJwt(jwt, { hasher: digest })).rejects.toThrow('Invalid SD-JWT: missing SD-JWT separator')
+    await expect(decodeSdJwt(jwt, { hasher: digest })).rejects.toEqual(
+      validationIssue([], 'invalid_format', { format: 'sd-jwt' })
+    )
   })
 
   test('decode sdjwt sync', () => {
@@ -95,7 +97,9 @@ describe('decode tests', () => {
   test('decode sync rejects bare jwt without SD-JWT separator', () => {
     const jwt =
       'eyJhbGciOiJIUzI1NiIsInR5cCI6InNkK2p3dCJ9.eyJsYXN0bmFtZSI6IkRvZSIsInNzbiI6IjEyMy00NS02Nzg5IiwiX3NkIjpbIk4yUXhZV1UxTlRnME1qQmpOR1JpWVRCaU1tRmtaamN5WXpSbFpXUmhaRGd5WkRCbE1qaGhZVGcwTnpJMU9XSXpZek5qWkdNNE1qZG1NVGN6TmpZd05RIiwiWlRSalkyUTVOemRoWkRVM05tWTFZV0UyTmpka01XVmpNRE16WXpOak5qQmtNak5pT0dZelpHSTBOelV4TURsak9EWTRNREEzWm1JeFpUY3daREZqTmciXSwiX3NkX2FsZyI6InNoYS0yNTYifQ.mX14Sw86xy8NFQta7tCfNmhVCqzfaJ_K3VEIhTjbLDY'
-    expect(() => decodeSdJwtSync(jwt, { hasher: digest })).toThrow('Invalid SD-JWT: missing SD-JWT separator')
+    expect(() => decodeSdJwtSync(jwt, { hasher: digest })).toThrow(
+      validationIssue([], 'invalid_format', { format: 'sd-jwt' })
+    )
   })
 
   test('decode sdjwt sync (with KB)', () => {

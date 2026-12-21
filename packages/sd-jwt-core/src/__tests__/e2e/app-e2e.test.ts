@@ -135,7 +135,12 @@ describe('App', () => {
     parts[1] = Buffer.from(disclosureBytes).toString('base64url')
     const tamperedSdjwt = parts.join('~')
 
-    await expect(sdjwt.verify(tamperedSdjwt)).rejects.toThrow('Invalid disclosure data')
+    await expect(sdjwt.verify(tamperedSdjwt)).rejects.toMatchObject({
+      code: 'INVALID_SD_JWT',
+      issues: [
+        expect.objectContaining({ code: 'invalid_format', path: ['disclosures', 0], context: { format: 'json' } }),
+      ],
+    })
   })
 
   test('From JSON (complex)', async () => {
