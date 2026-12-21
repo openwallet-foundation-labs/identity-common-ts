@@ -1,4 +1,4 @@
-import { errorMessageValue } from './identity-error'
+export { validationErrorMessage } from './validation-message'
 
 /**
  * A common shape for the outcome of a validation, so the validators of different packages
@@ -52,6 +52,19 @@ export const VALIDATION_CODES = {
    * failed as context. Not about the validated value: a retry may succeed
    */
   FETCH_FAILED: 'fetch_failed',
+  /**
+   * A check could not get what it needs, other than a fetch (`fetch_failed`), e.g. a callback failed. Not about the
+   * value, a retry may succeed
+   */
+  UNAVAILABLE: 'unavailable',
+  /** The caller passed something the function can't use, e.g. a negative skew. A bug in the calling code, not a verdict on the value */
+  INVALID_ARGUMENT: 'invalid_argument',
+  /** A signature or MAC doesn't verify, or the verification callback reported it as not verified */
+  INVALID_SIGNATURE: 'invalid_signature',
+  /** The value doesn't identify exactly one key to verify it with, e.g. a `kid` that no given key has */
+  KEY_NOT_FOUND: 'key_not_found',
+  /** The signer is identified and the signature verifies, but the verifier doesn't trust the signer */
+  UNTRUSTED_SIGNER: 'untrusted_signer',
   /** `typ` is missing or not one of the expected media types */
   INVALID_TYP: 'invalid_typ',
   /** The validity period has ended, e.g. `exp` or `notAfter` is in the past */
@@ -121,6 +134,16 @@ export interface ValidationIssueContexts {
     /** The HTTP status of the response, for the failure `status` */
     status?: number
   }
+  /** The URI that could not be fetched, when the issue is about one */
+  unavailable: { uri?: string }
+  /** The option or callback that can't be used */
+  invalid_argument: { argument?: string }
+  /** The value that isn't supported, e.g. the `alg` */
+  invalid_signature: { alg?: string }
+  /** The `kid` that no key, or more than one, matches */
+  key_not_found: { kid?: string }
+  /** The signer, e.g. the subject of its certificate */
+  untrusted_signer: { subject?: string }
   invalid_typ: { expected: string[]; actual: unknown }
   expired: { expiredAt: Date }
   not_yet_valid: { validFrom: Date }
@@ -231,85 +254,6 @@ export function validationErrors<Issue extends ValidationIssue>(result: Validati
 /** The result of a validation with the given issues, valid when none of them is an error */
 export function toValidationResult<Issue extends ValidationIssue>(issues: Issue[]): ValidationResult<Issue> {
   return { valid: !hasValidationErrors(issues), issues }
-}
-
-/** How many levels of nested unions a validation error message lists the members of */
-const MAX_UNION_DEPTH = 3
-/** How many members of a union, or errors of a member, a validation error message lists */
-const MAX_LISTED = 5
-/** How many characters of the message of an issue a validation error message holds, which may hold a nested error */
-const MAX_ISSUE_MESSAGE_LENGTH = 1000
-
-/**
- * The message of an error thrown for a failed validation: the given message, followed by
- * the errors among the issues with their path and code, each on an indented line of its own.
- * A union that no member matches lists its members as numbered options, by their label when
- * the union has them, each with its errors.
- *
- * The path and message of an issue can hold the input, such as a key of a record, so their
- * control characters are escaped and they are cut off, see {@link errorMessageValue}. At most
- * five errors are listed at each level, so the length of the message doesn't grow with the input.
- */
-export function validationErrorMessage(message: string, issues: readonly ValidationIssue[]): string {
-  const lines = errorsOf(issues).map((issue) => issueLines(issue, '  ', 0))
-  return lines.length ? `${message}\n${listed(lines, '  ', 'error')}` : message
-}
-
-function errorsOf(issues: readonly ValidationIssue[]) {
-  return issues.filter((issue) => issue.severity === 'error')
-}
-
-/** The members of a union issue to list, each with its errors, or `undefined` when it has none to list */
-function unionOf(issue: ValidationIssue) {
-  const context = issue.context as { branches?: ValidationIssue[][]; labels?: string[] } | undefined
-  const branches = context?.branches?.map(errorsOf)
-  if (!branches?.length || branches.some((errors) => !errors.length)) return undefined
-  // The message already names the types when each member only fails on its type, unless the members have labels
-  const typesOnly = branches.every(
-    ([error, ...rest]) => !rest.length && error.code === 'invalid_type' && error.path.length === issue.path.length
-  )
-  return typesOnly && !context?.labels ? undefined : { branches, labels: context?.labels }
-}
-
-function issueLines(issue: ValidationIssue, indent: string, depth: number, label = ''): string {
-  const path = (issue.pathLabels ?? issue.path).map((segment) => errorMessageValue(segment))
-  const head = `${indent}- ${label}${path.length ? `${path.join('.')}: ` : ''}${errorMessageValue(issue.message, MAX_ISSUE_MESSAGE_LENGTH)}`
-  const union = depth < MAX_UNION_DEPTH ? unionOf(issue) : undefined
-  if (!union) return `${head} (${issue.code})`
-  return `${head}, ${optionLines(union, issue.path.length, `${indent}  `, depth + 1)}`
-}
-
-/** The members of a union as numbered options, after the text that introduces them */
-function optionLines(
-  union: { branches: ValidationIssue[][]; labels?: string[] },
-  pathLength: number,
-  indent: string,
-  depth: number
-): string {
-  const options = union.branches.map((errors, index) => {
-    const option = `Option ${index + 1}${union.labels?.[index] ? `, ${union.labels[index]}` : ''}`
-    if (errors.length > 1) {
-      const lines = errors.map((error) => issueLines(error, `${indent}  `, depth))
-      return `${indent}- ${option}, ${errors.length} errors:\n${listed(lines, `${indent}  `, 'error')}`
-    }
-    // A union in a labelled option at the same path is a choice within it: list its options, as the label
-    // already says what its message would
-    const nested =
-      union.labels?.[index] && depth < MAX_UNION_DEPTH && errors[0].path.length === pathLength
-        ? unionOf(errors[0])
-        : undefined
-    return nested
-      ? `${indent}- ${option}, ${optionLines(nested, pathLength, `${indent}  `, depth + 1)}`
-      : issueLines(errors[0], indent, depth, `${option}: `)
-  })
-  return `none of the ${union.branches.length} options matches:\n${listed(options, indent, 'option')}`
-}
-
-function listed(lines: string[], indent: string, noun: 'error' | 'option'): string {
-  const shown = lines.slice(0, MAX_LISTED)
-  const more = lines.length - MAX_LISTED
-  if (more > 0) shown.push(`${indent}- and ${more} more ${noun}${more === 1 ? '' : 's'}`)
-  return shown.join('\n')
 }
 
 /** The issues with their path below the given one, e.g. `payload` for those of a JWT payload */

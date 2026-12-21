@@ -1,9 +1,9 @@
 import { inspect } from 'node:util'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it } from 'vitest'
 import { setIdentityCommonConfig } from '../config'
 import { IdentityCommonError } from '../identity-common-error'
-import { errorMessageWithCause, IdentityError } from '../identity-error'
-import type { ValidationIssueOf } from '../validation'
+import { errorMessageWithCause, IdentityError, type IdentityErrorOptions } from '../identity-error'
+import type { CommonValidationCode, SchemaValidationCode, ValidationIssue, ValidationIssueOf } from '../validation'
 
 /**
  * `IdentityError` sets the prototype from `new.target`, so that `instanceof` holds for every
@@ -99,7 +99,7 @@ describe('IdentityError', () => {
   })
 
   it('finds the issue with a code', () => {
-    const error = new IdentityCommonError('Invalid token', { issues: [expired] })
+    const error: IdentityCommonError = new IdentityCommonError('Invalid token', { issues: [expired] })
 
     expect(error.findIssue('expired')).toBe(expired)
     expect(error.findIssue('invalid_typ')).toBeUndefined()
@@ -139,5 +139,101 @@ describe('errorMessageWithCause', () => {
   it('is the message of an error without a cause, and the string of a thrown value that is not an error', () => {
     expect(errorMessageWithCause(new Error('timed out'))).toBe('timed out')
     expect(errorMessageWithCause('timed out')).toBe('timed out')
+  })
+})
+
+describe('the issues of an IdentityError', () => {
+  class PackageError extends IdentityError {}
+
+  const issue: ValidationIssue = { severity: 'error', code: 'expired', path: ['exp'], message: 'The token expired' }
+
+  it('has no issues when it is given none', () => {
+    const error = new PackageError('The status list could not be fetched')
+
+    expect(error.message).toBe('The status list could not be fetched')
+    expect(error.issues).toEqual([])
+  })
+
+  it('lists the issues it is given in its message, and finds them by code', () => {
+    const error = new PackageError('Invalid token', { issues: [issue], cause: 'the cause' })
+
+    expect(error.message).toBe('Invalid token\n  - exp: The token expired (expired)')
+    expect(error.findIssue('expired')).toBe(issue)
+    expect(error.cause).toBe('the cause')
+  })
+})
+
+describe('an IdentityError with a single issue', () => {
+  type Issue = ValidationIssueOf<CommonValidationCode | SchemaValidationCode>
+  class PackageError extends IdentityError<Issue> {}
+
+  it('has the issue with the message of the error, an empty path and an error severity', () => {
+    const cause = new Error('the callback failed')
+    const error = new PackageError('The signature does not verify', {
+      code: 'invalid_signature',
+      context: { alg: 'ES256' },
+      details: { kid: 'key-1' },
+      cause,
+    })
+
+    expect(error.message).toBe('The signature does not verify')
+    expect(error.issues).toEqual([
+      {
+        severity: 'error',
+        code: 'invalid_signature',
+        path: [],
+        message: 'The signature does not verify',
+        context: { alg: 'ES256' },
+      },
+    ])
+    expect(error.details).toEqual({ kid: 'key-1' })
+    expect(error.cause).toBe(cause)
+  })
+
+  it('lists the issue in its message when the issue has a message of its own', () => {
+    const error = new PackageError('Invalid JWS', {
+      code: 'invalid_format',
+      path: ['signature'],
+      message: 'not base64url',
+      context: { format: 'base64url' },
+    })
+
+    expect(error.message).toBe('Invalid JWS\n  - signature: not base64url (invalid_format)')
+    expect(error.findIssue('invalid_format')?.context.format).toBe('base64url')
+  })
+
+  it('keeps the severity and requirement it is given', () => {
+    const error = new PackageError('m', { code: 'unsupported', severity: 'warning', requirement: 'REQ-1' })
+
+    expect(error.issues).toEqual([
+      { severity: 'warning', code: 'unsupported', path: [], message: 'm', requirement: 'REQ-1' },
+    ])
+  })
+
+  // e.g. the `status` of `Oauth2ServerErrorResponseError`, which is not part of the issue
+  it('only takes the fields of an issue into it', () => {
+    const options = { code: 'invalid_argument', status: 400 } as IdentityErrorOptions<Issue>
+
+    expect(new PackageError('m', options).issues).toEqual([
+      { severity: 'error', code: 'invalid_argument', path: [], message: 'm' },
+    ])
+  })
+
+  it('types the context by the code', () => {
+    expectTypeOf<Extract<IdentityErrorOptions<Issue>, { code: 'invalid_format' }>['context']>().toEqualTypeOf<{
+      format: string
+    }>()
+    expectTypeOf<Extract<IdentityErrorOptions<Issue>, { code: 'key_not_found' }>['context']>().toEqualTypeOf<
+      { kid?: string } | undefined
+    >()
+
+    // @ts-expect-error `invalid_format` requires the format
+    new PackageError('m', { code: 'invalid_format' })
+    // @ts-expect-error the context of another code
+    new PackageError('m', { code: 'invalid_signature', context: { format: 'jws' } })
+    // @ts-expect-error a code that is not one of the error
+    new PackageError('m', { code: 'not_a_code' })
+    // @ts-expect-error either the issues or the fields of one
+    new PackageError('m', { code: 'invalid_argument', issues: [] })
   })
 })

@@ -96,6 +96,27 @@ z.object({ exp: z.number(), iat: z.number() }).superRefine((payload, ctx) => {
 
 When an assert or parse function finds an error, it throws the validation error of its package, e.g. `RegistrationCertificateValidationError`, with the `issues` of the validation. It extends `ValidationError`, so `instanceof ValidationError` catches the validation errors of every package, and `validationErrorMessage` builds its message.
 
+An error with one issue takes the fields of that issue instead of `issues`. The `code` types the `context`. The issue gets the message of the error, an empty `path` and the severity `error`, unless given. The message of the error only lists the issue when the issue has a message of its own.
+
+```typescript
+throw new JoseError('The signature does not verify', { code: 'invalid_signature', path: ['signature'], cause })
+```
+
+Besides the schema codes, `VALIDATION_CODES` has codes for failures that recur across packages:
+
+| Code | When | Context |
+| --- | --- | --- |
+| `fetch_failed` | an external resource the check needs, e.g. a status list, could not be fetched | `type`, `url`, `failure`, and `status` for an error response |
+| `unavailable` | a check could not get what it needs otherwise, e.g. a callback threw | `uri`, when it is about one |
+| `invalid_argument` | the caller passed something the function can't use, a bug in the calling code | `argument`, the option or callback |
+| `unsupported` | the value uses a feature or algorithm the package doesn't implement | `supported`, when there is a list of them |
+| `invalid_signature` | a signature or MAC doesn't verify | `alg` |
+| `key_not_found` | the value doesn't identify exactly one key to verify it with | `kid` |
+| `untrusted_signer` | the signer is identified, but the verifier doesn't trust it | `subject` |
+| `invalid_typ`, `expired`, `not_yet_valid`, `expires_before_issued`, `claim_missing`, `claim_value_mismatch`, `invalid_crit`, `unsupported_crit` | a JOSE or COSE header or claim doesn't verify | see `ValidationIssueContexts` |
+
+Decoding base64, base64url, hex, UTF-8 or a JWT throws an `IdentityCommonError` with an `invalid_format` issue for the format.
+
 `parseWithSchema` returns a `SchemaParseResult`: `{ success: true, data }` or `{ success: false, issues }`. `parseWithErrorHandling(schema, value, message)` parses without `codes` and throws a `ValidationError` with the issues. The message lists the errors with their path, never the parsed value. A union that no member matches lists its members as numbered options, each with its errors. Give the members a label, e.g. the version of a specification, with `unionParams`:
 
 ```typescript

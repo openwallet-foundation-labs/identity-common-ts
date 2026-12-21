@@ -1,15 +1,39 @@
 import { getIdentityCommonConfig } from './config'
-import { type ValidationIssue, validationErrorMessage } from './validation'
+import type { ValidationIssue } from './validation'
+import { validationErrorMessage } from './validation-message'
 
-export interface IdentityErrorOptions<Issue extends ValidationIssue = ValidationIssue> {
-  /** Structured detail about the failure, e.g. the zod issues of a schema that did not match */
+/**
+ * One issue of `Issue`, for each of its codes, with the context of that code. Without `message`
+ * it has the message of the error, without `path` an empty one, and without `severity` it is an error.
+ */
+export type IdentityErrorIssueInput<Issue extends ValidationIssue> = Issue extends unknown
+  ? Omit<Issue, 'severity' | 'path' | 'message'> & Partial<Pick<Issue, 'severity' | 'path' | 'message'>>
+  : never
+
+/**
+ * The options of an error: its `issues`, or the fields of its one issue, such as
+ * `{ code: 'invalid_signature', path: ['signature'] }`
+ */
+export type IdentityErrorOptions<Issue extends ValidationIssue = ValidationIssue> = {
+  /** Additional information about the failure, e.g. the values a failed check compared */
   details?: unknown
-  sensitive?: Record<string, unknown>
-  /** The issues of the failure. The message lists the errors among them, see {@link validationErrorMessage}. */
-  issues?: Issue[]
-  /** The error this one was thrown for, e.g. the `TypeError` of a failed `fetch` */
+
+  /** The error that caused this one */
   cause?: unknown
-}
+
+  /**
+   * Values that may be sensitive, such as what a request contained. They are left out of the message and of the
+   * serialization unless `includeSensitiveErrorDetails` is set.
+   */
+  sensitive?: Record<string, unknown>
+} & (
+  | {
+      /** What went wrong, each with a code, which the message lists. Without them or a `code`, the error has none. */
+      issues?: Issue[]
+      code?: undefined
+    }
+  | (IdentityErrorIssueInput<Issue> & { issues?: undefined })
+)
 
 /**
  * IdentityError is the base error class for all identity-common-ts packages.
@@ -19,19 +43,50 @@ export interface IdentityErrorOptions<Issue extends ValidationIssue = Validation
 export class IdentityError<Issue extends ValidationIssue = ValidationIssue> extends Error {
   public details?: unknown
   declare public readonly sensitive?: Record<string, unknown>
-  /** The issues of the failure, to branch on by their `code`, e.g. `fetch_failed`. Empty when it has none. */
-  public readonly issues: Issue[]
-  // NOTE: declared here rather than passed to `super`, as the project targets ES2020 and `Error.cause` is ES2022.
+  // NOTE: declared explicitly, as `Error.cause` is ES2022 and the project targets ES2020.
   public readonly cause?: unknown
 
-  constructor(message: string = new.target.name, options?: IdentityErrorOptions<Issue>) {
+  /** The issues of the failure, to branch on by their `code`, e.g. `fetch_failed`. Empty when it has none. */
+  public readonly issues: Issue[]
+
+  constructor(message: string = new.target.name, options: IdentityErrorOptions<Issue> = {}) {
+    // Only the fields of an issue, as a subclass may pass options of its own
+    const {
+      issues,
+      details,
+      cause,
+      code,
+      path,
+      severity,
+      message: own,
+      pathLabels,
+      requirement,
+      context,
+      sensitive,
+    } = options as {
+      issues?: Issue[]
+      details?: unknown
+      cause?: unknown
+      sensitive?: Record<string, unknown>
+    } & Partial<ValidationIssue>
+    const issue: ValidationIssue | undefined =
+      code === undefined
+        ? undefined
+        : {
+            severity: severity ?? 'error',
+            code,
+            path: path ?? [],
+            message: own ?? message,
+            ...(pathLabels && { pathLabels }),
+            ...(requirement && { requirement }),
+            ...(context !== undefined && { context }),
+          }
+    // The one issue is only listed when it has a message of its own, the error message already says the rest
+    const fullMessage = validationErrorMessage(message, issues ?? (issue && own !== undefined ? [issue] : []))
     super(
-      validationErrorMessage(
-        options?.sensitive && getIdentityCommonConfig().includeSensitiveErrorDetails
-          ? `${message} ${JSON.stringify(options.sensitive)}`
-          : message,
-        options?.issues ?? []
-      )
+      sensitive && getIdentityCommonConfig().includeSensitiveErrorDetails
+        ? `${fullMessage} ${JSON.stringify(sensitive)}`
+        : fullMessage
     )
 
     // NOTE: `new.target` is the class that was constructed, so `instanceof` holds for every
@@ -46,11 +101,11 @@ export class IdentityError<Issue extends ValidationIssue = ValidationIssue> exte
     // Named after the class that was constructed for the same reason, so a subclass that does not
     // set a name is not reported as an `IdentityError`. One that does set it overrides this.
     this.name = new.target.name
-    this.details = options?.details
-    this.issues = options?.issues ?? []
-    this.cause = options?.cause
-    if (options?.sensitive) {
-      Object.defineProperty(this, 'sensitive', { value: options.sensitive, enumerable: false })
+    this.details = details
+    this.cause = cause
+    this.issues = issues ?? (issue ? [issue as Issue] : [])
+    if (sensitive) {
+      Object.defineProperty(this, 'sensitive', { value: sensitive, enumerable: false })
     }
   }
 
@@ -63,10 +118,8 @@ export class IdentityError<Issue extends ValidationIssue = ValidationIssue> exte
    * if (expired) console.log(expired.context.expiredAt)
    * ```
    */
-  findIssue<Code extends this['issues'][number]['code']>(
-    code: Code
-  ): (this['issues'][number] & { code: Code }) | undefined {
-    return this.issues.find((issue): issue is this['issues'][number] & { code: Code } => issue.code === code)
+  findIssue<Code extends Issue['code']>(code: Code): (Issue & { code: Code }) | undefined {
+    return this.issues.find((issue): issue is Issue & { code: Code } => issue.code === code)
   }
 
   getFullMessage(): string {
