@@ -5,13 +5,8 @@ import addFormats from 'ajv-formats'
 import { describe, expect, it } from 'vitest'
 import { validateLote } from '../index'
 import type { LoteDocument } from '../types'
-import {
-  EUPIDProvidersJWT,
-  LP26PIDProvidersEmptyJWT,
-  LP26WRPRCProvidersEmptyJWT,
-  WalletProvidersJWT,
-  WRPACProvidersJWT,
-} from './fixtures.mjs'
+import * as fixtures from './fixtures.mjs'
+import { LP26PIDProvidersEmptyJWT, LP26WRPRCProvidersEmptyJWT } from './fixtures.mjs'
 
 /**
  * `validateLote` against the ETSI TS 119 602 v1.1.1 JSON schema (vendored unchanged in
@@ -80,10 +75,12 @@ const withInfo = (info: Record<string, unknown>) => ({
 
 const policy = { LoTEPolicy: { lang: 'en', uriValue: 'https://example.com/policy' } }
 
+const ecLists = Object.entries(fixtures)
+  .filter(([name]) => name.startsWith('EC'))
+  .map(([name, jwt]): [string, LoteDocument] => [`the ${name} list`, ecList(jwt)])
+
 const bothAccept: Array<[string, unknown]> = [
-  ['the EC PID providers list', ecList(EUPIDProvidersJWT)],
-  ['the EC wallet providers list', ecList(WalletProvidersJWT)],
-  ['the EC WRPAC providers list', ecList(WRPACProvidersJWT)],
+  ...ecLists.filter(([, document]) => !('LoTETag' in document.LoTE)),
   ['the Launchpad 2026 PID list without entities', ecList(LP26PIDProvidersEmptyJWT)],
   ['the Launchpad 2026 WRPRC list with a string legal notice', ecList(LP26WRPRCProvidersEmptyJWT)],
   ['a list without TrustedEntitiesList', minimal()],
@@ -242,6 +239,13 @@ const zLooserThan: Array<[string, unknown, string]> = [
     'free text in lists written before this version',
   ],
   ['an unknown property', withInfo({ Unknown: true }), 'zod objects strip unknown keys rather than reject them'],
+  ...ecLists
+    .filter(([, document]) => 'LoTETag' in document.LoTE)
+    .map(([name, document]): [string, unknown, string] => [
+      `${name} with a LoTETag`,
+      document,
+      'TS 119 602 clause 6.2 defines LoTETag, the JSON schema leaves it out',
+    ]),
 ]
 
 // The schema accepts these, validateLote does not
