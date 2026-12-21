@@ -1,24 +1,10 @@
-import { addValidationIssue, zNonEmptyString } from '@owf/identity-common'
+import { addValidationIssue, zNonEmptyString, zUrl } from '@owf/identity-common'
 import { z } from 'zod'
 
 // Section 2.1: an integer of 0 or more, as a base 10 string
 const STATUS_LIST_INDEX = /^[0-9]+$/
 // Section 2.1: the hexadecimal value of a status, prefixed with 0x
 const STATUS_VALUE = /^0x[0-9a-fA-F]+$/
-
-function isUrl(value: string): boolean {
-  try {
-    return Boolean(new URL(value).protocol)
-  } catch {
-    return false
-  }
-}
-
-// Not `z.url()`, which trims the value, so it would accept a URL with whitespace around it
-const zUrl = z.string().superRefine((value, ctx) => {
-  if (value === value.trim() && isUrl(value)) return
-  addValidationIssue(ctx, { code: 'invalid_format', message: 'Expected a URL', context: { format: 'url' } })
-})
 
 /**
  * An element of the `statusMessage` of a {@link BitstringStatusListEntry}, which may have more members (W3C Bitstring

@@ -33,6 +33,38 @@ export const zNonEmptyString = z.string().min(1, { message: 'Expected a non-empt
  */
 export const zBase64Url = z.base64url({ message: 'Expected an unpadded base64url encoded string' })
 
+/** Whether `value` has whitespace, e.g. a space, a line break or a no-break space, or a control character */
+function hasWhitespaceOrControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index)
+    // C0 controls and space, DEL and C1 controls
+    if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) return true
+  }
+  return /\s/.test(value)
+}
+
+function isUrl(value: string): boolean {
+  try {
+    return Boolean(new URL(value).protocol)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * An absolute URL, e.g. an `https` URL or a DID URL, kept as given. Unlike `z.url()`, which trims the value and drops a
+ * tab or line break in it, a value with whitespace or a control character anywhere is rejected: RFC 3986 section 2
+ * allows none of them, and the URL parser drops or encodes them, so the value would not be the URL it parses to.
+ */
+export const zUrl = z.string().superRefine((value, ctx) => {
+  if (!hasWhitespaceOrControlCharacter(value) && isUrl(value)) return
+  addValidationIssue(ctx, {
+    code: SCHEMA_VALIDATION_CODES.INVALID_FORMAT,
+    message: 'Expected a URL',
+    context: { format: 'url' },
+  })
+})
+
 /** What `addValidationIssue` puts in the `params` of a custom zod issue */
 interface ValidationIssueParams {
   code: string
