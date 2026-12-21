@@ -131,7 +131,7 @@ export class SdJwt<
       return KbJwt.fromKbEncode(encodedKbJwt)
     } catch (error) {
       if (!(error instanceof JoseValidationError)) throw error
-      throw new JoseValidationError('Invalid Key Binding JWT', prefixIssuePaths('kbJwt', error.issues))
+      throw new JoseValidationError('Invalid Key Binding JWT', { issues: prefixIssuePaths('kbJwt', error.issues) })
     }
   }
 

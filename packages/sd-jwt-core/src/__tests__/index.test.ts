@@ -761,15 +761,17 @@ describe('index', () => {
     const { presentation, options, verifyJws } = await createKeyBoundPresentation()
     // e.g. a trust chain the callback verified has expired, while the credential has not
     const throwingVerifyJws: VerifyJwsCallback = () => {
-      throw new JoseValidationError('Invalid trust chain', [
-        {
-          severity: 'error',
-          code: 'expired',
-          path: ['exp'],
-          message: 'The entity statement has expired',
-          context: { expiredAt: new Date() },
-        },
-      ])
+      throw new JoseValidationError('Invalid trust chain', {
+        issues: [
+          {
+            severity: 'error',
+            code: 'expired',
+            path: ['exp'],
+            message: 'The entity statement has expired',
+            context: { expiredAt: new Date() },
+          },
+        ],
+      })
     }
 
     const issuerResult = await new SdJwtInstance({ hasher: digest, verifyJws: throwingVerifyJws }).safeVerify(

@@ -32,7 +32,7 @@ const refused = vectors.filter((vector) => vector.expected === 'reject')
 const reasons: Record<string, string> = {
   'issuer-crit': 'Invalid JWS crit header parameter',
   'kb-crit': 'Invalid JWS crit header parameter',
-  'kb-aud-array': 'Invalid JWT payload',
+  'kb-aud-array': 'Invalid Key Binding JWT',
   'kb-aud-no-prefix': 'Verify Error: Invalid Key Binding JWT.',
   'digest-twice': 'Duplicate digest found in SD-JWT payload',
   'claim-overwrite': 'Disclosed claim name "given_name" conflicts with existing payload key',
@@ -40,16 +40,16 @@ const reasons: Record<string, string> = {
   'disclosed-iss': 'Protected claims must not be selectively disclosed: iss',
   'disclosure-four-elements': 'Invalid disclosure data',
   'disclosure-named-sd': 'Reserved disclosure claim name "_sd" is not allowed',
-  'kb-typ-jwt': 'Invalid JWS protected header',
-  'kb-alg-none': 'Invalid header',
+  'kb-typ-jwt': 'Invalid Key Binding JWT',
+  'kb-alg-none': 'Invalid Key Binding JWT',
   'kb-alg-hs256':
     "Verify Error: Invalid Key Binding JWT. The JWS uses the symmetric algorithm 'HS256'. Set 'allowSymmetricAlgorithms' if a MAC is expected here.",
   'kb-iat-nan': 'Unable to decode the JWT payload, it is not valid base64url encoded JSON',
-  'kb-exp-string': 'Invalid JWT payload',
+  'kb-exp-string': 'Invalid Key Binding JWT',
   'issuer-sig-der': 'Verify Error: Invalid JWT Signature.',
-  'kb-aud-missing': 'Invalid JWT payload',
-  'kb-nonce-missing': 'Invalid JWT payload',
-  'status-list-unreachable': 'Could not fetch either a JWT or CWT as status list. fetch failed',
+  'kb-aud-missing': 'Invalid Key Binding JWT',
+  'kb-nonce-missing': 'Invalid Key Binding JWT',
+  'status-list-unreachable': 'The status list could not be fetched: fetch failed',
   'status-list-not-a-token':
     'Status List JWT verification failed: Unable to parse the JWS, a compact JWS must consist of exactly three parts',
   'status-list-lst-truncated': 'Status List JWT verification failed: The status list cannot be decompressed',
@@ -61,7 +61,17 @@ const reasons: Record<string, string> = {
     'Status List JWT verification failed: Index out of bounds: 16 is not an index of a list of 16 statuses',
 }
 
-// These share their first line, what failed is in the rest of the message or in the cause
+// These share their first line with other vectors: the issue of the error says what failed
+const issues: Record<string, { code: string; path: Array<string | number> }> = {
+  'kb-alg-none': { code: 'invalid_value', path: ['kbJwt', 'alg'] },
+  'kb-aud-array': { code: 'invalid_type', path: ['kbJwt', 'aud'] },
+  'kb-aud-missing': { code: 'missing_value', path: ['kbJwt', 'aud'] },
+  'kb-exp-string': { code: 'invalid_type', path: ['kbJwt', 'exp'] },
+  'kb-nonce-missing': { code: 'missing_value', path: ['kbJwt', 'nonce'] },
+  'kb-typ-jwt': { code: 'invalid_typ', path: ['kbJwt', 'typ'] },
+}
+
+// And these by the rest of the message or the cause
 const details: Record<string, string> = {
   'status-list-wrong-key': 'JoseSignatureVerificationError',
   'status-list-no-authority': 'JoseSignatureVerificationError',
@@ -130,6 +140,9 @@ describe('Polaris negative vectors for SD-JWT VC presentations', () => {
     )
     expect(error).toBeInstanceOf(Error)
     expect((error as Error).message.split('\n')[0]).toBe(reasons[vector.id])
+    if (issues[vector.id]) {
+      expect((error as { issues?: unknown[] }).issues).toContainEqual(expect.objectContaining(issues[vector.id]))
+    }
     if (details[vector.id]) {
       const { message, cause } = error as Error & { cause?: Error }
       expect(`${message} ${cause?.name}`).toContain(details[vector.id])

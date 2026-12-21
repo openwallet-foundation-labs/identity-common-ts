@@ -2,13 +2,7 @@ import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
 import { base64url } from '@owf/identity-common'
 import { JoseValidationError } from '@owf/jose'
-import {
-  decodeStatusListJwt,
-  StatusList,
-  StatusListError,
-  StatusListValidationError,
-  signStatusListJwt,
-} from '@owf/token-status-list'
+import { decodeStatusListJwt, StatusList, StatusListError, signStatusListJwt } from '@owf/token-status-list'
 import { type DisclosureFrame, JwtTimeClaimError, SdJwtError, SdJwtInstance } from '@sd-jwt/core'
 import { SignJWT } from 'jose'
 import { describe, expect, test, vi } from 'vitest'
@@ -668,8 +662,8 @@ describe('Revocation', () => {
     const error = await sdjwt.verify(encodedSdjwt).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(StatusListError)
     const cause = (error as { cause?: unknown }).cause
-    expect(cause).toBeInstanceOf(StatusListValidationError)
-    expect((cause as StatusListValidationError).findIssue('claim_value_mismatch')).toMatchObject({ path: ['sub'] })
+    expect(cause).toBeInstanceOf(JoseValidationError)
+    expect((cause as JoseValidationError).findIssue('claim_value_mismatch')).toMatchObject({ path: ['sub'] })
   })
 
   test('Test with a status list token whose typ header is not statuslist+jwt', async () => {
@@ -847,11 +841,15 @@ describe('Revocation', () => {
     })
 
     const error = await sdjwtWithFailingFetch.verify(encodedSdjwt).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(StatusListError)
-    expect(error).toMatchObject({ details: { uri: 'https://example.com/status-list' }, cause: fetchError })
+    expect(error).toBeInstanceOf(SdJwtError)
+    expect(error).toMatchObject({
+      code: 'STATUS_LIST_FETCH_FAILED',
+      details: { uri: 'https://example.com/status-list' },
+      cause: fetchError,
+    })
 
     const result = await sdjwtWithFailingFetch.safeVerify(encodedSdjwt)
-    expect(result.errors?.map((e) => e.code)).toEqual(['STATUS_VERIFICATION_FAILED'])
+    expect(result.errors?.map((e) => e.code)).toEqual(['STATUS_LIST_FETCH_FAILED'])
   })
 
   test('statusListJwtVerification of the instance rejects a status list token signed with the key in its jwk header', async () => {
