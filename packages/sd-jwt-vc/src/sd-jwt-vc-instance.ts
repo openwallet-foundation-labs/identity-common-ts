@@ -39,6 +39,7 @@ import {
   type SdJwtCompact,
   SdJwtError,
   SdJwtInstance,
+  type SdJwtIssueOptions,
   type SdJwtIssuePayload,
   toJwtTimeClaimError,
   unpackObj,
@@ -91,6 +92,9 @@ const PROTECTED_CLAIMS: ReadonlyArray<string> = SD_JWT_VC_NON_SELECTIVELY_DISCLO
  * a document of 1 MiB leaves room for a few embedded in `data:` URIs.
  */
 const DEFAULT_MAX_TYPE_METADATA_RESPONSE_BYTES = 1024 * 1024
+
+/** The default time after which a fetch of the status list or the type metadata is aborted. */
+const DEFAULT_FETCH_TIMEOUT_MS = 10000
 
 // Whether a value has selectively disclosable parts: an `_sd` digest list or an array element digest
 const hasSelectivelyDisclosableParts = (value: unknown): boolean => {
@@ -160,7 +164,7 @@ export class SdJwtVcInstance<
   async issue<Payload extends SdJwtIssuePayload<DecodedPayloadSchema>>(
     payload: Payload,
     disclosureFrame?: DisclosureFrame<Payload>,
-    options?: Parameters<SdJwtInstance<HeaderSchema, DecodedPayloadSchema>['issue']>[2]
+    options?: SdJwtIssueOptions<HeaderSchema>
   ): Promise<SdJwtCompact> {
     if (this.userConfig.omitTyp) {
       throw new SdJwtError(`An SD-JWT-VC must have the typ header '${this.type}', so omitTyp is not allowed`)
@@ -261,7 +265,7 @@ export class SdJwtVcInstance<
    * @returns A promise that resolves to a compact JWT.
    */
   private async statusListFetcher(uri: string): Promise<string> {
-    const { fetch, fetchLimits } = this.fetchOptions(10000)
+    const { fetch, fetchLimits } = this.fetchOptions(DEFAULT_FETCH_TIMEOUT_MS)
     const statusList = await fetchStatusList({ uri, acceptedFormats: ['jwt'], customFetcher: fetch, fetchLimits })
 
     // according to the spec the content type should be application/statuslist+jwt
@@ -597,7 +601,7 @@ export class SdJwtVcInstance<
    */
   private async fetchWithIntegrity(url: string, integrity?: string): Promise<unknown> {
     try {
-      const response = await fetchWithLimits(this.fetchOptions(this.userConfig.timeout ?? 10000), {
+      const response = await fetchWithLimits(this.fetchOptions(this.userConfig.timeout ?? DEFAULT_FETCH_TIMEOUT_MS), {
         type: 'typeMetadata',
         url,
         defaultMaxResponseBytes: DEFAULT_MAX_TYPE_METADATA_RESPONSE_BYTES,

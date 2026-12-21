@@ -23,36 +23,33 @@ yarn add @sd-jwt/core
 ## Quick Start
 
 ```typescript
-import Crypto from 'node:crypto'
-import { base64url } from '@owf/identity-common'
-import type { SignJwsCallback, VerifyJwsCallback } from '@owf/jose'
+import { digest, ES256, generateSalt } from '@owf/crypto'
+import type { Jwk, SignJwsCallback, VerifyJwsCallback } from '@owf/jose'
 import { SdJwtInstance } from '@sd-jwt/core'
 
 // Bring your own crypto. The callbacks sign and verify the exact bytes the library computed, and
 // report the public key they used, so the key can be checked against the algorithm and against `cnf`.
-const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-const publicJwk = publicKey.export({ format: 'jwk' }) as { kty: string }
+const { privateKey, publicKey } = await ES256.generateKeyPair()
+const publicJwk = publicKey as Jwk
+const sign = await ES256.getSigner(privateKey)
+const verify = await ES256.getVerifier(publicKey)
 
-const signJws: SignJwsCallback = async (_signer, { signingInputBytes }) => ({
-  signature: base64url.encode(Crypto.sign(null, signingInputBytes, privateKey)),
+const signJws: SignJwsCallback = async (_signer, { signingInput }) => ({
+  signature: await sign(signingInput),
   signerJwk: publicJwk,
 })
 
 // Resolve the key from `signer` (a jwk, x5c chain, did, ...) and decide whether it is trusted
-const verifyJws: VerifyJwsCallback = async (_signer, { signingInputBytes, signature }) =>
-  Crypto.verify(null, signingInputBytes, publicKey, base64url.decode(signature))
-    ? { verified: true, signerJwk: publicJwk }
-    : { verified: false }
+const verifyJws: VerifyJwsCallback = async (_signer, { signingInput, signature }) =>
+  (await verify(signingInput, signature)) ? { verified: true, signerJwk: publicJwk } : { verified: false }
 
 const sdjwt = new SdJwtInstance({
   signJws,
   verifyJws,
-  signAlg: 'EdDSA',
-  hasher: async (data, alg) => {
-    return new Uint8Array(Crypto.createHash(alg.replace('-', '')).update(data).digest())
-  },
+  signAlg: ES256.alg,
+  hasher: digest,
   hashAlg: 'sha-256',
-  saltGenerator: async () => Crypto.randomBytes(16).toString('base64url'),
+  saltGenerator: generateSalt,
 })
 
 // Issue
@@ -96,7 +93,7 @@ import z from 'zod'
 
 const zEmployeeClaims = z.object({ ...zSdJwtDecodedPayload.shape, employee_id: z.string() }).loose()
 
-const employees = new SdJwtInstance({ signJws, verifyJws, signAlg: 'EdDSA', hasher, saltGenerator, decodedPayloadSchema: zEmployeeClaims })
+const employees = new SdJwtInstance({ signJws, verifyJws, signAlg: ES256.alg, hasher: digest, saltGenerator: generateSalt, decodedPayloadSchema: zEmployeeClaims })
 
 const credential = await employees.issue({ employee_id: 'E-42' }, { _sd: ['employee_id'] })
 const { payload } = await employees.verify(presentation)

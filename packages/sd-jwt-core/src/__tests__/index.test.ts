@@ -1420,7 +1420,7 @@ describe('critical header parameters (RFC 7515 Section 4.1.11)', () => {
     })
     const payload = { foo: 'bar', iat: nowInSeconds() }
     const issue = (header?: Record<string, unknown>) =>
-      sdjwt.issue(payload, { _sd: ['foo'] }, { sigs: [{ signer, header }] })
+      sdjwt.issue(payload, { _sd: ['foo'] }, { signatures: [{ signer, header }] })
 
     await expect(sdjwt.verify(await issue())).resolves.toHaveProperty('payload')
     await expect(sdjwt.verify(await issue(crit))).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))

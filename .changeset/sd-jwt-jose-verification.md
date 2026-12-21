@@ -11,7 +11,7 @@ const verifyJws: VerifyJwsCallback = async (_signer, { signingInput, signature }
   (await verifier(signingInput, signature)) ? { verified: true, signerJwk: publicJwk } : { verified: false }
 ```
 
-**Breaking:** `SdJwtGeneralJsonInstance.issue` takes `{ sigs: [{ signer, header? }] }` with a `JwsSigner`, instead of a signer function, `alg` and `kid`. `issue` takes an optional `signer` too, whose `kid`, `jwk`, `x5c` or `trust_chain` is added to the header, and `present` takes one as `kb.signer`; both default to a `custom` signer with `signAlg` or `kbSignAlg`. `verify` returns the verified `signer`.
+**Breaking:** `SdJwtGeneralJsonInstance.issue` takes `{ signatures: [{ signer, header? }] }` with a `JwsSigner`, instead of `sigs` with a signer function, `alg` and `kid`. `issue` takes an optional `signer` too (`SdJwtIssueOptions`), whose `kid`, `jwk`, `x5c` or `trust_chain` is added to the header, and `present` takes one as `kb.signer`; both default to a `custom` signer with `signAlg` or `kbSignAlg`. `verify` returns the verified `signer`.
 
 **Breaking:** `Jwt`, `KbJwt`, `SdJwt`, `SdJwtInstance` and `SdJwtVcInstance` are generic over zod schemas instead of types. The JWT classes and `decodeJwt` take a `headerSchema` and `payloadSchema`, and the instances a `headerSchema` and `decodedPayloadSchema`, with which they validate and type what they issue and verify. `zSdJwtHeader`, `zSdJwtPayload`, `zSdJwtDecodedPayload`, `zKbJwtHeader`, `zKbJwtPayload`, `zSdJwtVcHeader`, `zSdJwtVcPayload` and `zSdJwtVcDecodedPayload` are exported to compose them from.
 

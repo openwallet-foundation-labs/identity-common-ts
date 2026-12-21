@@ -1,18 +1,19 @@
-import type { VerifyJwsCallback } from '@owf/jose'
+import { isSameJwk, type VerifyJwsCallback } from '@owf/jose'
 import type { DisclosureFrame } from '@sd-jwt/core'
 import { SdJwtInstance } from '@sd-jwt/core'
 import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
 
 ;(async () => {
-  const { signJws, verifyJws } = await createSignerVerifier()
+  const { signJws, verifyJws, publicJwk } = await createSignerVerifier()
+  const untrustedIssuer = await createSignerVerifier()
 
-  // 1. The keys of the issuers you trust, identified by their key id
-  const trustAnchors = ['trusted-issuer']
+  // 1. The keys of the issuers you trust
+  const trustedKeys = [publicJwk]
 
   // 2. Create a verify callback that decides whether the issuer is trusted, before verifying the signature.
-  // The signer is established from the header of the JWT, so it carries the `kid` the issuer signed with.
+  // The signer is established from the header of the JWT, so it carries the `jwk` the issuer signed with.
   const trustListVerifyJws: VerifyJwsCallback = async (signer, options) => {
-    if (!signer.kid || !trustAnchors.includes(signer.kid)) {
+    if (signer.method !== 'jwk' || !trustedKeys.some((trustedKey) => isSameJwk(trustedKey, signer.publicJwk))) {
       return { verified: false }
     }
     return verifyJws(signer, options)
@@ -41,7 +42,7 @@ import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
   }
 
   // Issue a signed JWT credential with the specified claims and disclosures
-  // The `kid` in the header identifies the key of the issuer
+  // The `jwk` signer adds the key of the issuer to the header
   // Return a Encoded SD JWT. Issuer send the credential to the holder
   const credential = await sdjwt.issue(
     {
@@ -50,7 +51,7 @@ import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
       ...claims,
     },
     disclosureFrame,
-    { header: { kid: 'trusted-issuer' } }
+    { signer: { method: 'jwk', publicJwk, alg: ES256.alg } }
   )
 
   // Holder Receive the credential from the issuer and validate it
@@ -76,6 +77,13 @@ import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
   console.log(verified)
 
   // A credential from an issuer that is not in the trust list is rejected
-  const untrusted = await sdjwt.issue(claims, disclosureFrame, { header: { kid: 'unknown-issuer' } })
+  const untrustedSdJwt = new SdJwtInstance({
+    signJws: untrustedIssuer.signJws,
+    hasher: digest,
+    saltGenerator: generateSalt,
+  })
+  const untrusted = await untrustedSdJwt.issue(claims, disclosureFrame, {
+    signer: { method: 'jwk', publicJwk: untrustedIssuer.publicJwk, alg: ES256.alg },
+  })
   await sdjwt.verify(untrusted).catch((error) => console.log('untrusted issuer rejected:', error.message))
 })()

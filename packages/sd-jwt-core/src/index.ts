@@ -106,6 +106,18 @@ export type SdJwtInstanceOptions<
   decodedPayloadSchema?: DecodedPayloadSchema
 }
 
+/** The options of {@link SdJwtInstance.issue}. */
+export type SdJwtIssueOptions<HeaderSchema extends BaseSchema> = {
+  /** Header parameters to add to the header of the issuer-signed JWT. */
+  header?: Partial<z.input<HeaderSchema>>
+
+  /**
+   * The signer. The header parameters that identify it — `kid`, `jwk`, `x5c`, `trust_chain` — are
+   * added to the header. Defaults to a `custom` signer with `signAlg`.
+   */
+  signer?: JwsSigner
+}
+
 /** The claims that can be issued for the decoded payload schema of an instance. */
 export type SdJwtIssuePayload<DecodedPayloadSchema extends BaseSchema> =
   // A schema typed as any schema — `BaseSchema` itself — has an `any` input, which would make the
@@ -628,16 +640,7 @@ export class SdJwtInstance<
   public async issue<Payload extends SdJwtIssuePayload<DecodedPayloadSchema>>(
     payload: Payload,
     disclosureFrame?: DisclosureFrame<Payload>,
-    options?: {
-      /** Header parameters to add to the header of the issuer-signed JWT. */
-      header?: Partial<z.input<HeaderSchema>>
-
-      /**
-       * The signer. The header parameters that identify it — `kid`, `jwk`, `x5c`, `trust_chain` — are
-       * added to the header. Defaults to a `custom` signer with `signAlg`.
-       */
-      signer?: JwsSigner
-    }
+    options?: SdJwtIssueOptions<HeaderSchema>
   ): Promise<SdJwtCompact> {
     const hasher = this.requireHasher()
 
@@ -1076,7 +1079,8 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
     payload: Payload,
     disclosureFrame: DisclosureFrame<Payload> | undefined,
     options: {
-      sigs: Array<GeneralJsonSignerOptions> // multiple signers for the credential
+      /** The signatures over the credential, one per signer. */
+      signatures: Array<GeneralJsonSignerOptions>
     }
   ): Promise<GeneralJson> {
     const hasher = this.requireHasher()
@@ -1085,7 +1089,7 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
       throw new SdJwtError('SaltGenerator not found')
     }
     const signJws = this.requireSignJws()
-    if (options.sigs.length === 0) {
+    if (options.signatures.length === 0) {
       throw new SdJwtError('At least one signature is required')
     }
 
@@ -1109,7 +1113,7 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
     // Every signature is created as a compact JWT over the same payload, which serializes the payload
     // the same way each time, and then split into the parts of the general JSON serialization.
     const signed = await Promise.all(
-      options.sigs.map(async ({ signer, header }) => {
+      options.signatures.map(async ({ signer, header }) => {
         const jwt = new Jwt<typeof zSdJwtHeader, typeof zSdJwtPayload>({
           header: { typ: this.type, ...jwsHeaderFromSigner(signer), ...header },
           payload: jwtPayload,
