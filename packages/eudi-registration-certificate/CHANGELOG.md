@@ -1,5 +1,49 @@
 # @owf/eudi-registration-certificate
 
+## 0.9.0
+
+### Minor Changes
+
+- a301134: Every error class takes its options the same way: `new FooError(message, { details, cause, issues })`. `IdentityError` keeps them, so no error class declares them itself, and its message defaults to the name of the class. For `Oauth2Error` and `Openid4vciError` that replaces `Unknown error occurred.`, and for `OpenidFederationError` an empty message. `IdentityError` is typed by its `Issue` type parameter, its message lists the errors among the issues, and `findIssue(code)` moved to it from `ValidationError`.
+  
+  `X509Error`, and the `StatusListError` of a status list CWT that does not decode or verify, have the error they were thrown for as `cause` instead of as `details`.
+  
+  **Breaking:** `IdentityError`, `IdentityCommonError`, `CryptoError`, `X509Error`, `StatusListError`, `AccessCertificateError`, `SchemaMetaError`, `JadesError` and `LoteError` take `details` as an option: `new X509Error(message, { details })` instead of `new X509Error(message, details)`. `PolicyValidationError` and `PolicyOperatorMergeError` take `{ details }` too. `ValidationError` and `CwtClaimVerificationError` take their issues as an option: `new ValidationError(message, { issues })` instead of `new ValidationError(message, issues)`. The `ErrorClass` of `parseWithErrorHandling` gets them the same way. `OpenidFederationError` takes `{ cause }` as its third argument instead of the cause itself.
+- 5310b14: The validate and parse functions, `decodeRegistrationCertificateJwt` and `decodeRegistrationCertificateCwt` accept `{ skipAccessCertificateBinding: true }` in place of `{ accessCertificateSub }`, to validate a registration certificate before its access certificate is known.
+  
+  **Breaking:** functions that took `accessCertificateSub` as their last argument take `{ accessCertificateSub }` instead.
+- 1c36ed7: A failed fetch of an external resource is reported with the new validation code `fetch_failed`. Its context has the `type` of resource, the `url` and the `failure` (`request`, `status`, `too_large` or `content_type`). Its message includes the reason, e.g. `fetch failed (getaddrinfo ENOTFOUND example.org)`, but not the `url`.
+  
+  - `fetchStatusList` and `IdentifierListCwt.fetch` throw an error with this issue, and a failed mdoc status check has it in its `issues`.
+  - SD-JWT VC verification reports it as `STATUS_LIST_FETCH_FAILED` instead of `STATUS_VERIFICATION_FAILED`.
+  - `errorMessageWithCause` gives the message of an error with that of its `cause`.
+  - `isFetchFailedRequestError` tells whether an error of `fetchWithLimits` or `fetchAndParse` is for a request that failed, e.g. on DNS or the connection, rather than for the response it got.
+  
+  **Breaking:** `fetchWithLimits`, `fetchAndParse` and the `@openid4vc/utils` fetchers throw an `IdentityCommonError` with the `fetch` error as `cause`, instead of that error or a `FetchError`. `fetchStatusList` throws a `StatusListValidationError` instead of a `StatusListError`. The registration certificate code `status_list_unavailable` is now `fetch_failed`. Check for it with `findIssue('fetch_failed')`.
+
+### Patch Changes
+
+- 6306cd1: Registration certificates with `idx` and `uri` directly in `status`, as ETSI TS 119 475 GEN-6.2.6.1-04 places them, are accepted. `zStatus` reads them as `status.status_list`, the shape of the Annex C example and the Token Status List, so `verifyRegistrationCertificateStatus` and the parsed payload are unchanged. Before, such a certificate failed with `status.status_list: expected object`.
+- bdc10bd: The new `checkProvidedAttestations` checks the credential configurations an OpenID4VCI issuer offers against the `provides_attestations` of its registration certificate (ETSI TS 119 475 Table 8), as `checkOverAsking` checks an OpenID4VP request against its `credentials`. It reports each offered credential whose `format` and `vct`, `doctype` or `credential_definition.type` no registered attestation covers, with the code `attestation_not_registered`.
+- Updated dependencies [a301134]
+- Updated dependencies [1e3c45b]
+- Updated dependencies [45f5f77]
+- Updated dependencies [9529d14]
+- Updated dependencies [a3ba6c2]
+- Updated dependencies [d31460d]
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [d9aa2eb]
+- Updated dependencies [d31460d]
+  - @owf/identity-common@0.12.0
+  - @owf/crypto@0.12.0
+  - @owf/token-status-list@0.12.0
+  - @owf/eudi-jades@0.9.0
+  - @owf/cose@0.12.0
+  - @owf/jose@0.12.0
+  - dcql@6.0.0
+
 ## 0.8.0
 
 ### Patch Changes
