@@ -109,13 +109,14 @@ const verify = async (vector: Vector) => {
     hasher: digest,
     // The issuer key of the settings, whatever the header names
     verifyJws: (_signer, input) => verifyEs256(issuerJwk, input),
-    // The key of the `cnf` claim
-    verifyKbJws: (signer, input) =>
-      signer.method === 'jwk' ? verifyEs256(signer.publicJwk, input) : { verified: false },
+    keyBinding: {
+      // The key of the `cnf` claim
+      verifyJws: (signer, input) =>
+        signer.method === 'jwk' ? verifyEs256(signer.publicJwk, input) : { verified: false },
+    },
   })
   return sdJwtVc.verify(vector.presentation, {
-    keyBindingNonce: settings.nonce,
-    expectedKeyBindingAudience: settings.audience,
+    keyBinding: { nonce: settings.nonce, expectedAudience: settings.audience },
     expectedVct: settings.vct,
     currentDate: settings.now,
     skewSeconds: settings.max_skew_seconds,

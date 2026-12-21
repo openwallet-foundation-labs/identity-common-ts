@@ -3,7 +3,7 @@
 '@sd-jwt/sd-jwt-vc': minor
 ---
 
-**Breaking:** SD-JWTs are signed and verified through `@owf/jose`. The `signer`, `verifier`, `kbSigner`, `kbVerifier` and `statusVerifier` options are replaced by the `SignJwsCallback` and `VerifyJwsCallback` options `signJws` and `verifyJws`, with `signKbJws`, `verifyKbJws` and `verifyStatusJws` to use other callbacks for the key binding JWT and the Status List Token. The callbacks sign or verify the signing input and report the public key they used, so a string signer and verifier can be wrapped:
+**Breaking:** SD-JWTs are signed and verified through `@owf/jose`. The `signer`, `verifier`, `kbSigner`, `kbVerifier` and `statusVerifier` options are replaced by the `SignJwsCallback` and `VerifyJwsCallback` options `signJws` and `verifyJws`, with `keyBinding.signJws`, `keyBinding.verifyJws` and `status.verifyJws` to use other callbacks for the key binding JWT and the Status List Token. The callbacks sign or verify the signing input and report the public key they used, so a string signer and verifier can be wrapped:
 
 ```ts
 const signJws: SignJwsCallback = async (_signer, { signingInput }) => ({ signature: await signer(signingInput), signerJwk: publicJwk })
@@ -11,7 +11,7 @@ const verifyJws: VerifyJwsCallback = async (_signer, { signingInput, signature }
   (await verifier(signingInput, signature)) ? { verified: true, signerJwk: publicJwk } : { verified: false }
 ```
 
-**Breaking:** `SdJwtGeneralJsonInstance.issue` takes `{ signatures: [{ signer, header? }] }` with a `JwsSigner`, instead of `sigs` with a signer function, `alg` and `kid`. `issue` takes an optional `signer` too (`SdJwtIssueOptions`), whose `kid`, `jwk`, `x5c` or `trust_chain` is added to the header, and `present` takes one as `kb.signer`; both default to a `custom` signer with `signAlg` or `kbSignAlg`. `verify` returns the verified `signer`.
+**Breaking:** `SdJwtGeneralJsonInstance.issue` takes `{ signatures: [{ signer, header? }] }` with a `JwsSigner`, instead of `sigs` with a signer function, `alg` and `kid`. `issue` takes an optional `signer` too (`SdJwtIssueOptions`), whose `kid`, `jwk`, `x5c` or `trust_chain` is added to the header, and `present` takes one as `kb.signer`; both default to a `custom` signer with `signAlg` or `keyBinding.signAlg`. `verify` returns the verified `signer`.
 
 **Breaking:** `Jwt`, `KbJwt`, `SdJwt`, `SdJwtInstance` and `SdJwtVcInstance` are generic over zod schemas instead of types. The JWT classes and `decodeJwt` take a `headerSchema` and `payloadSchema`, and the instances a `headerSchema` and `decodedPayloadSchema`, with which they validate and type what they issue and verify. `zSdJwtHeader`, `zSdJwtPayload`, `zSdJwtDecodedPayload`, `zKbJwtHeader`, `zKbJwtPayload`, `zSdJwtVcHeader`, `zSdJwtVcPayload` and `zSdJwtVcDecodedPayload` are exported to compose them from.
 
@@ -19,7 +19,14 @@ const verifyJws: VerifyJwsCallback = async (_signer, { signingInput, signature }
 
 **Breaking:** the `Signer`, `SignerSync`, `Verifier`, `VerifierSync`, `KbVerifier` and `JwtPayload` types, `validateJwtPayload` (use `verifyJwtClaims` of `@owf/jose`) and the `skipJwtClaimValidation` option are removed, and `VerifierOptions` no longer accepts arbitrary options. `Jwt.sign`, `Jwt.verify`, `KbJwt.verifyKb` and `GeneralJson.addSignature` take the `@owf/jose` callbacks in an options object. `Jwt.verify` takes the options of `verifyJwt` of `@owf/jose`, such as `now` instead of `currentDate`, with its 30 second default clock skew, and the `Jwt` constructor no longer takes `signature` or `encoded`.
 
-**Breaking:** `SdJwtVcInstance` and `SdJwtVcConfig` no longer take a type parameter for custom verification options, as `verifyStatusJws` does not get the verification options: pass the key of the status list issuer to `verify` as `statusListJwtVerification: { signer }` instead.
+**Breaking:** the options of the key binding JWT and the Status List Token are grouped in `keyBinding` and `status`:
+
+- `kbSignAlg` → `keyBinding.signAlg`
+- `keyBindingNonce` → `keyBinding.nonce`, `expectedKeyBindingAudience` → `keyBinding.expectedAudience`, `keyBindingMaxAgeSeconds` → `keyBinding.maxAgeSeconds` and `allowedKeyBindingAlgorithms` → `keyBinding.allowedAlgorithms` of `verify` and `safeVerify`
+- `statusListFetcher` → `status.fetchStatusList`, `statusValidator` → `status.validate` and `maxStatusListDecompressedBytes` → `status.maxDecompressedBytes` of `SdJwtVcConfig`
+- `disableStatusVerification` of `verify` → `status.disableValidation` of `SdJwtVcInstance.verify`
+
+**Breaking:** `SdJwtVcInstance` and `SdJwtVcConfig` no longer take a type parameter for custom verification options, as `status.verifyJws` does not get the verification options: pass the key of the status list issuer to `verify` as `status: { signer }` instead.
 
 Verification is stricter:
 

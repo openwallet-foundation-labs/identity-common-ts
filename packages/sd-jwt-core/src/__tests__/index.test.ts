@@ -74,9 +74,7 @@ const createKeyBoundPresentation = async (settings?: {
     verifyJws: issuer.verifyJws,
     hasher: digest,
     saltGenerator: generateSalt,
-    signKbJws: holder.signJws,
-    verifyKbJws: holder.verifyJws,
-    kbSignAlg: algorithm,
+    keyBinding: { signJws: holder.signJws, verifyJws: holder.verifyJws, signAlg: algorithm },
   })
   const now = nowInSeconds()
   const credential = await sdjwt.issue({
@@ -100,8 +98,8 @@ const createKeyBoundPresentation = async (settings?: {
       },
     }
   )
-  const options: VerifierOptions = { currentDate: now, keyBindingNonce: 'nonce' }
-  return { sdjwt, presentation, options, verifyJws: issuer.verifyJws, verifyKbJws: holder.verifyJws }
+  const options: VerifierOptions = { currentDate: now, keyBinding: { nonce: 'nonce' } }
+  return { sdjwt, presentation, options, verifyJws: issuer.verifyJws, verifyKeyBindingJws: holder.verifyJws }
 }
 
 describe('index', () => {
@@ -118,8 +116,7 @@ describe('index', () => {
       verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
-      signKbJws: signJws,
-      kbSignAlg: 'EdDSA',
+      keyBinding: { signJws, signAlg: 'EdDSA' },
     })
     const credential = await sdjwt.issue(credentialClaims(), {
       _sd: ['foo'],
@@ -222,9 +219,7 @@ describe('index', () => {
       verifyJws: issuer.verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
-      signKbJws: holder.signJws,
-      verifyKbJws: failedVerifyJws,
-      kbSignAlg: 'EdDSA',
+      keyBinding: { signJws: holder.signJws, verifyJws: failedVerifyJws, signAlg: 'EdDSA' },
     })
 
     const credential = await sdjwt.issue(
@@ -248,7 +243,7 @@ describe('index', () => {
       }
     )
 
-    await expect(sdjwt.verify(presentation, { keyBindingNonce: '342' })).rejects.toThrow(
+    await expect(sdjwt.verify(presentation, { keyBinding: { nonce: '342' } })).rejects.toThrow(
       'Verify Error: Invalid Key Binding JWT.'
     )
   })
@@ -263,8 +258,7 @@ describe('index', () => {
       verifyJws: issuer.verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
-      signKbJws: holder.signJws,
-      verifyKbJws: holder.verifyJws,
+      keyBinding: { signJws: holder.signJws, verifyJws: holder.verifyJws },
     })
     const credential = await sdjwt.issue(
       {
@@ -296,7 +290,7 @@ describe('index', () => {
 
     const results = await sdjwt.verify(presentation, {
       requiredClaimKeys: ['foo'],
-      keyBindingNonce: '342',
+      keyBinding: { nonce: '342' },
     })
     expect(results).toBeDefined()
     expect(results.kb?.signer).toEqual(expect.objectContaining({ publicJwk: holder.publicJwk }))
@@ -312,9 +306,7 @@ describe('index', () => {
       verifyJws: issuer.verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
-      signKbJws: holder.signJws,
-      verifyKbJws: holder.verifyJws,
-      kbSignAlg: 'EdDSA',
+      keyBinding: { signJws: holder.signJws, verifyJws: holder.verifyJws, signAlg: 'EdDSA' },
     })
 
     const now = nowInSeconds()
@@ -345,7 +337,7 @@ describe('index', () => {
 
     const verification = sdjwt.verify(presentation, {
       requiredClaimKeys: ['foo'],
-      keyBindingNonce: '342',
+      keyBinding: { nonce: '342' },
     })
     await expect(verification).rejects.toThrow(`The 'exp' claim`)
     await expect(verification).rejects.toMatchObject({
@@ -354,7 +346,7 @@ describe('index', () => {
     })
 
     // safeVerify reports the time check's own code rather than an invalid key binding signature
-    const result = await sdjwt.safeVerify(presentation, { keyBindingNonce: '342' })
+    const result = await sdjwt.safeVerify(presentation, { keyBinding: { nonce: '342' } })
     expect(result.success).toBe(false)
     expect(result.errors?.map((e) => e.code)).toEqual(['KEY_BINDING_JWT_EXPIRED'])
   })
@@ -369,9 +361,7 @@ describe('index', () => {
       verifyJws: issuer.verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
-      signKbJws: holder.signJws,
-      verifyKbJws: holder.verifyJws,
-      kbSignAlg: 'EdDSA',
+      keyBinding: { signJws: holder.signJws, verifyJws: holder.verifyJws, signAlg: 'EdDSA' },
     })
 
     const now = nowInSeconds()
@@ -401,7 +391,7 @@ describe('index', () => {
 
     const results = await sdjwt.verify(presentation, {
       requiredClaimKeys: ['foo'],
-      keyBindingNonce: '342',
+      keyBinding: { nonce: '342' },
     })
     expect(results.kb).toBeDefined()
   })
@@ -467,7 +457,7 @@ describe('index', () => {
       hasher: digest,
       saltGenerator: generateSalt,
       signAlg: 'EdDSA',
-      kbSignAlg: 'EdDSA',
+      keyBinding: { signAlg: 'EdDSA' },
     })
 
     const credential = await sdjwt.issue(credentialClaims(), {
@@ -504,11 +494,11 @@ describe('index', () => {
       _sd: ['foo'],
     })
 
-    // `signKbJws` defaults to `signJws`, so a holder without either cannot sign a key binding JWT
+    // `keyBinding.signJws` defaults to `signJws`, so a holder without either cannot sign a key binding JWT
     const holder = new SdJwtInstance({
       verifyJws,
       hasher: digest,
-      kbSignAlg: 'EdDSA',
+      keyBinding: { signAlg: 'EdDSA' },
     })
     await expect(
       holder.present(
@@ -527,14 +517,14 @@ describe('index', () => {
     ).rejects.toThrow('Key Binding Signer not found')
   })
 
-  test('kbSignAlg not found', async () => {
+  test('keyBinding.signAlg not found', async () => {
     const { signJws, verifyJws } = createTestKey()
     const sdjwt = new SdJwtInstance({
       signJws,
       verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
-      signKbJws: signJws,
+      keyBinding: { signJws },
       signAlg: 'EdDSA',
     })
 
@@ -556,6 +546,27 @@ describe('index', () => {
       }
     )
     await expect(presentation).rejects.toThrow('Key Binding sign algorithm not specified')
+  })
+
+  test('config applies the keyBinding options over those of the instance', async () => {
+    const { signJws, verifyJws } = createTestKey()
+    const sdjwt = new SdJwtInstance({
+      signJws,
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      signAlg: 'EdDSA',
+      keyBinding: { signAlg: 'EdDSA' },
+    })
+    sdjwt.config({ keyBinding: { signJws } })
+
+    const credential = await sdjwt.issue(credentialClaims(), { _sd: ['foo'] })
+    const presentation = await sdjwt.present(
+      credential,
+      { foo: true },
+      { kb: { payload: { aud: '1', iat: 1, nonce: '342' } } }
+    )
+    expect(presentation.endsWith('~')).toBe(false)
   })
 
   test('hasher is not found', async () => {
@@ -597,11 +608,10 @@ describe('index', () => {
     const { signJws } = createTestKey()
     const sdjwt = new SdJwtInstance({
       signJws,
-      signKbJws: signJws,
       hasher: digest,
       saltGenerator: generateSalt,
       signAlg: 'EdDSA',
-      kbSignAlg: 'EdDSA',
+      keyBinding: { signJws, signAlg: 'EdDSA' },
     })
     const credential = await sdjwt.issue(credentialClaims(), {
       _sd: ['foo'],
@@ -642,7 +652,7 @@ describe('index', () => {
     const sdjwt = new SdJwtInstance({
       hasher: digest,
       verifyJws: createEs256Verifier(publicKeyExampleJwt),
-      verifyKbJws: createEs256Verifier(kbPubkey),
+      keyBinding: { verifyJws: createEs256Verifier(kbPubkey) },
     })
 
     const decode = await sdjwt.verify(encodedJwt)
@@ -783,7 +793,7 @@ describe('index', () => {
     const keyBindingResult = await new SdJwtInstance({
       hasher: digest,
       verifyJws,
-      verifyKbJws: throwingVerifyJws,
+      keyBinding: { verifyJws: throwingVerifyJws },
     }).safeVerify(presentation, options)
     expect(keyBindingResult.errors?.map((e) => e.code)).toEqual(['UNKNOWN_ERROR'])
 
@@ -806,7 +816,7 @@ describe('index', () => {
       verifyJws: issuer.verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
-      verifyKbJws: holder.verifyJws,
+      keyBinding: { verifyJws: holder.verifyJws },
     })
     const now = nowInSeconds()
     const credential = await sdjwt.issue({ foo: 'bar', iat: now, cnf: { jwk: holder.publicJwk } }, { _sd: ['foo'] })
@@ -817,10 +827,10 @@ describe('index', () => {
     }).sign({ signJws: holder.signJws, signer: { method: 'custom', alg: 'EdDSA' } })
     const presentation = `${credential}${kbJwt}`
 
-    await expect(sdjwt.verify(presentation, { keyBindingNonce: 'nonce' })).rejects.toEqual(
+    await expect(sdjwt.verify(presentation, { keyBinding: { nonce: 'nonce' } })).rejects.toEqual(
       validationIssue(['kbJwt', 'typ'], 'invalid_typ')
     )
-    const result = await sdjwt.safeVerify(presentation, { keyBindingNonce: 'nonce' })
+    const result = await sdjwt.safeVerify(presentation, { keyBinding: { nonce: 'nonce' } })
     expect(result.errors?.map((e) => e.code)).toEqual(['KEY_BINDING_SIGNATURE_INVALID'])
   })
 
@@ -849,9 +859,7 @@ describe('index', () => {
       verifyJws: issuer.verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
-      signKbJws: holder.signJws,
-      verifyKbJws: holder.verifyJws,
-      kbSignAlg: 'EdDSA',
+      keyBinding: { signJws: holder.signJws, verifyJws: holder.verifyJws, signAlg: 'EdDSA' },
     })
     const now = nowInSeconds()
     const credential = await sdjwt.issue({ a: 1, b: 2, iat: now, cnf: { jwk: holder.publicJwk } }, { _sd: ['a', 'b'] })
@@ -864,8 +872,10 @@ describe('index', () => {
     const [jwt, first, , kbJwt] = presentation.split('~')
     const dropped = [jwt, first, kbJwt].join('~')
 
-    await expect(sdjwt.safeVerify(presentation, { keyBindingNonce: 'nonce' })).resolves.toMatchObject({ success: true })
-    const result = await sdjwt.safeVerify(dropped, { keyBindingNonce: 'nonce' })
+    await expect(sdjwt.safeVerify(presentation, { keyBinding: { nonce: 'nonce' } })).resolves.toMatchObject({
+      success: true,
+    })
+    const result = await sdjwt.safeVerify(dropped, { keyBinding: { nonce: 'nonce' } })
     expect(result.errors?.map((e) => e.code)).toEqual(['KEY_BINDING_SD_HASH_INVALID'])
   })
 
@@ -878,9 +888,7 @@ describe('index', () => {
       verifyJws: issuer.verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
-      signKbJws: holder.signJws,
-      verifyKbJws: holder.verifyJws,
-      kbSignAlg: 'EdDSA',
+      keyBinding: { signJws: holder.signJws, verifyJws: holder.verifyJws, signAlg: 'EdDSA' },
     })
     const now = nowInSeconds()
     const present = async (jwk: Jwk) => {
@@ -889,10 +897,12 @@ describe('index', () => {
       return sdjwt.present(credential, { foo: true }, { kb: { payload: { iat: now, aud: 'aud', nonce: 'nonce' } } })
     }
 
-    const bound = await sdjwt.safeVerify(await present(holder.publicJwk), { keyBindingNonce: 'nonce' })
+    const bound = await sdjwt.safeVerify(await present(holder.publicJwk), { keyBinding: { nonce: 'nonce' } })
     expect(bound.success).toBe(true)
 
-    const otherKey = await sdjwt.safeVerify(await present(createTestKey().publicJwk), { keyBindingNonce: 'nonce' })
+    const otherKey = await sdjwt.safeVerify(await present(createTestKey().publicJwk), {
+      keyBinding: { nonce: 'nonce' },
+    })
     expect(otherKey.errors?.map((e) => e.code)).toEqual(['KEY_BINDING_SIGNATURE_INVALID'])
   })
 
@@ -1154,13 +1164,17 @@ describe('index', () => {
 
   describe('issuer options on key-bound presentations', () => {
     const expectKeyBoundVerification = async (expected: VerifierOptions) => {
-      const { sdjwt, presentation, options, verifyJws, verifyKbJws } = await createKeyBoundPresentation()
+      const { sdjwt, presentation, options, verifyJws, verifyKeyBindingJws } = await createKeyBoundPresentation()
       const verificationOptions = { ...options, ...expected }
 
       await expect(sdjwt.verify(presentation, verificationOptions)).resolves.toHaveProperty('kb')
       await expect(sdjwt.safeVerify(presentation, verificationOptions)).resolves.toMatchObject({ success: true })
 
-      const general = new SdJwtGeneralJsonInstance<SdJwtPayload>({ verifyJws, verifyKbJws, hasher: digest })
+      const general = new SdJwtGeneralJsonInstance<SdJwtPayload>({
+        verifyJws,
+        keyBinding: { verifyJws: verifyKeyBindingJws },
+        hasher: digest,
+      })
       await expect(general.verify(sdjwt.toGeneralJson(presentation), verificationOptions)).resolves.toHaveProperty('kb')
     }
 
@@ -1188,8 +1202,12 @@ describe('index', () => {
     })
 
     test('General JSON verification accepts matching issuer with key binding', async () => {
-      const { sdjwt, presentation, options, verifyJws, verifyKbJws } = await createKeyBoundPresentation()
-      const general = new SdJwtGeneralJsonInstance<SdJwtPayload>({ verifyJws, verifyKbJws, hasher: digest })
+      const { sdjwt, presentation, options, verifyJws, verifyKeyBindingJws } = await createKeyBoundPresentation()
+      const general = new SdJwtGeneralJsonInstance<SdJwtPayload>({
+        verifyJws,
+        keyBinding: { verifyJws: verifyKeyBindingJws },
+        hasher: digest,
+      })
       await expect(
         general.verify(sdjwt.toGeneralJson(presentation), { ...options, expectedIssuer: 'Issuer' })
       ).resolves.toHaveProperty('kb')
@@ -1247,13 +1265,17 @@ describe('index', () => {
       )
     })
 
-    test('uses credential maxAgeSeconds independently of keyBindingMaxAgeSeconds', async () => {
+    test('uses credential maxAgeSeconds independently of keyBinding.maxAgeSeconds', async () => {
       const now = nowInSeconds()
       const { sdjwt, presentation, options } = await createKeyBoundPresentation({
         credentialIat: now - 10,
         keyBindingIat: now - 200,
       })
-      const verificationOptions = { ...options, maxAgeSeconds: 60, keyBindingMaxAgeSeconds: 300 }
+      const verificationOptions = {
+        ...options,
+        maxAgeSeconds: 60,
+        keyBinding: { ...options.keyBinding, maxAgeSeconds: 300 },
+      }
 
       await expect(sdjwt.verify(presentation, verificationOptions)).resolves.toHaveProperty('kb')
       await expect(sdjwt.safeVerify(presentation, verificationOptions)).resolves.toMatchObject({ success: true })
@@ -1265,7 +1287,11 @@ describe('index', () => {
         keyBindingIat: now - 200,
       })
 
-      const verification = sdjwt.verify(presentation, { ...options, maxAgeSeconds: 3600, keyBindingMaxAgeSeconds: 60 })
+      const verification = sdjwt.verify(presentation, {
+        ...options,
+        maxAgeSeconds: 3600,
+        keyBinding: { ...options.keyBinding, maxAgeSeconds: 60 },
+      })
       await expect(verification).rejects.toBeInstanceOf(JwtTimeClaimError)
       await expect(verification).rejects.toMatchObject({
         code: 'KEY_BINDING_JWT_TOO_OLD',
@@ -1279,7 +1305,7 @@ describe('index', () => {
         sdjwt.verify(presentation, {
           ...options,
           expectedAudience: 'credential-audience',
-          expectedKeyBindingAudience: 'key-binding-audience',
+          keyBinding: { ...options.keyBinding, expectedAudience: 'key-binding-audience' },
         })
       ).resolves.toHaveProperty('kb')
     })
@@ -1290,7 +1316,7 @@ describe('index', () => {
         sdjwt.verify(presentation, {
           ...options,
           expectedAudience: 'credential-audience',
-          expectedKeyBindingAudience: 'other-audience',
+          keyBinding: { ...options.keyBinding, expectedAudience: 'other-audience' },
         })
       ).rejects.toMatchObject({
         message: expect.stringContaining('Verify Error: Invalid Key Binding JWT.'),
@@ -1313,30 +1339,30 @@ describe('index', () => {
       ).resolves.toHaveProperty('kb')
     })
 
-    test('applies allowedKeyBindingAlgorithms to the key binding JWT', async () => {
+    test('applies keyBinding.allowedAlgorithms to the key binding JWT', async () => {
       const { sdjwt, presentation, options } = await createKeyBoundPresentation({ keyBindingAlgorithm: 'ES256' })
       await expect(
         sdjwt.verify(presentation, {
           ...options,
           allowedIssuerAlgorithms: ['EdDSA'],
-          allowedKeyBindingAlgorithms: ['ES256'],
+          keyBinding: { ...options.keyBinding, allowedAlgorithms: ['ES256'] },
         })
       ).resolves.toHaveProperty('kb')
       await expect(
         sdjwt.verify(presentation, {
           ...options,
           allowedIssuerAlgorithms: ['EdDSA'],
-          allowedKeyBindingAlgorithms: ['EdDSA'],
+          keyBinding: { ...options.keyBinding, allowedAlgorithms: ['EdDSA'] },
         })
       ).rejects.toThrow(
         "Verify Error: Invalid Key Binding JWT. The JWS uses alg 'ES256', but the allowed algorithms are 'EdDSA'."
       )
     })
 
-    test('does not apply allowedKeyBindingAlgorithms to the issuer-signed JWT', async () => {
+    test('does not apply keyBinding.allowedAlgorithms to the issuer-signed JWT', async () => {
       const { sdjwt, presentation, options } = await createKeyBoundPresentation({ keyBindingAlgorithm: 'ES256' })
       await expect(
-        sdjwt.verify(presentation, { ...options, allowedKeyBindingAlgorithms: ['ES256'] })
+        sdjwt.verify(presentation, { ...options, keyBinding: { ...options.keyBinding, allowedAlgorithms: ['ES256'] } })
       ).resolves.toHaveProperty('kb')
     })
   })
@@ -1386,7 +1412,7 @@ describe('critical header parameters (RFC 7515 Section 4.1.11)', () => {
       verifyJws: issuer.verifyJws,
       hasher: digest,
       saltGenerator: generateSalt,
-      verifyKbJws: holder.verifyJws,
+      keyBinding: { verifyJws: holder.verifyJws },
     })
     const now = nowInSeconds()
     const credential = await sdjwt.issue({ foo: 'bar', iat: now, cnf: { jwk: holder.publicJwk } }, { _sd: ['foo'] })
@@ -1399,13 +1425,13 @@ describe('critical header parameters (RFC 7515 Section 4.1.11)', () => {
       return `${credential}${await kbJwt.sign({ signJws: holder.signJws, signer: { method: 'custom', alg: 'EdDSA' } })}`
     }
 
-    await expect(sdjwt.verify(await present({}), { keyBindingNonce: 'nonce' })).resolves.toHaveProperty('kb')
+    await expect(sdjwt.verify(await present({}), { keyBinding: { nonce: 'nonce' } })).resolves.toHaveProperty('kb')
 
     const presentation = await present(crit)
-    await expect(sdjwt.verify(presentation, { keyBindingNonce: 'nonce' })).rejects.toEqual(
+    await expect(sdjwt.verify(presentation, { keyBinding: { nonce: 'nonce' } })).rejects.toEqual(
       validationIssue(['crit', 0], 'unsupported_crit')
     )
-    const result = await sdjwt.safeVerify(presentation, { keyBindingNonce: 'nonce' })
+    const result = await sdjwt.safeVerify(presentation, { keyBinding: { nonce: 'nonce' } })
     expect(result.success).toBe(false)
     expect(result.errors?.map((e) => e.code)).toEqual(['KEY_BINDING_SIGNATURE_INVALID'])
   })

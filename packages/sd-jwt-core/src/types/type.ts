@@ -80,35 +80,32 @@ export type SdJwtConfig = {
   /** Verifies the issuer-signed JWT, and decides whether the issuer's key is trusted. */
   verifyJws?: VerifyJwsCallback
 
-  /**
-   * Signs the key binding JWT. The signer is passed to `present`, or is a `custom` signer with
-   * `kbSignAlg` when none is passed.
-   *
-   * @default signJws
-   */
-  signKbJws?: SignJwsCallback
+  /** How the key binding JWT is signed and verified. */
+  keyBinding?: {
+    /**
+     * Signs the key binding JWT, with the signer passed to `present`.
+     *
+     * @default signJws
+     */
+    signJws?: SignJwsCallback
 
-  /** The `alg` of the key binding JWT, when no signer is passed to `present`. */
-  kbSignAlg?: string
+    /** The `alg` of the key binding JWT, when no signer is passed to `present`. */
+    signAlg?: string
 
-  /**
-   * Verifies the key binding JWT. The signer is established from the `cnf` claim of the SD-JWT: when
-   * `cnf` carries a `jwk` the key the callback verified with must be that key, and when it carries a
-   * `jkt` it must be the key with that thumbprint. A `kid` is passed to the callback as the `kid` of a
-   * `custom` signer, and the callback binds the key to it. Any other `cnf` is rejected.
-   *
-   * @default verifyJws
-   */
-  verifyKbJws?: VerifyJwsCallback
+    /**
+     * Verifies the key binding JWT, against the key the `cnf` claim of the SD-JWT names by `jwk`, `jkt` or `kid`.
+     *
+     * @default verifyJws
+     */
+    verifyJws?: VerifyJwsCallback
+  }
 }
 
 export type KbOptions = {
   /** The claims of the key binding JWT. `sd_hash` is computed over the presentation. */
   payload: OmitKeys<z.input<typeof zKbJwtPayload>, 'sd_hash'>
 
-  /**
-   * The signer of the key binding JWT. Defaults to a `custom` signer with `kbSignAlg`.
-   */
+  /** The signer of the key binding JWT. Defaults to a `custom` signer with `keyBinding.signAlg`. */
   signer?: JwsSigner
 }
 

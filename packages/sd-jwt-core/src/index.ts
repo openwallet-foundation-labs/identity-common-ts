@@ -161,6 +161,13 @@ function validateReservedFieldsInternal(payload: Record<string, unknown>): void 
   visit(payload)
 }
 
+/** The configuration with `newConfig` applied over it, also within the `keyBinding` options. */
+const mergeConfig = (config: SdJwtConfig, newConfig: SdJwtConfig): SdJwtConfig => ({
+  ...config,
+  ...newConfig,
+  keyBinding: { ...config.keyBinding, ...newConfig.keyBinding },
+})
+
 /** Validates the hash algorithm configuration, which both instance classes share. */
 function validateHashAlgorithmConfig(userConfig: SdJwtConfig): void {
   if (userConfig.hashAlg && !IANA_HASH_ALGORITHMS.includes(userConfig.hashAlg)) {
@@ -203,19 +210,19 @@ const removedClaimPaths = (claims: Record<string, unknown>, validated: unknown):
   return listKeys(claims).filter((path) => !kept.has(path))
 }
 
-/** Signs a key binding JWT with `signKbJws`, else `signJws`. */
+/** Signs a key binding JWT with `keyBinding.signJws`, else `signJws`. */
 async function createKeyBindingJwt(userConfig: SdJwtConfig, options: KbOptions, sdHash: string) {
-  const signJws = userConfig.signKbJws ?? userConfig.signJws
+  const signJws = userConfig.keyBinding?.signJws ?? userConfig.signJws
   if (!signJws) {
     throw new SdJwtError('Key Binding Signer not found')
   }
 
   let signer = options.signer
   if (!signer) {
-    if (!userConfig.kbSignAlg) {
+    if (!userConfig.keyBinding?.signAlg) {
       throw new SdJwtError('Key Binding sign algorithm not specified')
     }
-    signer = { method: 'custom', alg: userConfig.kbSignAlg }
+    signer = { method: 'custom', alg: userConfig.keyBinding.signAlg }
   }
 
   const kbJwt = new KbJwt({
@@ -244,7 +251,7 @@ async function calculateSdHash(
 }
 
 /**
- * Verifies the key binding JWT of a presentation with `verifyKbJws`, else `verifyJws`, and that its
+ * Verifies the key binding JWT of a presentation with `keyBinding.verifyJws`, else `verifyJws`, and that its
  * `sd_hash` is over the presentation it was received with.
  */
 async function verifyKeyBindingOfPresentation({
@@ -267,7 +274,7 @@ async function verifyKeyBindingOfPresentation({
   if (!sdjwt.kbJwt) {
     throw new SdJwtError('Key Binding JWT not exist', { code: 'KEY_BINDING_JWT_MISSING' })
   }
-  const verifyJws = userConfig.verifyKbJws ?? userConfig.verifyJws
+  const verifyJws = userConfig.keyBinding?.verifyJws ?? userConfig.verifyJws
   if (!verifyJws) {
     throw new SdJwtError('Key Binding Verifier not found', { code: 'KEY_BINDING_VERIFIER_NOT_FOUND' })
   }
@@ -279,9 +286,9 @@ async function verifyKeyBindingOfPresentation({
     sdJwtPayload: payload,
     nonce,
     hasher,
-    expectedAudience: options?.expectedKeyBindingAudience,
-    allowedAlgorithms: options?.allowedKeyBindingAlgorithms,
-    maxAgeSeconds: options?.keyBindingMaxAgeSeconds,
+    expectedAudience: options?.keyBinding?.expectedAudience,
+    allowedAlgorithms: options?.keyBinding?.allowedAlgorithms,
+    maxAgeSeconds: options?.keyBinding?.maxAgeSeconds,
     ...getJwtTimeValidationOptions(options),
   })
 
@@ -826,7 +833,7 @@ export class SdJwtInstance<
       }
     }
 
-    if (!options?.keyBindingNonce) {
+    if (!options?.keyBinding?.nonce) {
       return { payload, header, signer }
     }
 
@@ -836,7 +843,7 @@ export class SdJwtInstance<
       sdJwtWithoutKeyBinding: getSdJwtWithoutKeyBinding(encodedSdJwt),
       payload: disclosed.claims,
       hasher,
-      nonce: options.keyBindingNonce,
+      nonce: options.keyBinding.nonce,
       options,
     })
 
@@ -919,7 +926,7 @@ export class SdJwtInstance<
     // Verify key binding if requested. It is verified once the issuer-signed JWT is and its disclosures
     // are processed, also when a claim did not verify, so that the errors of both are reported.
     let kb: VerifiedKeyBinding | undefined
-    if (options?.keyBindingNonce && sdjwt) {
+    if (options?.keyBinding?.nonce && sdjwt) {
       if (!sdjwt.kbJwt) {
         addError('KEY_BINDING_JWT_MISSING', 'Key Binding JWT not exist')
       } else if (disclosed) {
@@ -930,7 +937,7 @@ export class SdJwtInstance<
             sdJwtWithoutKeyBinding: getSdJwtWithoutKeyBinding(encodedSdJwt),
             payload: disclosed.claims,
             hasher,
-            nonce: options.keyBindingNonce,
+            nonce: options.keyBinding.nonce,
             options,
           })
         } catch (e) {
@@ -990,7 +997,7 @@ export class SdJwtInstance<
   }
 
   public config(newConfig: SdJwtConfig) {
-    this.userConfig = { ...this.userConfig, ...newConfig }
+    this.userConfig = mergeConfig(this.userConfig, newConfig)
   }
 
   public encode(sdJwt: SdJwt<BaseSchema, BaseSchema>): SdJwtCompact {
@@ -1206,7 +1213,7 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
       }
     }
 
-    if (!options?.keyBindingNonce) {
+    if (!options?.keyBinding?.nonce) {
       return { payload, headers, signers }
     }
 
@@ -1216,7 +1223,7 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
       sdJwtWithoutKeyBinding: getSdJwtWithoutKeyBinding(encodedSdJwt),
       payload,
       hasher,
-      nonce: options.keyBindingNonce,
+      nonce: options.keyBinding.nonce,
       options,
     })
 
@@ -1267,7 +1274,7 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
   }
 
   public config(newConfig: SdJwtConfig) {
-    this.userConfig = { ...this.userConfig, ...newConfig }
+    this.userConfig = mergeConfig(this.userConfig, newConfig)
   }
 
   public encode(sdJwt: GeneralJson, index: number): SdJwtCompact {

@@ -9,6 +9,7 @@ import {
   fetchWithLimits,
   IdentityCommonError,
   IdentityError,
+  omitUndefined,
   parseWithErrorHandling,
   parseWithSchema,
   VALIDATION_CODES,
@@ -54,10 +55,8 @@ import type {
   SdJwtVcInstanceOptions,
   SdJwtVcVerifierOptions,
   StatusInvalidErrorDetails,
-  StatusListFetcher,
   StatusListFetchFailedErrorDetails,
   StatusListVerificationErrorDetails,
-  StatusValidator,
   StatusValidatorContext,
 } from './sd-jwt-vc-config'
 import {
@@ -862,7 +861,8 @@ export class SdJwtVcInstance<
     claims: Pick<SdJwtVcDecodedPayload, 'status'>,
     options?: SdJwtVcVerifierOptions
   ): Promise<void> {
-    if (options?.disableStatusVerification) {
+    const { disableValidation, ...statusListJwtVerification } = options?.status ?? {}
+    if (disableValidation) {
       return
     }
 
@@ -870,10 +870,15 @@ export class SdJwtVcInstance<
       //checks if a status field is present in the payload based on https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-02.html
       if (claims.status.status_list) {
         const { uri, idx } = claims.status.status_list
-        // fetch the status list from the uri
-        const fetcher: StatusListFetcher = this.userConfig.statusListFetcher ?? this.statusListFetcher.bind(this)
+        const {
+          verifyJws = this.userConfig.verifyJws,
+          fetchStatusList: fetchStatusListJwt = this.statusListFetcher.bind(this),
+          validate: validateStatus = this.statusValidator.bind(this),
+          maxDecompressedBytes,
+          ...instanceStatusListJwtVerification
+        } = this.userConfig.status ?? {}
         // Also for a custom fetcher, so a verifier can tell an unknown status from an invalid one
-        const encodedStatusListJwt = await fetcher(uri).catch((error: unknown) => {
+        const encodedStatusListJwt = await fetchStatusListJwt(uri).catch((error: unknown) => {
           // The default fetcher reports how the fetch failed. An error of a custom fetcher is taken as a failed request.
           const fetchFailedIssues =
             error instanceof IdentityError
@@ -887,39 +892,29 @@ export class SdJwtVcInstance<
           throw new SdJwtError(message, { code: 'STATUS_LIST_FETCH_FAILED', details, cause: error })
         })
 
-        // The Status List Token is verified with `verifyStatusJws`, else the verifier of the SD-JWT VC.
-        const verifyJwsCallback = this.userConfig.verifyStatusJws ?? this.userConfig.verifyJws
-        if (!verifyJwsCallback) {
-          throw new SdJwtError('Verifier not found for status list JWT')
+        if (!verifyJws) {
+          throw new SdJwtError('No verifyJws or status.verifyJws callback provided')
         }
 
-        // Of the options of the verification, its `statusListJwtVerification` applies over that of the
-        // instance, e.g. to verify the token with the key of the status list issuer, and only the time
-        // options apply to the claims: the other options, such as the expected audience, are about the
-        // credential.
+        // Only the time options of the verification apply to the token: the others are about the credential
         const timeOptions = getJwtTimeValidationOptions(options)
-        // An option the call leaves undefined does not remove the one of the instance
-        const statusListJwtVerification = Object.fromEntries(
-          Object.entries(options?.statusListJwtVerification ?? {}).filter(([, value]) => value !== undefined)
-        )
         let statusListJwt: DecodeStatusListJwtResult | undefined
         let verified: StatusValidatorContext['statusListJwt']
         let status: number
         try {
-          // Decoded for the claims a failed time check reports. `verifyStatusListJwt` checks that the
-          // token is a Status List Token, by its `typ`, before its signature is verified, and only
-          // decompresses the status list once the token verified.
-          const maxDecompressedBytes = this.userConfig.maxStatusListDecompressedBytes
+          // Decoded for the claims a failed time check reports
           statusListJwt = decodeStatusListJwt(encodedStatusListJwt, { maxDecompressedBytes })
           const { statusList, header, payload } = await verifyStatusListJwt({
             maxDecompressedBytes,
-            ...this.userConfig.statusListJwtVerification,
-            ...statusListJwtVerification,
+            ...instanceStatusListJwtVerification,
+            // An option the verification leaves undefined does not remove the one of the instance
+            ...omitUndefined(statusListJwtVerification),
             jwt: encodedStatusListJwt,
             uri,
-            verifyJwsCallback,
+            verifyJwsCallback: verifyJws,
             ...timeOptions,
           })
+          // Reads the status at `idx` from the decompressed bytes, without decoding the whole list
           status = statusList.getStatus(idx)
           verified = { compact: encodedStatusListJwt, header, payload }
         } catch (error) {
@@ -933,14 +928,14 @@ export class SdJwtVcInstance<
         }
 
         // validate the status
-        const statusValidator: StatusValidator = this.userConfig.statusValidator ?? this.statusValidator.bind(this)
-        await statusValidator(status, { uri, idx, statusListJwt: verified })
+        await validateStatus(status, { uri, idx, statusListJwt: verified })
       }
     }
   }
 
   public config(newConfig: SdJwtVcConfig) {
-    super.config(newConfig)
+    const config: SdJwtVcConfig = { ...newConfig, status: { ...this.userConfig.status, ...newConfig.status } }
+    super.config(config)
   }
 }
 

@@ -13,7 +13,7 @@ import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
     verifyJws,
     hasher: digest,
     saltGenerator: generateSalt,
-    kbSignAlg: ES256.alg,
+    keyBinding: { signAlg: ES256.alg },
   })
   const claims = {
     // The key of the holder, which the key binding JWT is verified with
@@ -51,7 +51,7 @@ import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
 
   const verified = await sdjwt.verify(presentedSdJwt, {
     requiredClaimKeys: ['id'],
-    keyBindingNonce: '1234',
+    keyBinding: { nonce: '1234' },
   })
   console.log(verified)
 })()

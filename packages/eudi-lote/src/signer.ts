@@ -1,5 +1,5 @@
 import { parseCertificate } from '@owf/crypto'
-import { base64urlEncode } from '@owf/identity-common'
+import { base64urlEncode, omitUndefined } from '@owf/identity-common'
 import type { ListAndSchemeInformation, LoTE, LoteDocument, SignedLote, SignOptions, TrustedEntity } from './types'
 
 /**
@@ -98,9 +98,7 @@ export function createLote(
 
   const lote: LoTE = {
     // Fields not given are left out rather than written as undefined
-    ListAndSchemeInformation: Object.fromEntries(
-      Object.entries(info).filter(([, value]) => value !== undefined)
-    ) as ListAndSchemeInformation,
+    ListAndSchemeInformation: omitUndefined(info) as ListAndSchemeInformation,
     // No entities: the key is left out, as the EC lists do (the JSON schema has minItems 1)
     ...(entities.length > 0 ? { TrustedEntitiesList: entities } : {}),
   }

@@ -36,7 +36,7 @@ declare const verifyJws: VerifyJwsCallback;
 const sdjwt = new SdJwtVcInstance({
   signJws,
   signAlg: 'ES256',
-  verifyJws, // also verifies the Status List Token, unless `verifyStatusJws` is provided
+  verifyJws, // also verifies the Status List Token, unless `status.verifyJws` is provided
   hasher: digest,
   saltGenerator: generateSalt,
 });
@@ -88,7 +88,7 @@ const { payload, header, signer } = await sdjwt.verify(presentation);
 
 ### Key binding
 
-Key binding requires the key of the holder in the `cnf` claim of the credential. The key binding JWT is signed with `signKbJws` (defaults to `signJws`) and verified with `verifyKbJws` (defaults to `verifyJws`), which must report the key in `cnf`.
+Key binding requires the key of the holder in the `cnf` claim of the credential. The key binding JWT is signed with `keyBinding.signJws` (defaults to `signJws`) and verified with `keyBinding.verifyJws` (defaults to `verifyJws`), which must report the key in `cnf`.
 
 ```typescript
 const credential = await sdjwt.issue({ iss, iat, vct, cnf: { jwk: holderPublicJwk }, ...claims }, disclosureFrame);
@@ -100,7 +100,7 @@ const presentation = await sdjwt.present(credential, presentationFrame, {
   },
 });
 
-const { kb } = await sdjwt.verify(presentation, { keyBindingNonce: '1234' });
+const { kb } = await sdjwt.verify(presentation, { keyBinding: { nonce: '1234' } });
 ```
 
 ### Typed credentials
@@ -121,19 +121,22 @@ const { payload } = await pid.verify(presentation); // payload.vct: 'urn:eudi:pi
 
 ### Status
 
-When a credential has a `status.status_list` claim, `verify` fetches the Status List Token from its `uri` with `statusListFetcher` (by default with `fetch`), verifies it and checks the status of the credential at `idx` with `statusValidator`, which by default only accepts `0` (valid). A credential whose status is not valid is rejected with an `SdJwtError` with code `STATUS_INVALID` and `details` `{ uri, idx, status }`. A Status List Token that does not verify is rejected with a `StatusListError` with `details` `{ uri }`, and the error it was rejected for as `cause`: for a failed `iat`, `nbf` or `exp` check, a `JwtTimeClaimError` with the values that were compared. Pass `disableStatusVerification` to skip the check.
+When a credential has a `status.status_list` claim, `verify` fetches the Status List Token from its `uri` with `status.fetchStatusList` (by default with `fetch`), verifies it and checks the status of the credential at `idx` with `status.validate`, which by default only accepts `0` (valid). A credential whose status is not valid is rejected with an `SdJwtError` with code `STATUS_INVALID` and `details` `{ uri, idx, status }`. A Status List Token that does not verify is rejected with a `StatusListError` with `details` `{ uri }`, and the error it was rejected for as `cause`: for a failed `iat`, `nbf` or `exp` check, a `JwtTimeClaimError` with the values that were compared. Pass `status: { disableValidation: true }` to `verify` to skip the check.
 
-The Status List Token is verified with `verifyStatusJws`, which defaults to `verifyJws`, at the `currentDate` and with the `skewSeconds` the credential is verified with. Like any JWT `@owf/jose` verifies, its signer is established from its header (`x5c`, `trust_chain`, a DID `kid`, `jwk`, or else a `custom` signer with its `kid`), and a header that identifies the signer in more than one way is rejected. `statusListJwtVerification` narrows that for every Status List Token the instance verifies:
+The Status List Token is verified with `status.verifyJws`, which defaults to `verifyJws`, at the `currentDate` and with the `skewSeconds` the credential is verified with. Like any JWT `@owf/jose` verifies, its signer is established from its header (`x5c`, `trust_chain`, a DID `kid`, `jwk`, or else a `custom` signer with its `kid`), and a header that identifies the signer in more than one way is rejected. The `status` options narrow that for every Status List Token the instance verifies:
 
 ```typescript
 const sdjwt = new SdJwtVcInstance({
   ...config,
-  verifyStatusJws, // validates the x5c certificate chain of the Status List Token
-  statusListJwtVerification: { allowedSignerMethods: ['x5c'], allowedAlgorithms: ['ES256'] },
+  status: {
+    verifyJws: verifyStatusJws, // validates the x5c certificate chain of the Status List Token
+    allowedSignerMethods: ['x5c'],
+    allowedAlgorithms: ['ES256'],
+  },
 });
 ```
 
-It takes `allowedSignerMethods`, `allowMultipleSignerMethods`, `allowDidKidIssuerMismatch` and `allowedAlgorithms`, or a `signer` to verify every Status List Token against, whatever its header says. `verify` and `safeVerify` take `statusListJwtVerification` too, over that of the instance, for what is only known when verifying, such as the `signer` of the status list issuer. Note that `verifyStatusJws` decides whether the signer of the Status List Token is trusted: it is not tied to the issuer of the credential.
+They take `allowedSignerMethods`, `allowMultipleSignerMethods` and `allowedAlgorithms`, or a `signer` to verify every Status List Token against, whatever its header says. `verify` and `safeVerify` take these in their `status` options too, over those of the instance, for what is only known when verifying, such as the `signer` of the status list issuer. Note that `status.verifyJws` decides whether the signer of the Status List Token is trusted: it is not tied to the issuer of the credential.
 
 ## Examples
 

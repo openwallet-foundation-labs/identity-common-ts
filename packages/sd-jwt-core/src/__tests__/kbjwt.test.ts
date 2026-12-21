@@ -308,9 +308,9 @@ describe('KB JWT', () => {
     expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseValidationError)
   })
 
-  test('verify checks allowedKeyBindingAlgorithms instead of allowedIssuerAlgorithms', async () => {
+  test('verify checks keyBinding.allowedAlgorithms instead of allowedIssuerAlgorithms', async () => {
     const { key, decoded, sdJwtPayload } = await createSignedKbJwt()
-    // `allowedKeyBindingAlgorithms` of the verifier options is passed to verifyKb as `allowedAlgorithms`
+    // `keyBinding.allowedAlgorithms` of the verifier options is passed to verifyKb as `allowedAlgorithms`
     const verifyKb = (allowedAlgorithms?: string[]) =>
       decoded.verifyKb({ verifyJws: key.verifyJws, sdJwtPayload, nonce: 'nonce', allowedAlgorithms })
 

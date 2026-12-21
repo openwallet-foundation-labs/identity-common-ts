@@ -10,7 +10,7 @@ import type { VctFetcher } from './sd-jwt-vc-vct'
 
 export type StatusListFetcher = (uri: string) => Promise<string>
 
-/** What the default `statusListFetcher` and `vctFetcher` fetch. */
+/** What the default `status.fetchStatusList` and `vctFetcher` fetch. */
 export type SdJwtVcFetchType = 'statusList' | 'typeMetadata'
 
 /** Where the status passed to a {@link StatusValidator} was read from. */
@@ -50,57 +50,46 @@ export type StatusListFetchFailedErrorDetails = {
 }
 
 /**
- * How the signer of a Status List Token is established, and the algorithms it may use. These are the
- * options of `verifyStatusListJwt` of `@owf/token-status-list`, see there.
+ * How the signer of a Status List Token is established, and the algorithms it may use: the options of
+ * `verifyStatusListJwt` of `@owf/token-status-list`.
  */
 export type StatusListJwtVerificationOptions = Pick<
   VerifyStatusListJwtOptions,
-  'signer' | 'allowedSignerMethods' | 'allowMultipleSignerMethods' | 'allowDidKidIssuerMismatch' | 'allowedAlgorithms'
+  'signer' | 'allowedSignerMethods' | 'allowMultipleSignerMethods' | 'allowedAlgorithms'
 >
 
 /**
  * Configuration for SD-JWT-VC
  */
 export type SdJwtVcConfig = SdJwtConfig & {
-  // A function that fetches the status list from the uri. If not provided, the library will assume that the response is a compact JWT.
-  statusListFetcher?: StatusListFetcher
-  // validate the status and decide if the status is valid or not. If not provided, the code will continue if it is 0, otherwise it will throw an error.
-  // To have safeVerify report an invalid status as STATUS_INVALID, throw an SdJwtError with the code 'STATUS_INVALID'.
-  statusValidator?: StatusValidator
+  /**
+   * How the status of a credential is verified against its Status List Token. The signer of the token is established
+   * from its header unless `signer` is given, and `allowedSignerMethods` narrows the methods accepted, e.g. `['x5c']`.
+   */
+  status?: StatusListJwtVerificationOptions & {
+    /**
+     * Verifies the signature of the Status List Token, and decides whether its signer is trusted.
+     *
+     * @default verifyJws
+     */
+    verifyJws?: VerifyJwsCallback
+    // fetches the status list from the uri. If not provided, the library will assume that the response is a compact JWT.
+    fetchStatusList?: StatusListFetcher
+    // validate the status and decide if the status is valid or not. If not provided, the code will continue if it is 0, otherwise it will throw an error.
+    // To have safeVerify report an invalid status as STATUS_INVALID, throw an SdJwtError with the code 'STATUS_INVALID'.
+    validate?: StatusValidator
+    // maximum size in bytes the status list may inflate to. If not provided, it will default to 16 MiB, 2^27 statuses at 1 bit per status.
+    maxDecompressedBytes?: number
+  }
   // a function that fetches the type metadata format from the uri. If not provided, the library will assume that the response is a TypeMetadataFormat. Caching has to be implemented in this function. If the integrity value is passed, it to be validated according to https://www.w3.org/TR/SRI/
   vctFetcher?: VctFetcher
-  /**
-   * Verifies the signature of the Status List Token, and decides whether its issuer is trusted. It is
-   * called with the signer `@owf/jose` establishes from the header of the token, see
-   * {@link statusListJwtVerification}.
-   *
-   * @default verifyJws
-   */
-  verifyStatusJws?: VerifyJwsCallback
-  /**
-   * How the signer of the Status List Token is established before {@link verifyStatusJws} is called,
-   * and the algorithms it may use. They apply to every Status List Token this instance verifies, and
-   * not to the credential, whose signer is narrowed with `allowedIssuerSignerMethods` when verifying.
-   * The `statusListJwtVerification` of the verification options applies over them, see
-   * {@link SdJwtVcVerifierOptions}.
-   *
-   * By default the signer is established from the header of the token: its `x5c`, `trust_chain`, a
-   * DID in `kid` or `iss`, or `jwk`, else a `custom` signer with its `kid`. A header that identifies
-   * the signer in more than one way is rejected, as is a DID `kid` whose DID is not the `iss` of the
-   * token. Set `allowedSignerMethods` to accept only the methods `verifyStatusJws` can establish trust
-   * in — e.g. `['x5c']`, so that a token signed with a key in its own `jwk` header is rejected — or
-   * `signer` to verify every token against that signer, whatever its header says.
-   */
-  statusListJwtVerification?: StatusListJwtVerificationOptions
-  // maximum size in bytes the status list may inflate to. If not provided, it will default to 16 MiB, 2^27 statuses at 1 bit per status.
-  maxStatusListDecompressedBytes?: number
   // if set to true, it will load the metadata format based on the vct value. If not provided, it will default to false.
   loadTypeMetadataFormat?: boolean
   // timeout value in milliseconds when to abort the fetch request. If not provided, it will default to 10000.
   timeout?: number
-  // the fetch of the default statusListFetcher and vctFetcher, which gets { type: 'statusList' } or { type: 'typeMetadata' } as its third argument. If not provided, the global fetch is used.
+  // the fetch of the default status list fetcher and vctFetcher, which gets { type: 'statusList' } or { type: 'typeMetadata' } as its third argument. If not provided, the global fetch is used.
   fetch?: FetchCallback<SdJwtVcFetchType>
-  // maximum sizes of the responses of the default statusListFetcher and vctFetcher (see FetchLimits of @owf/identity-common). If not provided, 16 MiB for a status list and 1 MiB for type metadata.
+  // maximum sizes of the responses of the default status list fetcher and vctFetcher (see FetchLimits of @owf/identity-common). If not provided, 16 MiB for a status list and 1 MiB for type metadata.
   fetchLimits?: FetchLimits<SdJwtVcFetchType>
   // maximum depth of extends chain to resolve. If not provided, it will default to 5. Set to -1 to not limit the vct extends depth.
   maxVctExtendsDepth?: number
@@ -108,12 +97,15 @@ export type SdJwtVcConfig = SdJwtConfig & {
 
 /** The options `verify` and `safeVerify` of an `SdJwtVcInstance` take. */
 export type SdJwtVcVerifierOptions = VerifierOptions & {
-  /**
-   * How the signer of the Status List Token is established for this verification, and the algorithms
-   * it may use, over the `statusListJwtVerification` of the instance. For what is only known when
-   * verifying, e.g. the `signer` of the status list issuer, to verify the token with its key.
-   */
-  statusListJwtVerification?: StatusListJwtVerificationOptions
+  /** The options of this verification for the status of the credential, over the `status` of the instance. */
+  status?: StatusListJwtVerificationOptions & {
+    /**
+     * Skips the verification of the status of the credential.
+     *
+     * @default false
+     */
+    disableValidation?: boolean
+  }
 }
 
 /** The options of an `SdJwtVcInstance`: its configuration, and the schemas of the issuer-signed JWT. */

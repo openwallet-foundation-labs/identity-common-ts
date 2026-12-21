@@ -69,8 +69,8 @@ console.log(payload) // { firstname: 'John', ... }
 The signer of the issuer-signed JWT is established from its header — `jwk`, `x5c`, `trust_chain`, or a
 `kid` — and a DID in `kid` has to be the DID in `iss`, also when `iss` is selectively disclosed.
 
-The key binding JWT is signed with `signKbJws` and verified with `verifyKbJws`, which default to
-`signJws` and `verifyJws`. It is verified against the key the `cnf` claim of the SD-JWT names:
+The key binding JWT is signed with `keyBinding.signJws` and verified with `keyBinding.verifyJws`, which
+default to `signJws` and `verifyJws`. It is verified against the key the `cnf` claim of the SD-JWT names:
 
 - `cnf.jwk`: the key the callback verified with has to be that key.
 - `cnf.jkt`: the callback resolves the key, which the SD-JWT does not carry, and the key it verified

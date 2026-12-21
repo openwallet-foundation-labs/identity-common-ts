@@ -124,14 +124,9 @@ export type VerifierOptions = {
 
   /**
    * Allowed JOSE algorithms for issuer-signed JWTs. `none` is always rejected.
-   * It does not apply to the Key Binding JWT, use `allowedKeyBindingAlgorithms` for that.
+   * It does not apply to the Key Binding JWT, use `keyBinding.allowedAlgorithms` for that.
    */
   allowedIssuerAlgorithms?: string[]
-
-  /**
-   * Allowed JOSE algorithms for the Key Binding JWT. `none` is always rejected.
-   */
-  allowedKeyBindingAlgorithms?: string[]
 
   /**
    * Whether a symmetric algorithm (`HS256`, `HS384`, `HS512`) is accepted for the issuer-signed JWT.
@@ -153,27 +148,28 @@ export type VerifierOptions = {
    */
   understoodCriticalParameters?: ReadonlyArray<string>
 
-  /**
-   * nonce used to verify the key binding jwt to prevent replay attacks.
-   */
-  keyBindingNonce?: string
+  /** How the Key Binding JWT is verified. It is verified when a `nonce` is given. */
+  keyBinding?: {
+    /**
+     * nonce used to verify the key binding jwt to prevent replay attacks.
+     */
+    nonce?: string
 
-  /**
-   * Expected audience for the Key Binding JWT.
-   */
-  expectedKeyBindingAudience?: string | string[]
+    /**
+     * Expected audience for the Key Binding JWT.
+     */
+    expectedAudience?: string | string[]
 
-  /**
-   * Maximum acceptable age of the Key Binding JWT, in seconds.
-   */
-  keyBindingMaxAgeSeconds?: number
+    /**
+     * Maximum acceptable age of the Key Binding JWT, in seconds.
+     */
+    maxAgeSeconds?: number
 
-  /**
-   * disable the verification of the status claim in the payload.
-   *
-   * @default false
-   */
-  disableStatusVerification?: boolean
+    /**
+     * Allowed JOSE algorithms for the Key Binding JWT. `none` is always rejected.
+     */
+    allowedAlgorithms?: string[]
+  }
 }
 
 /**
