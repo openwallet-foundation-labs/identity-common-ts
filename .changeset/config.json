@@ -5,6 +5,7 @@
   "privatePackages": false,
   "fixed": [["@owf/eudi-*"], ["@owf/*", "!@owf/eudi-*"], ["@sd-jwt/*"], ["@openid4vc/*"]],
   "access": "public",
+  "format": false,
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
   "snapshot": {
