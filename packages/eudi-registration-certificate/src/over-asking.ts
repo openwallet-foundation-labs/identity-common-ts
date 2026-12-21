@@ -75,7 +75,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
  * `vct_values`, only holds registered elements. A property only the request has narrows it
  * further, so it is fine.
  */
-function metaCovered(requested: unknown, registered: unknown): boolean {
+export function metaCovered(requested: unknown, registered: unknown): boolean {
   if (isRecord(registered)) {
     return (
       isRecord(requested) &&
