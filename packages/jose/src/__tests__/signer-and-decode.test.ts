@@ -66,7 +66,7 @@ FAILED: method did - kid in header starts with a did that is different from the 
         })
       ).toThrow(
         `Unable to establish the signer of the JWS. Found 1 allowed signer method(s), but they contained an invalid configuration:
-FAILED: method did - kid in header must start with either 'did:' or '#' when the 'iss' value is a did`
+FAILED: method did - kid in header must start with 'did:', '/', '?' or '#' when the 'iss' value is a did`
       )
     })
 

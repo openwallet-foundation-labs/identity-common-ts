@@ -44,6 +44,16 @@ describe('binding a did kid to the iss', () => {
     ).toThrow(mismatch)
   })
 
+  // An iss that only looks like a DID must not leave the DID in kid unbound
+  it.each(['did:web', 'did:Web:example.com', 'did:web:example.com/keys', 'did:web:example.com#key-1'])(
+    'rejects a did kid of another did when iss is %s, which is not a valid did',
+    (issuer) => {
+      expect(() =>
+        jwsSignerFromHeader({ header: { alg: 'ES256', kid: 'did:web:evil.example/keys/1' }, issuer })
+      ).toThrow(mismatch)
+    }
+  )
+
   it('accepts a kid that is the iss did followed by a fragment', () => {
     expect(
       jwsSignerFromHeader({ header: { alg: 'ES256', kid: 'did:web:example.com#key-1' }, issuer: 'did:web:example.com' })
@@ -58,6 +68,40 @@ describe('binding a did kid to the iss', () => {
       })
     ).toEqual({ method: 'did', alg: 'ES256', didUrl: 'did:example:123/keys?versionId=1#key-1' })
   })
+
+  it.each(['#key-1', '/keys/1', '?versionId=1#key-1'])('resolves the relative kid %s against the iss did', (kid) => {
+    expect(jwsSignerFromHeader({ header: { alg: 'ES256', kid }, issuer: 'did:example:123' })).toEqual({
+      method: 'did',
+      alg: 'ES256',
+      didUrl: `did:example:123${kid}`,
+    })
+  })
+
+  it('resolves a relative kid against an iss did with colons and percent-encoding in its method-specific id', () => {
+    expect(
+      jwsSignerFromHeader({ header: { alg: 'ES256', kid: '#key-1' }, issuer: 'did:web:example.com%3A8443:tenant' })
+    ).toEqual({ method: 'did', alg: 'ES256', didUrl: 'did:web:example.com%3A8443:tenant#key-1' })
+  })
+
+  // A relative kid only resolves against a DID, not a DID URL or a value that is not a DID
+  it.each(['did:example', 'did:example:', 'did:Example:123', 'did:example:123/path', 'did:example:123#key-1'])(
+    'rejects a relative kid against the iss %s',
+    (issuer) => {
+      expect(() => jwsSignerFromHeader({ header: { alg: 'ES256', kid: '/keys/1' }, issuer })).toThrow(
+        `'iss' value must be a valid did to resolve the relative kid in header against`
+      )
+    }
+  )
+
+  // `//` resolves to another DID (RFC 3986 Section 5.2.2), and a path without `/` reads as a plain key id
+  it.each(['//evil.example/keys/1', 'keys/1'])(
+    'rejects the kid %s that is not a DID URL or a path, query or fragment',
+    (kid) => {
+      expect(() => jwsSignerFromHeader({ header: { alg: 'ES256', kid }, issuer: 'did:example:123' })).toThrow(
+        `kid in header must start with 'did:', '/', '?' or '#' when the 'iss' value is a did`
+      )
+    }
+  )
 
   it('accepts a kid that is exactly the iss did', () => {
     expect(

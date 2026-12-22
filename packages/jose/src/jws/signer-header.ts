@@ -1,6 +1,7 @@
 import { JoseInvalidArgumentError } from '../error'
 import { zJwkThumbprintComponents } from '../jwk/thumbprint'
 import type { Jwk } from '../jwk/z-jwk'
+import { isDid, isRelativeDidUrl } from '../utils/did-url'
 import { type JwsSigner, type JwsSignerMethod, jwsHeaderFromSigner } from './signer'
 
 const isSameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
@@ -43,11 +44,9 @@ export function assertHeaderIdentifiesSigner(
 ): void {
   const signerHeader: SignerHeaderParameters = jwsHeaderFromSigner(signer)
 
-  // `jwsSignerFromHeader` resolves a fragment kid against a DID in `iss`
+  // `jwsSignerFromHeader` resolves a relative kid against `iss` when it is a valid DID
   const kid =
-    signer.method === 'did' && header.kid?.startsWith('#') && issuer?.startsWith('did:')
-      ? `${issuer}${header.kid}`
-      : header.kid
+    signer.method === 'did' && isRelativeDidUrl(header.kid) && isDid(issuer) ? `${issuer}${header.kid}` : header.kid
   if (kid !== undefined && signerHeader.kid !== undefined && kid !== signerHeader.kid) {
     throw new JoseInvalidArgumentError(
       `Unable to sign the JWS, the kid in the header is '${header.kid}', but the signer is identified by kid '${signerHeader.kid}'.`
@@ -79,10 +78,8 @@ export function assertHeaderIdentifiesSigner(
   // A custom signer is established out of band, so the header can identify it in any way
   if (signer.method === 'custom') return
 
-  // A `kid` fragment identifies a did signer when `iss` is a DID, as `jwsSignerFromHeader` resolves it against `iss`
-  const kidIdentifiesDid =
-    header.kid?.startsWith('did:') === true ||
-    (header.kid?.startsWith('#') === true && issuer?.startsWith('did:') === true)
+  // A relative `kid` identifies a did signer when `iss` is a valid DID, as `jwsSignerFromHeader` resolves it against `iss`
+  const kidIdentifiesDid = header.kid?.startsWith('did:') === true || (isRelativeDidUrl(header.kid) && isDid(issuer))
   const identifiedMethods: Array<[parameter: string, method: JwsSignerMethod, present: boolean]> = [
     ['x5c', 'x5c', header.x5c !== undefined],
     ['trust_chain', 'federation', header.trust_chain !== undefined],

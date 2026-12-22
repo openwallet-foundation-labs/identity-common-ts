@@ -150,12 +150,16 @@ describe('a signed header that repeats or adds to what identifies the signer', (
     })
   })
 
-  // A verifier resolves a fragment kid against a DID iss, to the DID URL of the signer
-  it('is signed when it gives the DID URL of a did signer as a fragment kid, in a token whose iss is the DID', async () => {
-    const { jwt } = await signIssuedBy('did:example:issuer', didSigner, { kid: '#key-1' })
+  // A verifier resolves a relative kid against a DID iss, to the DID URL of the signer
+  it.each(['#key-1', '/keys/1', '?versionId=1#key-1'])(
+    'is signed when it gives the DID URL of a did signer as the relative kid %s, in a token whose iss is the DID',
+    async (kid) => {
+      const signer = { ...didSigner, didUrl: `did:example:issuer${kid}` }
+      const { jwt } = await signIssuedBy('did:example:issuer', signer, { kid })
 
-    expect(decodeJwt({ jwt }).header).toEqual({ alg: 'ES256', kid: '#key-1' })
-  })
+      expect(decodeJwt({ jwt }).header).toEqual({ alg: 'ES256', kid })
+    }
+  )
 
   // The kid of an x5c or jwk signer is not in the header, so a kid in the header is a hint
   it.each([
@@ -173,11 +177,14 @@ describe('a signed header that repeats or adds to what identifies the signer', (
   )
 
   // A fragment as kid only identifies a did signer when a verifier can resolve it against a DID in iss
-  it('is signed when it adds a fragment as kid to an x5c signer, in a token whose iss is not a DID', async () => {
-    const { jwt } = await signIssuedBy('https://issuer.example', x5cSigner, { kid: '#key-1' })
+  it.each(['https://issuer.example', 'did:example'])(
+    'is signed when it adds a fragment as kid to an x5c signer, in a token whose iss %s is not a DID',
+    async (issuer) => {
+      const { jwt } = await signIssuedBy(issuer, x5cSigner, { kid: '#key-1' })
 
-    expect(decodeJwt({ jwt }).header).toEqual({ alg: 'ES256', kid: '#key-1', x5c })
-  })
+      expect(decodeJwt({ jwt }).header).toEqual({ alg: 'ES256', kid: '#key-1', x5c })
+    }
+  )
 
   // A custom signer is established out of band, so how the header identifies it is up to the caller
   it('is signed when it identifies a custom signer without a kid by jwk', async () => {
@@ -320,6 +327,14 @@ describe('a signed header that contradicts the signer', () => {
       )
     }
   )
+
+  it('is rejected for a path as kid next to an x5c signer, in a token whose iss is a DID', async () => {
+    const signing = signIssuedBy('did:example:issuer', x5cSigner, { kid: '/keys/1' })
+
+    await expect(signing).rejects.toThrow(
+      "the 'kid' in the header identifies a signer with method 'did', but the signer has method 'x5c'"
+    )
+  })
 
   it('is rejected for a fragment kid of another key than the did signer, in a token whose iss is the DID', async () => {
     const signing = signIssuedBy('did:example:issuer', didSigner, { kid: '#key-2' })
