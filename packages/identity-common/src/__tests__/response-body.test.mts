@@ -50,7 +50,10 @@ describe('readResponseBodyAtMost', () => {
     const { stream, body } = streamedBody(1024)
 
     await expect(readResponseBodyAtMost(new Response(body), maxBytes)).rejects.toThrow(
-      new IdentityCommonError(`The maximum size of a response must be a number of 0 or more, but is ${maxBytes}`)
+      new IdentityCommonError(`The maximum size of a response must be a number of 0 or more, but is ${maxBytes}`, {
+        code: 'invalid_argument',
+        context: { argument: 'maxBytes' },
+      })
     )
     expect(stream.pulled).toBe(0)
   })

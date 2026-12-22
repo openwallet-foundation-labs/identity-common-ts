@@ -15,7 +15,10 @@ const hexToBytes = (hex: string): Uint8Array => {
   // Validate input - only hex characters are allowed
   const validHexRegex = /^[0-9a-fA-F]*$/
   if (!validHexRegex.test(hex)) {
-    throw new IdentityCommonError('Invalid hex string: contains invalid characters')
+    throw new IdentityCommonError('Invalid hex string: contains invalid characters', {
+      code: 'invalid_format',
+      context: { format: 'hex' },
+    })
   }
 
   // Handle odd-length hex strings by padding with leading zero
