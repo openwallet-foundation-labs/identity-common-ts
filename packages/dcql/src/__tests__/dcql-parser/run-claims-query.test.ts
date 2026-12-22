@@ -94,7 +94,7 @@ describe('Run Claims Query', () => {
   })
 
   it('reports one issue for an array of which no element matches, and for an empty array', () => {
-    const run = (path: [string, ...(string | null)[]], values?: string[], claims = claimsExample) =>
+    const run = (path: [string, ...(string | null)[]], values?: [string, ...string[]], claims = claimsExample) =>
       runClaimsQuery(
         {
           format: 'dc+sd-jwt',

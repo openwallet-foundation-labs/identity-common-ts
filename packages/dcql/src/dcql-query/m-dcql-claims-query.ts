@@ -4,7 +4,7 @@ import { isObject, zEither, zIdString, zJsonTypes, zNonEmptyArray } from '../u-d
 const idDescription =
   'A string identifying the particular claim. The value MUST be a non-empty string consisting of alphanumeric, underscore (_) or hyphen (-) characters. Within the particular claims array, the same id MUST NOT be present more than once.'
 const valuesDescription =
-  'An array of strings, integers or boolean values that specifies the expected values of the claim. If the values property is present, the Wallet SHOULD return the claim only if the type and value of the claim both match for at least one of the elements in the array.'
+  'A non-empty array of strings, integers or boolean values that specifies the expected values of the claim. If the values property is present, the Wallet SHOULD return the claim only if the type and value of the claim both match for at least one of the elements in the array.'
 const namespaceDescription =
   'A string that specifies the namespace of the data element within the mdoc, e.g., org.iso.18013.5.1.'
 const claimNameDescription =
@@ -29,13 +29,13 @@ export namespace DcqlClaimsQuery {
     path: zNonEmptyArray(zPath).describe(
       'A non-empty array representing a claims path pointer that specifies the path to a claim within the Verifiable Credential.'
     ),
-    values: z.array(zValue).optional().describe(valuesDescription),
+    values: zNonEmptyArray(zValue).optional().describe(valuesDescription),
   })
   export type W3cAndSdJwtVc = z.output<typeof zW3cSdJwtVc>
 
   const zMdocBase = z.object({
     id: zIdString.optional().describe(idDescription),
-    values: z.array(zValue).optional().describe(valuesDescription),
+    values: zNonEmptyArray(zValue).optional().describe(valuesDescription),
   })
 
   // Syntax up until Draft 23 of OID4VP. Keeping due to Draft 23 having
