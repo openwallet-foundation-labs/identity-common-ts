@@ -627,10 +627,13 @@ async function verifyAccessTokenRequestPkce(
     })
   } catch (error) {
     if (error instanceof Oauth2Error) {
-      throw new Oauth2ServerErrorResponseError({
-        error: Oauth2ErrorCodes.InvalidGrant,
-        error_description: error.message,
-      })
+      throw new Oauth2ServerErrorResponseError(
+        {
+          error: Oauth2ErrorCodes.InvalidGrant,
+          error_description: 'The code_verifier does not match the code_challenge.',
+        },
+        { cause: error, internalMessage: error.message }
+      )
     }
     throw error
   }
