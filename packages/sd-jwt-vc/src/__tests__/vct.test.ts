@@ -892,4 +892,46 @@ describe('App', () => {
 
     expect(resolvedTypeMetadata?.mergedTypeMetadata).toEqual(vctWithCustomProperties)
   })
+
+  describe('resolveTypeMetadata', () => {
+    test('resolves the type metadata of a vct', async () => {
+      await expect(sdjwt.resolveTypeMetadata({ vct })).resolves.toEqual({
+        mergedTypeMetadata: exampleVctm,
+        typeMetadataChain: [exampleVctm],
+        vctValues: [vct],
+      })
+    })
+
+    test('resolves the extends chain of a vct', async () => {
+      const resolvedTypeMetadata = await sdjwt.resolveTypeMetadata({ vct: 'http://example.com/middle' })
+
+      expect(resolvedTypeMetadata?.vctValues).toEqual([
+        'http://example.com/middle',
+        'http://example.com/extending',
+        'http://example.com/base',
+      ])
+      expect(resolvedTypeMetadata?.mergedTypeMetadata.claims?.map((claim) => claim.path)).toEqual([
+        ['firstName'],
+        ['lastName'],
+        ['age'],
+      ])
+    })
+
+    test('checks the vct#integrity', async () => {
+      await expect(sdjwt.resolveTypeMetadata({ vct, 'vct#integrity': vctIntegrity })).resolves.toBeDefined()
+      await expect(
+        sdjwt.resolveTypeMetadata({ vct, 'vct#integrity': integrity('other', 'sha256') })
+      ).rejects.toThrowError(`Integrity check for ${vct} failed`)
+    })
+
+    test('returns undefined when the fetcher returns undefined', async () => {
+      const vctFetcher = vitest.fn(async () => undefined)
+      const sdjwtWithFetcher = new SdJwtVcInstance({ hasher: digest, vctFetcher })
+
+      await expect(
+        sdjwtWithFetcher.resolveTypeMetadata({ vct, 'vct#integrity': vctIntegrity })
+      ).resolves.toBeUndefined()
+      expect(vctFetcher).toHaveBeenCalledWith(vct, vctIntegrity)
+    })
+  })
 })

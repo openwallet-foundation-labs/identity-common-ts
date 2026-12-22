@@ -261,7 +261,7 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
 
     await this.verifyStatus(result, options)
     if (this.userConfig.loadTypeMetadataFormat) {
-      const resolvedTypeMetadata = await this.fetchVct(result)
+      const resolvedTypeMetadata = await this.resolveTypeMetadata(result.payload)
       result.typeMetadata = resolvedTypeMetadata
       if (resolvedTypeMetadata) {
         result.typeMetadataVerification = await this.checkTypeMetadata(
@@ -370,7 +370,7 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
       // Verify VCT metadata (if configured)
       if (this.userConfig.loadTypeMetadataFormat) {
         try {
-          const resolvedTypeMetadata = await this.fetchVct(result)
+          const resolvedTypeMetadata = await this.resolveTypeMetadata(result.payload)
           if (result) {
             result.typeMetadata = resolvedTypeMetadata
             if (resolvedTypeMetadata) {
@@ -511,13 +511,7 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
       throw new SdJwtError('JWT payload is missing')
     }
 
-    const result: VerificationResult = {
-      payload: jwt.payload,
-      header: jwt.header,
-      kb: undefined,
-    }
-
-    return this.fetchVct(result)
+    return this.resolveTypeMetadata(jwt.payload)
   }
 
   /**
@@ -591,13 +585,17 @@ export class SdJwtVcInstance<T = unknown> extends SdJwtInstance<SdJwtVcPayload, 
   }
 
   /**
-   * Verifies the VCT of the SD-JWT-VC. Returns the type metadata format.
-   * Resolves the full extends chain according to spec sections 6.4, 8.2, and 9.5.
-   * @param result
-   * @returns
+   * Fetches the type metadata of a `vct` and its `extends` chain, and checks it against `vct#integrity` when passed.
+   * The caller must trust where the `vct` comes from. For the `vct` of an SD-JWT VC, use `getVct`, which verifies the
+   * SD-JWT VC first.
+   *
+   * It returns `undefined` if the fetcher returned an undefined value (instead of throwing an error).
    */
-  private async fetchVct(result: VerificationResult): Promise<ResolvedTypeMetadata | undefined> {
-    const typeMetadataFormat = await this.fetchSingleVct(result.payload.vct, result.payload['vct#integrity'])
+  async resolveTypeMetadata(input: {
+    vct: string
+    'vct#integrity'?: string
+  }): Promise<ResolvedTypeMetadata | undefined> {
+    const typeMetadataFormat = await this.fetchSingleVct(input.vct, input['vct#integrity'])
 
     if (!typeMetadataFormat) return undefined
 
