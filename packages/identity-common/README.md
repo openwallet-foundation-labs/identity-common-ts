@@ -52,19 +52,38 @@ The `fetch` of React Native without Expo does not stream the body of a response,
 
 ## API Reference
 
-### Validation
+### Errors
 
-Validators of the packages in this project return `{ valid, issues }`. Each issue has a `severity` (`error`, `warning` or `info`), a `code`, a `path` into the validated value, a `message`, and an optional `requirement` and `context`. `valid` is `false` when any issue is an error.
-
-The type of an issue ties each code to its context. The codes of a validator are a closed union, so checking the code narrows the context:
+An `IdentityError` lists what went wrong in `issues`. A value that doesn't validate throws the validation error of its package, e.g. `JoseValidationError`. These extend `ValidationError`, so `instanceof ValidationError` catches them from any package. Find an issue by its code:
 
 ```typescript
-for (const issue of result.issues) {
-  if (issue.code === 'expired') console.log(issue.context.expiredAt)
+import { JoseValidationError } from '@owf/jose'
+
+if (error instanceof JoseValidationError) {
+  const expired = error.findIssue('expired')
+  if (expired) console.log(expired.context.expiredAt)
 }
 ```
 
-A validator collects its issues with `ValidationIssues`, which checks that each code gets its context. Validators parse with `parseWithSchema(schema, value, { codes })`, which gives the issues of a zod schema as validation issues, with the path zod gives them. Checks in a zod schema add theirs with `addValidationIssue`. The issues zod reports itself get a code of `SCHEMA_VALIDATION_CODES`, with a context:
+An issue has these fields:
+
+| Field | Value |
+| --- | --- |
+| `code` | what went wrong, see [Codes](#codes) |
+| `severity` | `error`, `warning` or `info` |
+| `path` | where in the value, e.g. `['header', 'alg']`, or `[]` for the value as a whole |
+| `message` | a description for people. Branch on `code`, not on the message |
+| `context` | details, typed by the code, e.g. `{ expiredAt }` for `expired` |
+| `requirement` | the requirement of the specification that failed, e.g. `GEN-6.6.1-05`, when there is one |
+
+#### Codes
+
+The packages use the same code for the same failure. The codes come in two constants:
+
+- `SCHEMA_VALIDATION_CODES`: the first seven rows, for what a schema rejects. Any package that parses with a schema can return them.
+- `VALIDATION_CODES`: the other rows, for checks that several packages share, such as signatures and validity periods. A package only uses the ones it needs, e.g. the LoTE validator of `@owf/eudi-lote` uses none of them.
+
+A package adds codes for the checks of its own specification, e.g. `LOTE_VALIDATION_CODES` of `@owf/eudi-lote`.
 
 | Code | When | Context |
 | --- | --- | --- |
@@ -72,9 +91,60 @@ A validator collects its issues with `ValidationIssues`, which checks that each 
 | `not_allowed` | a value is present that must not be | |
 | `invalid_type` | a value has the wrong type | `expected`, e.g. `string` or `int` |
 | `invalid_value` | a value is not one of the allowed ones, or matches none of the forms of a union | `allowed`, when the schema lists them, and `branches`, the issues of each form of a union |
-| `invalid_format` | a string does not have the format | `format`, e.g. `url` |
+| `invalid_format` | a string does not have the format, e.g. base64url | `format`, e.g. `url` |
 | `too_small`, `too_big` | a number, length or number of items is out of range | `minimum` or `maximum`, `inclusive`, `origin` |
 | `unrecognized_keys` | an object or map has members the schema does not allow | `keys`, as in the value |
+| `unsupported` | the value uses a feature or algorithm the package doesn't implement | `supported`, when there is a list of them |
+| `invalid_argument` | the caller passed something the function can't use, a bug in the calling code | `argument`, the option or callback |
+| `fetch_failed` | an external resource the check needs, e.g. a status list, could not be fetched | `type`, `url`, `failure`, and `status` for an error response |
+| `unavailable` | a check could not get what it needs otherwise, e.g. a callback threw | `uri`, when it is about one |
+| `invalid_signature` | a signature or MAC doesn't verify | `alg` |
+| `key_not_found` | the value doesn't identify exactly one key to verify it with | `kid` |
+| `untrusted_signer` | the signer is identified, but the verifier doesn't trust it | `subject` |
+| `invalid_typ` | `typ` is missing or not one of the expected media types | `expected`, `actual` |
+| `expired` | the validity period has ended, e.g. `exp` is in the past | `expiredAt` |
+| `not_yet_valid` | the validity period hasn't started, e.g. `nbf` is in the future | `validFrom` |
+| `expires_before_issued` | the validity period ends at or before it starts, e.g. `exp` is at or before `iat` | `issuedAt`, `expiresAt` |
+| `claim_missing` | a claim the verifier requires is missing, e.g. `aud` | |
+| `claim_value_mismatch` | a claim doesn't have a value the verifier expects, e.g. `aud` or `nonce` | `expected`, `actual` |
+| `invalid_crit` | `crit` is invalid, e.g. it lists a parameter the header doesn't have | `parameter`, when it is about one |
+| `unsupported_crit` | `crit` lists a header parameter the verifier doesn't understand | `parameter`, `understood` |
+
+Decoding base64, base64url, hex, UTF-8 or a JWT throws an `IdentityCommonError` with an `invalid_format` issue.
+
+#### Throwing errors
+
+An error with one issue doesn't need an `issues` array. Pass the fields of the issue instead:
+
+```typescript
+const error = new IdentityCommonError('The signature does not verify', { code: 'invalid_signature', context: { alg: 'ES256' } })
+
+error.issues
+// [{ code: 'invalid_signature', context: { alg: 'ES256' }, message: 'The signature does not verify', path: [], severity: 'error' }]
+error.message
+// 'The signature does not verify'
+```
+
+A field you leave out gets a default: `message` is the message of the error, `path` is `[]` and `severity` is `'error'`. TypeScript checks `context` against `code`, so `invalid_format` without `context: { format }` doesn't compile.
+
+When you give the issue a `message`, the message of the error lists the issue:
+
+```typescript
+new IdentityCommonError('Invalid JWS', { code: 'invalid_format', path: ['signature'], message: 'not base64url', context: { format: 'base64url' } }).message
+// 'Invalid JWS\n  - signature: not base64url (invalid_format)'
+```
+
+### Validation
+
+Validators return `{ valid, issues }`, with the issues of [Errors](#errors). `valid` is `false` when any issue has the severity `error`:
+
+```typescript
+for (const issue of result.issues) {
+  if (issue.code === 'expired') console.log(issue.context.expiredAt)
+}
+```
+
+A validator collects its issues with `ValidationIssues`, which checks that each code gets its context. Validators parse with `parseWithSchema(schema, value, { codes })`, which gives the issues of a zod schema as validation issues, with the path zod gives them. Checks in a zod schema add theirs with `addValidationIssue`. The issues zod reports itself get a schema code, e.g. `invalid_type`.
 
 ```typescript
 import { addValidationIssue, ValidationIssues } from '@owf/identity-common'
@@ -94,30 +164,7 @@ z.object({ exp: z.number(), iat: z.number() }).superRefine((payload, ctx) => {
 })
 ```
 
-When an assert or parse function finds an error, it throws the validation error of its package, e.g. `RegistrationCertificateValidationError`, with the `issues` of the validation. It extends `ValidationError`, so `instanceof ValidationError` catches the validation errors of every package, and `validationErrorMessage` builds its message.
-
-An error with one issue takes the fields of that issue instead of `issues`. The `code` types the `context`. The issue gets the message of the error, an empty `path` and the severity `error`, unless given. The message of the error only lists the issue when the issue has a message of its own.
-
-```typescript
-throw new JoseError('The signature does not verify', { code: 'invalid_signature', path: ['signature'], cause })
-```
-
-Besides the schema codes, `VALIDATION_CODES` has codes for failures that recur across packages:
-
-| Code | When | Context |
-| --- | --- | --- |
-| `fetch_failed` | an external resource the check needs, e.g. a status list, could not be fetched | `type`, `url`, `failure`, and `status` for an error response |
-| `unavailable` | a check could not get what it needs otherwise, e.g. a callback threw | `uri`, when it is about one |
-| `invalid_argument` | the caller passed something the function can't use, a bug in the calling code | `argument`, the option or callback |
-| `unsupported` | the value uses a feature or algorithm the package doesn't implement | `supported`, when there is a list of them |
-| `invalid_signature` | a signature or MAC doesn't verify | `alg` |
-| `key_not_found` | the value doesn't identify exactly one key to verify it with | `kid` |
-| `untrusted_signer` | the signer is identified, but the verifier doesn't trust it | `subject` |
-| `invalid_typ`, `expired`, `not_yet_valid`, `expires_before_issued`, `claim_missing`, `claim_value_mismatch`, `invalid_crit`, `unsupported_crit` | a JOSE or COSE header or claim doesn't verify | see `ValidationIssueContexts` |
-
-Decoding base64, base64url, hex, UTF-8 or a JWT throws an `IdentityCommonError` with an `invalid_format` issue for the format.
-
-`parseWithSchema` returns a `SchemaParseResult`: `{ success: true, data }` or `{ success: false, issues }`. `parseWithErrorHandling(schema, value, message)` parses without `codes` and throws a `ValidationError` with the issues. The message lists the errors with their path, never the parsed value. A union that no member matches lists its members as numbered options, each with its errors. Give the members a label, e.g. the version of a specification, with `unionParams`:
+`parseWithSchema` returns a `SchemaParseResult`: `{ success: true, data }` or `{ success: false, issues }`. `parseWithErrorHandling(schema, value, message)` parses without `codes` and throws a `ValidationError` with the issues. Its message, built by `validationErrorMessage`, lists the errors with their path, never the parsed value. A union that no member matches lists its members as numbered options, each with its errors. Give the members a label, e.g. the version of a specification, with `unionParams`:
 
 ```typescript
 import { unionParams } from '@owf/identity-common'

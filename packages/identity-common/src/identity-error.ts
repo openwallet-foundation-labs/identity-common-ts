@@ -50,39 +50,26 @@ export class IdentityError<Issue extends ValidationIssue = ValidationIssue> exte
   public readonly issues: Issue[]
 
   constructor(message: string = new.target.name, options: IdentityErrorOptions<Issue> = {}) {
-    // Only the fields of an issue, as a subclass may pass options of its own
-    const {
-      issues,
-      details,
-      cause,
-      code,
-      path,
-      severity,
-      message: own,
-      pathLabels,
-      requirement,
-      context,
-      sensitive,
-    } = options as {
-      issues?: Issue[]
-      details?: unknown
-      cause?: unknown
-      sensitive?: Record<string, unknown>
-    } & Partial<ValidationIssue>
+    const { issues, details, cause, sensitive } = options
+    // `{ code, ... }` is short for `{ issues: [{ code, ... }] }`. Only issue fields are copied, as a subclass may add options, e.g. `status`
+    const fields = options as Partial<ValidationIssue>
     const issue: ValidationIssue | undefined =
-      code === undefined
+      fields.code === undefined
         ? undefined
         : {
-            severity: severity ?? 'error',
-            code,
-            path: path ?? [],
-            message: own ?? message,
-            ...(pathLabels && { pathLabels }),
-            ...(requirement && { requirement }),
-            ...(context !== undefined && { context }),
+            severity: fields.severity ?? 'error',
+            code: fields.code,
+            path: fields.path ?? [],
+            message: fields.message ?? message,
+            ...(fields.pathLabels && { pathLabels: fields.pathLabels }),
+            ...(fields.requirement && { requirement: fields.requirement }),
+            ...(fields.context !== undefined && { context: fields.context }),
           }
-    // The one issue is only listed when it has a message of its own, the error message already says the rest
-    const fullMessage = validationErrorMessage(message, issues ?? (issue && own !== undefined ? [issue] : []))
+    // An issue without a message of its own would only repeat the error message, so the message doesn't list it
+    const fullMessage = validationErrorMessage(
+      message,
+      issues ?? (issue && fields.message !== undefined ? [issue] : [])
+    )
     super(
       sensitive && getIdentityCommonConfig().includeSensitiveErrorDetails
         ? `${fullMessage} ${JSON.stringify(sensitive)}`

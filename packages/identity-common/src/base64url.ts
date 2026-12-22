@@ -167,13 +167,14 @@ export const base64urlDecode = (input: string, options?: BytesToStringOptions): 
 /**
  * Decode a base64url encoded UTF-8 JSON value, e.g. a JWT header or payload.
  *
- * Bytes that are not valid UTF-8 are rejected instead of being decoded to a different string, and
- * every failure (invalid base64url, invalid UTF-8 or invalid JSON) throws the same
- * `IdentityCommonError`, with an `invalid_format` issue for `json`, without exposing details of the input.
+ * Bytes that are not valid UTF-8 are rejected instead of being decoded to a different string. Every
+ * failure throws an `IdentityCommonError` with an `invalid_format` issue for the format that failed:
+ * `base64url`, `utf-8` or `json`. The error doesn't expose details of the input.
  */
 export const base64urlDecodeJson = <T = unknown>(input: string): T => {
+  const json = base64urlDecode(input, { fatal: true })
   try {
-    return JSON.parse(base64urlDecode(input, { fatal: true })) as T
+    return JSON.parse(json) as T
   } catch {
     throw new IdentityCommonError('Invalid base64url encoded JSON', {
       code: 'invalid_format',

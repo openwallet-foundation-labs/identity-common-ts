@@ -138,7 +138,7 @@ export interface ValidationIssueContexts {
   unavailable: { uri?: string }
   /** The option or callback that can't be used */
   invalid_argument: { argument?: string }
-  /** The value that isn't supported, e.g. the `alg` */
+  /** The algorithm of the signature that doesn't verify. An algorithm that isn't supported is `unsupported` */
   invalid_signature: { alg?: string }
   /** The `kid` that no key, or more than one, matches */
   key_not_found: { kid?: string }

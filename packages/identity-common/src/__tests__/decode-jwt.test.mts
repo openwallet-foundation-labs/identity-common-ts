@@ -55,11 +55,11 @@ describe('base64urlDecodeJson', () => {
 
   it('should reject invalid UTF-8 instead of replacing it', () => {
     const invalidUtf8 = base64url.encode(new Uint8Array([0x22, 0xff, 0x22]))
-    expect(() => base64urlDecodeJson(invalidUtf8)).toThrow(invalidFormat('json'))
+    expect(() => base64urlDecodeJson(invalidUtf8)).toThrow(invalidFormat('utf-8'))
   })
 
-  it('should reject invalid JSON and invalid base64url', () => {
+  it('should reject invalid JSON and invalid base64url with the format that failed', () => {
     expect(() => base64urlDecodeJson(base64urlEncode('{not json'))).toThrow(invalidFormat('json'))
-    expect(() => base64urlDecodeJson('not+base64url')).toThrow(invalidFormat('json'))
+    expect(() => base64urlDecodeJson('not+base64url')).toThrow(invalidFormat('base64url'))
   })
 })
