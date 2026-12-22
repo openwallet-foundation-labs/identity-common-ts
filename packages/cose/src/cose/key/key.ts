@@ -1,4 +1,4 @@
-import { bytesToString, concatBytes, stringToBytes } from '@owf/identity-common'
+import { addValidationIssue, bytesToString, concatBytes, stringToBytes } from '@owf/identity-common'
 import { z } from 'zod'
 import { CborStructure } from '../../cbor'
 import { TypedMap, typedMap } from '../../utils/typed-map'
@@ -9,7 +9,7 @@ import {
   CoseXNotDefinedError,
   CoseYNotDefinedError,
 } from '../error'
-import type { MacAlgorithm, SignatureAlgorithm } from '../headers'
+import { type MacAlgorithm, SignatureAlgorithm } from '../headers/defaults'
 import { Curve } from './curve'
 import { coseKeyToJwkClaim, coseOptionsJwkMap, jwkCoseOptionsMap, jwkToCoseKey } from './jwk'
 import { KeyOps } from './key-operation'
@@ -22,15 +22,15 @@ export enum CoseKeyParameter {
   KeyOps = 4,
   BaseIv = 5,
 
-  // EC Key or Oct with K
+  // EC Key or Oct with K. An AKP key has its `pub` at -1 and its `priv` at -2 (RFC 9964 § 8.1.3)
   CurveOrK = -1,
   X = -2,
   Y = -3,
   D = -4,
 }
 
-// Zod schema for CoseKey validation
-const zCoseKey = typedMap(
+// Zod schema for the parameters of a CoseKey
+const zCoseKeyParameters = typedMap(
   [
     [CoseKeyParameter.KeyType, z.union([z.enum(KeyType), z.string()])],
     [
@@ -59,6 +59,61 @@ const zCoseKey = typedMap(
   { keyLabels: CoseKeyParameter }
 )
 
+/** RFC 9964 § 5: the size in bytes of `pub` for each ML-DSA algorithm. */
+const mlDsaPublicKeyLengths = new Map<unknown, number>([
+  [SignatureAlgorithm['ML-DSA-44'], 1312],
+  [SignatureAlgorithm['ML-DSA-65'], 1952],
+  [SignatureAlgorithm['ML-DSA-87'], 2592],
+])
+
+/** RFC 9964 § 4: `priv` is the seed, for every ML-DSA algorithm. */
+const mlDsaSeedLength = 32
+
+/**
+ * RFC 9964 § 3: `alg` and `pub` are required for an AKP key, and `alg` specifies their format. Only
+ * the ML-DSA algorithms are supported, as the parameters can't be validated for any other `alg`.
+ */
+const validateAkpKey = (key: z.output<typeof zCoseKeyParameters>, ctx: z.RefinementCtx) => {
+  if (key.get(CoseKeyParameter.KeyType) !== KeyType.Akp) return
+
+  const publicKeyLength = mlDsaPublicKeyLengths.get(key.get(CoseKeyParameter.Algorithm))
+  if (publicKeyLength === undefined) {
+    addValidationIssue(ctx, {
+      code: 'unsupported',
+      message: 'An AKP key requires the alg ML-DSA-44, ML-DSA-65 or ML-DSA-87',
+      path: [CoseKeyParameter.Algorithm],
+      pathLabels: ['Algorithm (3)'],
+      context: { supported: [...mlDsaPublicKeyLengths.keys()] },
+    })
+    return
+  }
+
+  const pub = key.get(CoseKeyParameter.CurveOrK)
+  if (!(pub instanceof Uint8Array) || pub.length !== publicKeyLength) {
+    addValidationIssue(ctx, {
+      code: 'invalid_value',
+      message: `The pub of an ${SignatureAlgorithm[key.get(CoseKeyParameter.Algorithm) as SignatureAlgorithm]} key must be ${publicKeyLength} bytes`,
+      path: [CoseKeyParameter.CurveOrK],
+      pathLabels: ['Pub (-1)'],
+    })
+  }
+
+  if (key.has(CoseKeyParameter.X) && key.get(CoseKeyParameter.X)?.length !== mlDsaSeedLength) {
+    addValidationIssue(ctx, {
+      code: 'invalid_value',
+      message: `The priv of an ML-DSA key must be the seed of ${mlDsaSeedLength} bytes`,
+      path: [CoseKeyParameter.X],
+      pathLabels: ['Priv (-2)'],
+    })
+  }
+}
+
+// The refinement is on the output schema, as `create` validates against that one only
+const zCoseKey = z.codec(zCoseKeyParameters.in, zCoseKeyParameters.out.superRefine(validateAkpKey), {
+  decode: (encoded) => TypedMap.fromMap(encoded) as z.output<typeof zCoseKeyParameters>,
+  encode: (decoded) => decoded.toMap(),
+})
+
 // Infer structure type from Zod schema
 export type CoseKeyDecodedStructure = z.output<typeof zCoseKey>
 export type CoseKeyEncodedStructure = z.input<typeof zCoseKey>
@@ -78,6 +133,11 @@ export type CoseKeyOptions = {
   d?: Uint8Array
 
   k?: Uint8Array
+
+  /** The public key of an AKP key (RFC 9964) */
+  pub?: Uint8Array
+  /** The private key of an AKP key, which is the 32 byte seed for ML-DSA (RFC 9964) */
+  priv?: Uint8Array
 }
 
 export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecodedStructure> {
@@ -116,6 +176,8 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
   }
 
   public get x() {
+    // The label of `x` is the one of the private key for an AKP key
+    if (this.keyType === KeyType.Akp) return undefined
     return this.structure.get(CoseKeyParameter.X)
   }
 
@@ -132,6 +194,18 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
       return this.structure.get(CoseKeyParameter.CurveOrK) as Uint8Array | undefined
     }
     return undefined
+  }
+
+  /** The public key of an AKP key (RFC 9964) */
+  public get pub() {
+    if (this.keyType !== KeyType.Akp) return undefined
+    return this.structure.get(CoseKeyParameter.CurveOrK) as Uint8Array | undefined
+  }
+
+  /** The private key of an AKP key, which is the 32 byte seed for ML-DSA (RFC 9964) */
+  public get priv() {
+    if (this.keyType !== KeyType.Akp) return undefined
+    return this.structure.get(CoseKeyParameter.X)
   }
 
   public static create(options: CoseKeyOptions) {
@@ -151,6 +225,20 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
 
     if (options.baseIv !== undefined) {
       map.set(CoseKeyParameter.BaseIv, options.baseIv)
+    }
+
+    // The labels of `pub` and `priv` are the ones of `curve` and `x` for the other key types
+    if (options.keyType === KeyType.Akp) {
+      if (options.pub !== undefined) {
+        map.set(CoseKeyParameter.CurveOrK, options.pub)
+      }
+
+      if (options.priv !== undefined) {
+        map.set(CoseKeyParameter.X, options.priv)
+      }
+
+      // biome-ignore lint/complexity/noThisInStatic: this.fromDecodedStructure is intentional for subclass support
+      return this.fromDecodedStructure(map)
     }
 
     if (options.curve !== undefined) {
@@ -203,6 +291,9 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
   }
 
   public get publicKey() {
+    // Always set, as the schema requires it for an AKP key
+    if (this.pub) return this.pub
+
     if (this.keyType !== KeyType.Ec && this.keyType !== KeyType.Okp) {
       throw new CoseInvalidKtyForRawError()
     }
@@ -235,6 +326,8 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
       y: this.y,
       d: this.d,
       k: this.k,
+      pub: this.pub,
+      priv: this.priv,
     }
 
     return Object.entries(options).reduce(
