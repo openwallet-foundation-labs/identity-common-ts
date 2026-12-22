@@ -3,7 +3,9 @@ import { IdentityError } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
 import { DcqlValidationError } from '../../dcql-error/e-dcql.js'
 import { DcqlPresentationResult } from '../../dcql-presentation/m-dcql-presentation-result.js'
+import { DcqlCredentialQuery } from '../../dcql-query/m-dcql-credential-query.js'
 import { DcqlQuery } from '../../dcql-query/m-dcql-query.js'
+import { DcqlQueryResult } from '../../dcql-query-result/m-dcql-query-result.js'
 import type { DcqlMdocCredential, DcqlSdJwtVcCredential, DcqlW3cVcCredential } from '../../u-dcql-credential.js'
 
 /**
@@ -1217,11 +1219,9 @@ describe('dcql-query', () => {
           },
           {
             severity: 'error',
-            code: 'unsupported',
-            path: ['credentials', 2, 'format'],
-            message:
-              "Format 'mso_vc' is not supported, expected one of 'mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc'",
-            context: { supported: ['mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc'] },
+            code: 'empty_array',
+            path: ['credentials', 2, 'claim_sets'],
+            message: 'Array must be non-empty and have length of at least 1',
           },
         ],
       })
@@ -1418,5 +1418,136 @@ describe('dcql-query', () => {
     expect(() =>
       DcqlQuery.parse({ credentials: [{ id: 'pid', format: 'dc+sd-jwt' }], credential_sets: [{ options: [['pid']] }] })
     ).not.toThrow()
+  })
+})
+
+describe('dcql-query with a format that is not supported', () => {
+  const doctype = 'eu.europa.ec.av.1'
+  const zkCredentialQuery = {
+    id: 'age_credential_zk',
+    format: 'mso_mdoc_zk',
+    meta: {
+      doctype_value: doctype,
+      zk_system_type: [{ system: 'longfellow-libzk-v1', num_attributes: 1, version: 6 }],
+    },
+    claims: [{ path: [doctype, 'age_over_18'], intent_to_retain: false }],
+  }
+  const mdocCredentialQuery = {
+    id: 'age_credential_mdoc',
+    format: 'mso_mdoc',
+    meta: { doctype_value: doctype },
+    claims: [{ path: [doctype, 'age_over_18'] }],
+  } satisfies DcqlCredentialQuery.Input
+  const ageMdoc = {
+    credential_format: 'mso_mdoc',
+    doctype,
+    namespaces: { [doctype]: { age_over_18: true } },
+    cryptographic_holder_binding: true,
+  } satisfies DcqlMdocCredential
+  const unsupportedIssue = {
+    severity: 'error',
+    code: 'unsupported',
+    path: ['credential_format'],
+    message:
+      "Format 'mso_mdoc_zk' is not supported, expected one of 'mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc'",
+    context: { supported: ['mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc'] },
+  }
+
+  const issuesOf = (credentialQuery: unknown) => {
+    try {
+      DcqlQuery.parse({ credentials: [credentialQuery] } as DcqlQuery.Input)
+    } catch (error) {
+      assert(error instanceof DcqlValidationError)
+      return error.issues.map(({ code, path }) => ({ code, path: path.slice(2) }))
+    }
+    return []
+  }
+
+  it('satisfies a credential set with another option (OpenID4VP 1.0 Section 6.4.2)', () => {
+    const query = DcqlQuery.parse({
+      credentials: [zkCredentialQuery, mdocCredentialQuery],
+      credential_sets: [{ options: [['age_credential_zk'], ['age_credential_mdoc']], purpose: 'Age verification' }],
+    })
+    const result = DcqlQuery.query(query, [ageMdoc])
+
+    expect(result.can_be_satisfied).toBe(true)
+    expect(result.credential_sets?.[0].matching_options).toEqual([['age_credential_mdoc']])
+    expect(result.credential_matches.age_credential_mdoc.success).toBe(true)
+    expect(result.credential_matches.age_credential_zk.success).toBe(false)
+    expect(result.credential_matches.age_credential_zk.failed_credentials?.[0].meta).toEqual({
+      success: false,
+      issues: [unsupportedIssue],
+    })
+    expect(DcqlQueryResult.zModel.parse(result)).toEqual(result)
+  })
+
+  it('never matches a credential, also not one with the format of the query', () => {
+    const query = DcqlQuery.parse({ credentials: [{ id: 'zk', format: 'mso_mdoc_zk' }] })
+    const zkCredential = { ...ageMdoc, credential_format: 'mso_mdoc_zk' } as never
+
+    for (const credentials of [[], [ageMdoc], [zkCredential]]) {
+      const result = DcqlQuery.query(query, credentials)
+      expect(result.can_be_satisfied).toBe(false)
+      expect(result.credential_matches.zk.success).toBe(false)
+      expect(result.credential_matches.zk.failed_credentials?.map(({ meta }) => meta) ?? []).toEqual(
+        credentials.map(() => ({ success: false, issues: [unsupportedIssue] }))
+      )
+    }
+  })
+
+  it('does not satisfy a query that requires it next to a credential that matches', () => {
+    const query = DcqlQuery.parse({ credentials: [zkCredentialQuery, mdocCredentialQuery] })
+    expect(DcqlQuery.query(query, [ageMdoc]).can_be_satisfied).toBe(false)
+  })
+
+  it('keeps the meta and claims, and tells it apart from a supported format', () => {
+    const query = DcqlQuery.parse({ credentials: [zkCredentialQuery, mdocCredentialQuery] })
+
+    expect(query.credentials[0]).toEqual({
+      ...zkCredentialQuery,
+      multiple: false,
+      require_cryptographic_holder_binding: true,
+    })
+    expect(DcqlQuery.parse(query)).toEqual(query)
+    expect(query.credentials.map(DcqlCredentialQuery.isSupportedFormat)).toEqual([false, true])
+  })
+
+  it('validates the members that do not depend on the format (OpenID4VP 1.0 Sections 6.1 and 6.3)', () => {
+    const issues = (members: Record<string, unknown>) => issuesOf({ ...zkCredentialQuery, ...members })
+
+    expect(issues({ id: 'not an id' })).toEqual([{ code: 'invalid_format', path: ['id'] }])
+    expect(issues({ multiple: 'true' })).toEqual([{ code: 'invalid_type', path: ['multiple'] }])
+    expect(issues({ meta: 'meta' })).toEqual([{ code: 'invalid_type', path: ['meta'] }])
+    expect(issues({ claims: [] })).toEqual([{ code: 'empty_array', path: ['claims'] }])
+    expect(issues({ claims: [{ id: 'age' }] })).toEqual([{ code: 'missing_value', path: ['claims', 0, 'path'] }])
+    expect(issues({ claims: [{ id: 'age', path: ['age'] }], claim_sets: [['name']] })).toEqual([
+      { code: 'unknown_claim_id', path: ['claim_sets', 0, 0] },
+    ])
+    expect(issues({ trusted_authorities: [{ type: 'aki', values: ['a+b'] }] })).toEqual([
+      { code: 'invalid_format', path: ['trusted_authorities', 0, 'values', 0] },
+    ])
+  })
+
+  it('rejects a format that is missing, empty or not a string', () => {
+    const { format: _, ...withoutFormat } = zkCredentialQuery
+
+    for (const query of [
+      withoutFormat,
+      ...[null, 1, ['mso_mdoc'], {}].map((format) => ({ ...withoutFormat, format })),
+    ]) {
+      expect(issuesOf(query)).toEqual([{ code: 'invalid_value', path: ['format'] }])
+    }
+    expect(issuesOf({ ...zkCredentialQuery, format: '' })).toEqual([{ code: 'too_small', path: ['format'] }])
+  })
+
+  it.each([
+    ['mso_mdoc', { claims: [{ path: ['age_over_18'] }] }, ['claims', 0, 'path']],
+    ['mso_mdoc', { meta: { doctype_value: 1 } }, ['meta', 'doctype_value']],
+    ['dc+sd-jwt', { meta: { vct_values: 'pid' } }, ['meta', 'vct_values']],
+    ['vc+sd-jwt', { meta: { type_values: 'pid' } }, ['meta', 'type_values']],
+    ['jwt_vc_json', { meta: { type_values: 'pid' } }, ['meta', 'type_values']],
+    ['ldp_vc', { meta: { type_values: 'pid' } }, ['meta', 'type_values']],
+  ])('does not accept an invalid %s query as one of an unsupported format', (format, members, path) => {
+    expect(issuesOf({ id: 'invalid', format, ...members })).toEqual([{ code: 'invalid_type', path }])
   })
 })

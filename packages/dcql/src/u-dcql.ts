@@ -5,6 +5,7 @@ import {
   VALIDATION_CODES,
   type ValidationIssueInput,
   type ValidationIssueOf,
+  zodErrorMap,
 } from '@owf/identity-common'
 import { z } from 'zod'
 import { DcqlValidationError } from './dcql-error/e-dcql.js'
@@ -178,7 +179,7 @@ export const zEither = <First extends z.ZodType, Second extends z.ZodType>(
   second: Second
 ) =>
   z.custom<z.input<First> | z.input<Second>>().transform((value, ctx): z.output<First> | z.output<Second> => {
-    const result = (isFirst(value) ? first : second).safeParse(value, { reportInput: true })
+    const result = (isFirst(value) ? first : second).safeParse(value, { reportInput: true, error: zodErrorMap })
     if (result.success) return result.data
     ctx.issues.push(...(result.error.issues as z.core.$ZodRawIssue[]))
     return z.NEVER

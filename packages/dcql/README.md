@@ -87,7 +87,21 @@ const queryResult = DcqlQuery.query(parsedQuery, credentials)
 - **Result Processing**: Process and validate presentation results
 - **Type Safety**: Full TypeScript support with detailed type definitions
 - **Format Support**: Support for multiple credential formats
-- **Extensible**: Easy to extend for custom credential formats
+
+## Credential Formats
+
+The formats `mso_mdoc`, `dc+sd-jwt`, `vc+sd-jwt`, `jwt_vc_json` and `ldp_vc` are supported. `DcqlQuery.parse` also accepts a credential query with another `format`, such as `mso_mdoc_zk`, as `credential_sets` can offer an alternative to it. It keeps the `meta` and `claims` of that query, but no credential or presentation matches it: its result has an `unsupported` issue, and `DcqlPresentation.parse` with the `dcqlQuery` rejects a presentation for it.
+
+`DcqlCredentialQuery.isSupportedFormat` tells the two apart, and narrows the type of the credential query so its `format` tells the type of its `meta` and `claims`:
+
+```ts
+import { DcqlCredentialQuery } from 'dcql'
+
+for (const credentialQuery of parsedQuery.credentials) {
+  if (!DcqlCredentialQuery.isSupportedFormat(credentialQuery)) continue
+  if (credentialQuery.format === 'mso_mdoc') console.log(credentialQuery.meta?.doctype_value)
+}
+```
 
 ## Query Result Structure
 
@@ -147,6 +161,7 @@ A verifier can check the `vp_token` of a response against the query before it ve
 
 - a key that is not the id of a credential query (`unknown_credential_query_id`, Section 8.1)
 - more than one presentation for a credential query without `multiple` (`multiple_presentations_not_allowed`, Section 8.1)
+- a presentation for a credential query with a `format` that is not supported (`unsupported`)
 - a presentation that is not the JSON type of its format, a string or for `ldp_vc` an object (`invalid_type`, Section 8.1 and Appendix B)
 - a required credential query without a presentation (`missing_value`), or, with `credential_sets`, a required credential set without an option that has a presentation for each of its credential queries (`unsatisfied_credential_set`, Section 6.4.2)
 

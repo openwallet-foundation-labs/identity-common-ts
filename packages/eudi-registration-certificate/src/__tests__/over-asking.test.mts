@@ -80,6 +80,28 @@ describe('checkOverAsking', () => {
     ])
   })
 
+  it('checks a credential of a format the dcql library does not support like any other', () => {
+    const meta = { doctype_value: PID_DOCTYPE }
+    const query = {
+      credentials: [
+        {
+          id: 'zk',
+          format: 'mso_mdoc_zk',
+          meta: { ...meta, zk_system_type: [{ system: 'longfellow-libzk-v1' }] },
+          claims: [{ path: [PID_DOCTYPE, 'family_name'] }, { path: [PID_DOCTYPE, 'portrait'] }],
+        },
+      ],
+    }
+    expect(codesAndPaths(checkOverAsking(query, registered))).toEqual([
+      { severity: 'error', code: CODES.CREDENTIAL_NOT_REGISTERED, path: ['credentials', 0, 'format'] },
+    ])
+    expect(
+      codesAndPaths(
+        checkOverAsking(query, [{ format: 'mso_mdoc_zk', meta, claim: [{ path: [PID_DOCTYPE, 'family_name'] }] }])
+      )
+    ).toEqual([{ severity: 'error', code: CODES.CLAIM_NOT_REGISTERED, path: ['credentials', 0, 'claims', 1] }])
+  })
+
   it('checks only the credential of a query without claims', () => {
     expect(
       checkOverAsking(
