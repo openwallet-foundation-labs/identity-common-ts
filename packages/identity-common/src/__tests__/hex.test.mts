@@ -47,8 +47,11 @@ describe('hex', () => {
   })
 
   it('should throw IdentityCommonError for invalid hex characters', () => {
+    const invalidHex = expect.objectContaining({
+      issues: [expect.objectContaining({ code: 'invalid_format', context: { format: 'hex' } })],
+    })
     expect(() => hexDecode('xyz')).toThrow(IdentityCommonError)
-    expect(() => hexDecode('48656g6c6f')).toThrow(IdentityCommonError)
+    expect(() => hexDecode('48656g6c6f')).toThrow(invalidHex)
   })
 
   it('should produce lowercase hex output', () => {

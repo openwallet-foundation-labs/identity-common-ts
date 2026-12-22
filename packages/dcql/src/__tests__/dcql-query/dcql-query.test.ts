@@ -1424,4 +1424,64 @@ describe('dcql-query', () => {
       `Expected vct or one of aka_vcts to be 'https://example.com/pid' but received 'https://example.com/national-pid', 'https://example.com/other\\n${'a'.repeat(174)}...'`
     )
   })
+
+  it('rejects empty claim values, which OpenID4VP 1.0 Section 6.3 does not allow', (_t) => {
+    expect(() =>
+      DcqlQuery.parse({
+        credentials: [
+          { id: 'pid', format: 'dc+sd-jwt', claims: [{ path: ['given_name'], values: [] }] },
+          { id: 'mdl', format: 'mso_mdoc', claims: [{ path: ['org.iso.18013.5.1', 'given_name'], values: [] }] },
+        ],
+      })
+    ).toThrow(
+      expect.objectContaining({
+        issues: [
+          {
+            severity: 'error',
+            code: 'empty_array',
+            path: ['credentials', 0, 'claims', 0, 'values'],
+            message: 'Array must be non-empty and have length of at least 1',
+          },
+          {
+            severity: 'error',
+            code: 'empty_array',
+            path: ['credentials', 1, 'claims', 0, 'values'],
+            message: 'Array must be non-empty and have length of at least 1',
+          },
+        ],
+      })
+    )
+
+    expect(() =>
+      DcqlQuery.parse({
+        credentials: [
+          { id: 'pid', format: 'dc+sd-jwt', claims: [{ path: ['given_name'] }, { path: ['age'], values: [18] }] },
+        ],
+      })
+    ).not.toThrow()
+  })
+
+  it('rejects an empty credential set option, which OpenID4VP 1.0 Section 6.2 does not allow', (_t) => {
+    expect(() =>
+      DcqlQuery.parse({
+        credentials: [{ id: 'pid', format: 'dc+sd-jwt' }],
+        credential_sets: [{ options: [['pid'], []] }],
+      })
+    ).toThrow(
+      expect.objectContaining({
+        issues: [
+          {
+            severity: 'error',
+            code: 'empty_array',
+            path: ['credential_sets', 0, 'options', 1],
+            message: 'Array must be non-empty and have length of at least 1',
+          },
+        ],
+      })
+    )
+
+    expect(() =>
+      DcqlQuery.parse({ credentials: [{ id: 'pid', format: 'dc+sd-jwt' }], credential_sets: [{ options: [['pid']] }] })
+    ).not.toThrow()
+  })
 })

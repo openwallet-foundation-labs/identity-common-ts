@@ -165,7 +165,8 @@ async function fetchBody<Type extends string>(
   // Before the request is made, rather than once its body is read
   if (Number.isNaN(maxResponseBytes) || maxResponseBytes < 0) {
     throw new IdentityCommonError(
-      `The maximum size of a ${type} response must be a number of 0 or more, but is ${maxResponseBytes}`
+      `The maximum size of a ${type} response must be a number of 0 or more, but is ${maxResponseBytes}`,
+      { code: 'invalid_argument', context: { argument: 'fetchLimits' } }
     )
   }
 

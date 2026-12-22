@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import {
+  asNonEmptyArrayOrUndefined,
   choiceIssues,
   DCQL_VALIDATION_CODES,
   type DcqlValidationIssue,
@@ -16,8 +17,8 @@ import {
  */
 export namespace CredentialSetQuery {
   export const zModel = z.object({
-    options: zNonEmptyArray(z.array(zIdString)).describe(
-      'REQUIRED. A non-empty array, where each value in the array is a list of Credential Query identifiers representing one set of Credentials that satisfies the use case.'
+    options: zNonEmptyArray(zNonEmptyArray(zIdString)).describe(
+      'REQUIRED. A non-empty array, where each value in the array is a list of Credential Query identifiers representing one set of Credentials that satisfies the use case. The value of each element in the options array is a non-empty array of identifiers.'
     ),
     required: z
       .boolean()
@@ -51,7 +52,7 @@ export function matchCredentialSets(
 
     return {
       ...set,
-      matching_options: matchingOptions.length > 0 ? (matchingOptions as NonEmptyArray<string[]>) : undefined,
+      matching_options: asNonEmptyArrayOrUndefined(matchingOptions),
     }
   }) as NonEmptyArray<CredentialSetQuery & { matching_options: NonEmptyArray<string[]> | undefined }> | undefined
 
