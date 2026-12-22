@@ -41,6 +41,7 @@ These packages parse and verify credentials, so every input is untrusted.
 
 - Reject what the specification does not allow. A schema that accepts more than the specification is a vulnerability, for example the JAR request schema that matched any object.
 - No regular expressions that can backtrack on untrusted input. CodeQL has found ReDoS here before.
+- Keep values of the input out of error and issue messages, and put them in the `context` of the issue. A message that does name one passes it through `errorMessageValue` of `@owf/identity-common`, so it can't start a log line of its own.
 - Name the specification and section in comments, tests and changesets, e.g. "OpenID4VP 1.0 Appendix A.2".
 - Never discuss a vulnerability in a public issue or PR; see [SECURITY.md](SECURITY.md).
 

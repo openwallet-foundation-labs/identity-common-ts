@@ -1079,6 +1079,49 @@ describe('DCQL presentation with a DCQL query', () => {
     )
   })
 
+  test('fromDcqlPresentation matches vct_values with the vct or one of the aka_vcts of an SD-JWT VC, SD-JWT VC draft -28 Section 2.2.2.2', () => {
+    const pid = {
+      credential_format: 'dc+sd-jwt' as const,
+      vct: 'https://example.com/national-pid',
+      claims: {},
+      cryptographic_holder_binding: true,
+    }
+    const match = (presentation: DcqlSdJwtVcCredential) =>
+      DcqlPresentationResult.fromDcqlPresentation({ pid: presentation }, { dcqlQuery }).credential_matches.pid
+
+    expect(match({ ...pid, vct: 'https://example.com/pid' }).success).toBe(true)
+    expect(match({ ...pid, aka_vcts: ['https://example.com/other', 'https://example.com/pid'] }).success).toBe(true)
+    expect(match({ ...pid, aka_vcts: ['https://example.com/other'] }).failed_credentials?.[0].meta).toStrictEqual({
+      success: false,
+      issues: [
+        {
+          severity: 'error',
+          code: 'vct_mismatch',
+          path: ['vct'],
+          message:
+            "Expected vct or one of aka_vcts to be 'https://example.com/pid' but received 'https://example.com/national-pid', 'https://example.com/other'",
+          context: {
+            expected: ['https://example.com/pid'],
+            actual: 'https://example.com/national-pid',
+            aka_vcts: ['https://example.com/other'],
+          },
+        },
+      ],
+    })
+    expect(match(pid).failed_credentials?.[0].meta).toStrictEqual({
+      success: false,
+      issues: [
+        {
+          severity: 'error',
+          code: 'vct_mismatch',
+          path: ['vct'],
+          message: "Expected vct to be 'https://example.com/pid' but received 'https://example.com/national-pid'",
+          context: { expected: ['https://example.com/pid'], actual: 'https://example.com/national-pid' },
+        },
+      ],
+    })
+  })
+
   test('validate throws the issues of a presentation that does not match, and of a missing presentation', () => {
     const pidPresentation = {
       credential_format: 'dc+sd-jwt' as const,

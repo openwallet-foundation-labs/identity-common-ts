@@ -1359,4 +1359,69 @@ describe('dcql-query', () => {
       })
     )
   })
+
+  it('matches vct_values with the vct or one of the aka_vcts of an SD-JWT VC, SD-JWT VC draft -28 Section 2.2.2.2', (_t) => {
+    const query = DcqlQuery.parse({
+      credentials: [{ id: 'pid', format: 'dc+sd-jwt', meta: { vct_values: ['https://example.com/pid'] } }],
+    })
+    const pid = {
+      credential_format: 'dc+sd-jwt',
+      vct: 'https://example.com/national-pid',
+      claims: {},
+      cryptographic_holder_binding: true,
+    } satisfies DcqlSdJwtVcCredential
+    const metaResult = (credential: DcqlSdJwtVcCredential) => {
+      const match = DcqlQuery.query(query, [credential]).credential_matches.pid
+      return (match.valid_credentials ?? match.failed_credentials)?.[0].meta
+    }
+
+    assert.deepStrictEqual(metaResult({ ...pid, vct: 'https://example.com/pid' }), {
+      success: true,
+      output: { credential_format: 'dc+sd-jwt', cryptographic_holder_binding: true, vct: 'https://example.com/pid' },
+    })
+    assert.deepStrictEqual(metaResult({ ...pid, aka_vcts: ['https://example.com/pid'] }), {
+      success: true,
+      output: {
+        credential_format: 'dc+sd-jwt',
+        cryptographic_holder_binding: true,
+        vct: 'https://example.com/national-pid',
+        aka_vcts: ['https://example.com/pid'],
+      },
+    })
+    assert.deepStrictEqual(metaResult({ ...pid, aka_vcts: ['https://example.com/other'] }), {
+      success: false,
+      issues: [
+        {
+          severity: 'error',
+          code: 'vct_mismatch',
+          path: ['vct'],
+          message:
+            "Expected vct or one of aka_vcts to be 'https://example.com/pid' but received 'https://example.com/national-pid', 'https://example.com/other'",
+          context: {
+            expected: ['https://example.com/pid'],
+            actual: 'https://example.com/national-pid',
+            aka_vcts: ['https://example.com/other'],
+          },
+        },
+      ],
+    })
+    assert.deepStrictEqual(metaResult(pid), {
+      success: false,
+      issues: [
+        {
+          severity: 'error',
+          code: 'vct_mismatch',
+          path: ['vct'],
+          message: "Expected vct to be 'https://example.com/pid' but received 'https://example.com/national-pid'",
+          context: { expected: ['https://example.com/pid'], actual: 'https://example.com/national-pid' },
+        },
+      ],
+    })
+    const escapedMetaResult = metaResult({ ...pid, aka_vcts: [`https://example.com/other\n${'a'.repeat(300)}`] })
+    assert(escapedMetaResult?.success === false)
+    assert.strictEqual(
+      escapedMetaResult.issues[0].message,
+      `Expected vct or one of aka_vcts to be 'https://example.com/pid' but received 'https://example.com/national-pid', 'https://example.com/other\\n${'a'.repeat(174)}...'`
+    )
+  })
 })

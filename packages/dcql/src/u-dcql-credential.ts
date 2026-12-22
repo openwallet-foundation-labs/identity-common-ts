@@ -38,6 +38,11 @@ export namespace DcqlSdJwtVcCredential {
   export const zModel = zCredentialModelBase.extend({
     credential_format: z.enum(['vc+sd-jwt', 'dc+sd-jwt']),
     vct: z.string(),
+    /**
+     * Other types of the credential, from its `aka_vcts` claim (SD-JWT VC draft -28 Section 2.2.2.2) or added by the
+     * caller, e.g. the types its type metadata extends. The `vct_values` of a query match the `vct` or one of these.
+     */
+    aka_vcts: z.array(z.string()).optional(),
     claims: zClaims,
   })
   export type Model = { Input: z.input<typeof zModel>; Output: z.output<typeof zModel> }

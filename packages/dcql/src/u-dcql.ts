@@ -106,7 +106,7 @@ export const DCQL_VALIDATION_CODES = {
   CREDENTIAL_FORMAT_MISMATCH: 'credential_format_mismatch',
   /** The doctype is not the `doctype_value` of the credential query */
   DOCTYPE_MISMATCH: 'doctype_mismatch',
-  /** The vct is not one of the `vct_values` of the credential query */
+  /** Neither the vct nor one of the `aka_vcts` is one of the `vct_values` of the credential query */
   VCT_MISMATCH: 'vct_mismatch',
   /** The type does not include all of one of the `type_values` of the credential query */
   TYPE_MISMATCH: 'type_mismatch',
@@ -129,7 +129,7 @@ export interface DcqlValidationContexts {
   claim_values_mismatch: { expected: (string | number | boolean)[]; actual: unknown }
   credential_format_mismatch: { expected: string; actual: unknown }
   doctype_mismatch: { expected: string; actual: unknown }
-  vct_mismatch: { expected: string[]; actual: unknown }
+  vct_mismatch: { expected: string[]; actual: unknown; aka_vcts?: string[] }
   type_mismatch: { expected: string[][]; actual: unknown }
   trusted_authority_mismatch: { expected: { type: string; values: string[] }; actual: unknown }
 }
