@@ -81,7 +81,7 @@ describe('jwsSignerFromHeader', () => {
       expect(() => jwsSignerFromHeader({ header: { alg: 'ES256' }, issuer: did })).toThrow(
         joseError(
           JoseSignerError,
-          `FAILED: method did - kid in header must start with either 'did:' or '#' when the 'iss' value is a did`
+          `FAILED: method did - kid in header must start with 'did:', '/', '?' or '#' when the 'iss' value is a did`
         )
       )
     })

@@ -1,5 +1,6 @@
 import { JoseSignerError } from '../error'
 import type { Jwk } from '../jwk/z-jwk'
+import { isDid, isRelativeDidUrl } from '../utils/did-url'
 import type { JwsProtectedHeader } from './z-jws'
 
 /** The signer is identified by a DID URL, resolved to a verification method by the caller. */
@@ -177,11 +178,17 @@ export function jwsSignerFromHeader({
         valid: false,
         error: `kid in header starts with a did that is different from the did value in 'iss'`,
       })
-    } else if (!header.kid?.startsWith('did:') && !header.kid?.startsWith('#')) {
+    } else if (!header.kid?.startsWith('did:') && !isRelativeDidUrl(header.kid)) {
       found.push({
         method: 'did',
         valid: false,
-        error: `kid in header must start with either 'did:' or '#' when the 'iss' value is a did`,
+        error: `kid in header must start with 'did:', '/', '?' or '#' when the 'iss' value is a did`,
+      })
+    } else if (!header.kid.startsWith('did:') && !isDid(issuer)) {
+      found.push({
+        method: 'did',
+        valid: false,
+        error: `'iss' value must be a valid did to resolve the relative kid in header against`,
       })
     } else {
       found.push({

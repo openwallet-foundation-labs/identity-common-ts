@@ -1,6 +1,7 @@
 import { JoseInvalidArgumentError } from '../error'
 import { zJwkThumbprintComponents } from '../jwk/thumbprint'
 import type { Jwk } from '../jwk/z-jwk'
+import { isDid, isRelativeDidUrl } from '../utils/did-url'
 import { type JwsSigner, type JwsSignerMethod, jwsHeaderFromSigner } from './signer'
 
 const isSameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
@@ -23,6 +24,13 @@ const isSameKey = (a: Jwk, b: Jwk): boolean => {
   )
 }
 
+type SignerHeaderParameters = {
+  kid?: string
+  jwk?: Jwk
+  x5c?: ReadonlyArray<string>
+  trust_chain?: ReadonlyArray<string>
+}
+
 /**
  * Rejects a header that contradicts the signer, or that also identifies a signer of another method, as
  * `jwsSignerFromHeader` would establish another signer from it. The header doesn't have to identify the signer.
@@ -30,18 +38,16 @@ const isSameKey = (a: Jwk, b: Jwk): boolean => {
  * @throws JoseInvalidArgumentError if the header identifies another signer.
  */
 export function assertHeaderIdentifiesSigner(
-  header: { kid?: string; jwk?: Jwk; x5c?: ReadonlyArray<string>; trust_chain?: ReadonlyArray<string> },
+  header: SignerHeaderParameters,
   signer: JwsSigner,
   issuer: string | undefined
 ): void {
-  const signerHeader: {
-    kid?: string
-    jwk?: Jwk
-    x5c?: ReadonlyArray<string>
-    trust_chain?: ReadonlyArray<string>
-  } = jwsHeaderFromSigner(signer)
+  const signerHeader: SignerHeaderParameters = jwsHeaderFromSigner(signer)
 
-  if (header.kid !== undefined && signerHeader.kid !== undefined && header.kid !== signerHeader.kid) {
+  // `jwsSignerFromHeader` resolves a relative kid against `iss` when it is a valid DID
+  const kid =
+    signer.method === 'did' && isRelativeDidUrl(header.kid) && isDid(issuer) ? `${issuer}${header.kid}` : header.kid
+  if (kid !== undefined && signerHeader.kid !== undefined && kid !== signerHeader.kid) {
     throw new JoseInvalidArgumentError(
       `Unable to sign the JWS, the kid in the header is '${header.kid}', but the signer is identified by kid '${signerHeader.kid}'.`
     )
@@ -72,10 +78,8 @@ export function assertHeaderIdentifiesSigner(
   // A custom signer is established out of band, so the header can identify it in any way
   if (signer.method === 'custom') return
 
-  // A `kid` fragment identifies a did signer when `iss` is a DID, as `jwsSignerFromHeader` resolves it against `iss`
-  const kidIdentifiesDid =
-    header.kid?.startsWith('did:') === true ||
-    (header.kid?.startsWith('#') === true && issuer?.startsWith('did:') === true)
+  // A relative `kid` identifies a did signer when `iss` is a valid DID, as `jwsSignerFromHeader` resolves it against `iss`
+  const kidIdentifiesDid = header.kid?.startsWith('did:') === true || (isRelativeDidUrl(header.kid) && isDid(issuer))
   const identifiedMethods: Array<[parameter: string, method: JwsSignerMethod, present: boolean]> = [
     ['x5c', 'x5c', header.x5c !== undefined],
     ['trust_chain', 'federation', header.trust_chain !== undefined],
