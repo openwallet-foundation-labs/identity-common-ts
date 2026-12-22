@@ -4,6 +4,7 @@ import {
   zCredentialConfigurationSupportedCommon,
   zCredentialConfigurationSupportedCommonCredentialMetadata,
   zCredentialConfigurationSupportedCommonDraft15,
+  zCredentialConfigurationSupportedDisplayDraft14To11,
 } from '../../../metadata/credential-issuer/z-credential-configuration-supported-common'
 import { zW3cVcCredentialSubjectDraft14 } from './z-w3c-vc-common'
 
@@ -66,6 +67,7 @@ export const zJwtVcJsonCredentialIssuerMetadataDraft11To14 = zJwtVcJsonCredentia
 )
 
 export const zJwtVcJsonCredentialIssuerMetadataDraft14To11 = zJwtVcJsonCredentialIssuerMetadataDraft14
+  .extend({ display: zCredentialConfigurationSupportedDisplayDraft14To11.optional() })
   .loose()
   .transform(({ credential_definition: { type, ...credentialDefinition }, ...rest }) => ({
     ...rest,

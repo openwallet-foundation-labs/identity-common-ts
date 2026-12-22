@@ -102,6 +102,19 @@ describe('Signed Credential Issuer Metadata', () => {
     server.close()
   })
 
+  test('does not sign images without the required uri (OpenID4VCI 1.0 Section 12.2.4)', async () => {
+    const credentialIssuerMetadataJwt = await issuer.createSignedCredentialIssuerMetadataJwt({
+      credentialIssuerMetadata: {
+        ...credentialIssuerMetadata,
+        // @ts-expect-error uri is required
+        display: [{ name: 'Issuer', logo: { alt_text: 'Logo' } }],
+      },
+      signer: credentialIssuerSigner,
+    })
+
+    expect(decodeJwt({ jwt: credentialIssuerMetadataJwt }).payload.display).toStrictEqual([{ name: 'Issuer' }])
+  })
+
   test('Create, resolve and verify signed credential issuer metadata', async () => {
     const credentialIssuerMetadataJwt = await issuer.createSignedCredentialIssuerMetadataJwt({
       credentialIssuerMetadata,

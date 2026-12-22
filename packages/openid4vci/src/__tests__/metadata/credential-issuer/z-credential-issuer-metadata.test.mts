@@ -1,5 +1,6 @@
 import { parseWithSchema, zodErrorMap } from '@owf/identity-common'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, expectTypeOf, test } from 'vitest'
+import type z from 'zod'
 import type { $ZodIssueInvalidUnion } from 'zod/v4/core'
 import {
   zCredentialConfigurationSupportedWithFormats,
@@ -10,7 +11,7 @@ import {
   zCredentialIssuerMetadataWithDraftVersion,
 } from '../../../metadata/credential-issuer/z-credential-issuer-metadata'
 import { Openid4vciVersion } from '../../../version'
-import { paradymDraft13 } from '../../__fixtures__/paradym'
+import { paradymDraft13, paradymDraft13ParsedCredentialIssuerMetadata } from '../../__fixtures__/paradym'
 
 describe('Credential Issuer Metadata', () => {
   test('should parse credential configurations supported with format', () => {
@@ -91,7 +92,7 @@ describe('Credential Issuer Metadata', () => {
   test('parse draft 13 credential issuer metadata', () => {
     const parseResult = zCredentialIssuerMetadata.safeParse(paradymDraft13.credentialIssuerMetadata)
     expect(parseResult).toStrictEqual({
-      data: paradymDraft13.credentialIssuerMetadata,
+      data: paradymDraft13ParsedCredentialIssuerMetadata,
       success: true,
     })
   })
@@ -472,5 +473,142 @@ describe('Credential Issuer Metadata', () => {
         background_image: { url: 'https://credential-issuer.com/background.png' },
       },
     ])
+  })
+
+  describe('images without a uri (OpenID4VCI 1.0 Section 12.2.4)', () => {
+    const issuer = {
+      credential_issuer: 'https://credential-issuer.com',
+      credential_endpoint: 'https://credential-issuer.com/credential',
+    }
+    const uri = 'https://credential-issuer.com/image.png'
+    const w3cConfiguration = { format: 'jwt_vc_json', credential_definition: { type: ['VerifiableCredential'] } }
+    const jsonLdCredentialDefinition = { type: ['VerifiableCredential'], '@context': ['context'] }
+    const mdoc = { format: 'mso_mdoc', doctype: 'doctype' }
+    const configurations: [string, (display: unknown) => object][] = [
+      ['dc+sd-jwt', (display) => ({ format: 'dc+sd-jwt', vct: 'vct', credential_metadata: { display } })],
+      ['mso_mdoc', (display) => ({ ...mdoc, credential_metadata: { display } })],
+      ['jwt_vc_json', (display) => ({ ...w3cConfiguration, credential_metadata: { display } })],
+      ['unknown', (display) => ({ format: 'unknown', credential_metadata: { display } })],
+      // Up until draft 15 `display` was a top-level property
+      ['draft 15 dc+sd-jwt', (display) => ({ format: 'dc+sd-jwt', vct: 'vct', display })],
+      ['draft 15 mso_mdoc', (display) => ({ ...mdoc, credential_signing_alg_values_supported: ['ES256'], display })],
+      ['draft 15 jwt_vc_json', (display) => ({ ...w3cConfiguration, display })],
+      ['draft 15 unknown', (display) => ({ format: 'unknown', display })],
+    ]
+
+    const displayWithoutUri = [
+      { name: 'Credential', custom: 'value', logo: { alt_text: 'Logo' }, background_image: {} },
+      { name: 'Credential', logo: { uri, alt_text: 'Logo', custom: 'value' }, background_image: { uri } },
+    ]
+    const displayWithUri = [{ name: 'Credential', custom: 'value' }, displayWithoutUri[1]]
+
+    test('requires the uri in the output types', () => {
+      type Metadata = z.infer<typeof zCredentialIssuerMetadataDraft14Draft15V1>
+      type IssuerDisplay = NonNullable<Metadata['display']>[number]
+      type CredentialMetadata = Metadata['credential_configurations_supported'][string]['credential_metadata']
+      type CredentialDisplay = NonNullable<NonNullable<CredentialMetadata>['display']>[number]
+
+      expectTypeOf<NonNullable<IssuerDisplay['logo']>['uri']>().toEqualTypeOf<string>()
+      expectTypeOf<NonNullable<CredentialDisplay['logo']>['uri']>().toEqualTypeOf<string>()
+      expectTypeOf<NonNullable<CredentialDisplay['background_image']>['uri']>().toEqualTypeOf<string>()
+      // Additional properties are still allowed
+      expectTypeOf<{ name: string; custom: string }>().toExtend<CredentialDisplay>()
+      expectTypeOf<CredentialDisplay['custom']>().toEqualTypeOf<unknown>()
+    })
+
+    test('removes the logo of the issuer', () => {
+      expect(
+        parseWithSchema(zCredentialIssuerMetadata, {
+          ...issuer,
+          display: [
+            { name: 'Issuer', logo: { alt_text: 'Logo' } },
+            { name: 'Issuer', logo: { uri, alt_text: 'Logo' } },
+          ],
+          credential_configurations_supported: {},
+        })
+      ).toStrictEqual({
+        success: true,
+        data: {
+          ...issuer,
+          display: [{ name: 'Issuer' }, { name: 'Issuer', logo: { uri, alt_text: 'Logo' } }],
+          credential_configurations_supported: {},
+        },
+      })
+    })
+
+    test.each(configurations)('removes the images of a %s credential', (_, configuration) => {
+      const metadata = { ...issuer, credential_configurations_supported: { id: configuration(displayWithoutUri) } }
+      const expected = { ...issuer, credential_configurations_supported: { id: configuration(displayWithUri) } }
+
+      expect(parseWithSchema(zCredentialIssuerMetadata, metadata)).toStrictEqual({ success: true, data: expected })
+      expect(
+        parseWithSchema(zCredentialConfigurationSupportedWithFormats, metadata.credential_configurations_supported.id)
+      ).toStrictEqual({ success: true, data: expected.credential_configurations_supported.id })
+    })
+
+    test.each(['http://credential-issuer.com/image.png', '', null])('rejects the invalid uri %j', (invalidUri) => {
+      const metadata = { ...issuer, credential_configurations_supported: {} }
+      expect(
+        zCredentialIssuerMetadata.safeParse({ ...metadata, display: [{ logo: { uri: invalidUri } }] }).success
+      ).toBe(false)
+
+      for (const image of ['logo', 'background_image']) {
+        expect(
+          zCredentialIssuerMetadata.safeParse({
+            ...issuer,
+            credential_configurations_supported: {
+              id: {
+                format: 'dc+sd-jwt',
+                vct: 'vct',
+                credential_metadata: { display: [{ name: 'Credential', [image]: { uri: invalidUri } }] },
+              },
+            },
+          }).success
+        ).toBe(false)
+      }
+    })
+
+    test('uses the url of a draft 11 issuer logo as uri', () => {
+      const result = parseWithSchema(zCredentialIssuerMetadata, {
+        ...issuer,
+        display: [
+          { name: 'Issuer', logo: { url: uri, alt_text: 'Logo' } },
+          { name: 'Issuer', logo: { url: 'http://credential-issuer.com/image.png' } },
+          { name: 'Issuer', logo: { alt_text: 'Logo' } },
+          { name: 'Issuer' },
+        ],
+        credentials_supported: [],
+      })
+
+      expect(result.success && result.data.display).toStrictEqual([
+        { name: 'Issuer', logo: { uri, url: uri, alt_text: 'Logo' } },
+        { name: 'Issuer' },
+        { name: 'Issuer' },
+        { name: 'Issuer' },
+      ])
+    })
+
+    test.each([
+      w3cConfiguration,
+      { format: 'jwt_vc_json-ld', credential_definition: jsonLdCredentialDefinition },
+      { format: 'ldp_vc', credential_definition: jsonLdCredentialDefinition },
+      { format: 'dc+sd-jwt', vct: 'vct' },
+    ])('keeps only the images with a uri when converting $format to draft 11', (configuration) => {
+      const result = parseWithSchema(zCredentialIssuerMetadataWithDraft11, {
+        ...issuer,
+        credential_configurations_supported: {
+          id: { ...configuration, credential_metadata: { display: displayWithoutUri } },
+        },
+      })
+
+      expect(result.success && result.data.credentials_supported[0].display).toStrictEqual([
+        { name: 'Credential', custom: 'value' },
+        {
+          name: 'Credential',
+          logo: { url: uri, alt_text: 'Logo', custom: 'value' },
+          background_image: { url: uri },
+        },
+      ])
+    })
   })
 })
