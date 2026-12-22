@@ -125,7 +125,7 @@ type FoundSigner =
  *
  * @see https://www.w3.org/TR/did-core/#did-url-syntax
  */
-const didOfDidUrl = (didUrl: string): string => {
+export const didOfDidUrl = (didUrl: string): string => {
   const end = didUrl.search(/[/?#]/)
   return end === -1 ? didUrl : didUrl.slice(0, end)
 }
