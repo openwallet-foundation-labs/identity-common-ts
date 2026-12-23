@@ -88,11 +88,11 @@ const coseKeyJwkMap: typeof swappedJwkCoseKeyMap = {
   },
 }
 
-// A value that is not base64url is kept as is, so that the validation of the key rejects it instead of
-// the parameter being dropped: an AKP key without its `priv` would be a valid public key.
-const decodeAkpParameter = (value?: unknown) => {
+// A value that is not base64url, or empty, is kept as is, so that the validation of the key rejects it
+// instead of the parameter being dropped: a key without its private key would be a valid public key.
+const decodeBase64UrlParameter = (value?: unknown) => {
   const { success, data } = zBase64Url.safeParse(value)
-  return success ? base64url.decode(data) : value
+  return success && data !== '' ? base64url.decode(data) : value
 }
 
 // JWK has no MAC key operations: a MAC key uses sign and verify (RFC 7517 Section 4.3, RFC 9052 Table 5)
@@ -131,12 +131,12 @@ export const jwkToCoseKey = {
             ko
         )
       : undefined,
-  x: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
-  y: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
-  d: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
-  k: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
-  pub: decodeAkpParameter,
-  priv: decodeAkpParameter,
+  x: decodeBase64UrlParameter,
+  y: decodeBase64UrlParameter,
+  d: decodeBase64UrlParameter,
+  k: decodeBase64UrlParameter,
+  pub: decodeBase64UrlParameter,
+  priv: decodeBase64UrlParameter,
 }
 
 export const coseKeyToJwkClaim = {

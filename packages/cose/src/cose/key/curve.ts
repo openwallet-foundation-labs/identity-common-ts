@@ -7,8 +7,8 @@ export enum Curve {
   Ed25519 = 6,
   Ed448 = 7,
   /** The brainpool curves are registered for EC2 keys by ISO/IEC 18013-5:2021 § 9.1.5.2. */
-  brainpoolP256r1 = 256,
-  brainpoolP320r1 = 257,
-  brainpoolP384r1 = 258,
-  brainpoolP512r1 = 259,
+  BrainpoolP256r1 = 256,
+  BrainpoolP320r1 = 257,
+  BrainpoolP384r1 = 258,
+  BrainpoolP512r1 = 259,
 }

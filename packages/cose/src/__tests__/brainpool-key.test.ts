@@ -16,10 +16,42 @@ import {
 } from '..'
 
 const curves = [
-  { crv: 'brainpoolP256r1', curve: 256, alg: 'ESB256', algorithm: -265, hash: 'sha256', size: 32 },
-  { crv: 'brainpoolP320r1', curve: 257, alg: 'ESB320', algorithm: -266, hash: 'sha384', size: 40 },
-  { crv: 'brainpoolP384r1', curve: 258, alg: 'ESB384', algorithm: -267, hash: 'sha384', size: 48 },
-  { crv: 'brainpoolP512r1', curve: 259, alg: 'ESB512', algorithm: -268, hash: 'sha512', size: 64 },
+  {
+    crv: 'brainpoolP256r1',
+    name: 'BrainpoolP256r1',
+    curve: 256,
+    alg: 'ESB256',
+    algorithm: -265,
+    hash: 'sha256',
+    size: 32,
+  },
+  {
+    crv: 'brainpoolP320r1',
+    name: 'BrainpoolP320r1',
+    curve: 257,
+    alg: 'ESB320',
+    algorithm: -266,
+    hash: 'sha384',
+    size: 40,
+  },
+  {
+    crv: 'brainpoolP384r1',
+    name: 'BrainpoolP384r1',
+    curve: 258,
+    alg: 'ESB384',
+    algorithm: -267,
+    hash: 'sha384',
+    size: 48,
+  },
+  {
+    crv: 'brainpoolP512r1',
+    name: 'BrainpoolP512r1',
+    curve: 259,
+    alg: 'ESB512',
+    algorithm: -268,
+    hash: 'sha512',
+    size: 64,
+  },
 ] as const
 
 const createKey = ({ crv, curve, hash, size }: (typeof curves)[number]) => {
@@ -51,8 +83,8 @@ const createSign1 = (algorithm: SignatureAlgorithm, signature?: Uint8Array) =>
   })
 
 describe('brainpool EC2 keys', () => {
-  test.each(curves)('$crv and $alg have their registered values', ({ crv, curve, alg, algorithm }) => {
-    expect(Curve[crv]).toBe(curve)
+  test.each(curves)('$crv and $alg have their registered values', ({ name, curve, alg, algorithm }) => {
+    expect(Curve[name]).toBe(curve)
     expect(SignatureAlgorithm[alg]).toBe(algorithm)
   })
 
@@ -100,7 +132,7 @@ describe('brainpool EC2 keys', () => {
     const { key } = createKey(options)
     const coordinate = base64url.encode(new Uint8Array(options.size))
 
-    expect(() => key.jwk).toThrow(new CoseError(`Cose curve ${options.crv} does not have a corresponding JWK crv`))
+    expect(() => key.jwk).toThrow(new CoseError(`Cose curve ${options.name} does not have a corresponding JWK crv`))
     expect(() => createSign1(options.algorithm).jwaAlgorithm).toThrow(CoseInvalidAlgorithmError)
     expect(() => CoseKey.fromJwk({ kty: 'EC', crv: options.crv, x: coordinate, y: coordinate })).toThrow(
       CoseValidationError

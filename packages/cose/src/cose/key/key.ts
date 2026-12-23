@@ -1,7 +1,7 @@
 import { addValidationIssue, bytesToString, concatBytes, stringToBytes } from '@owf/identity-common'
 import { z } from 'zod'
 import { CborStructure } from '../../cbor'
-import { TypedMap, typedMap } from '../../utils/typed-map'
+import { type AnyTypedMap, extendTypedMapEntries, keyLabel, TypedMap, typedMap } from '../../utils/typed-map'
 import { zUint8Array } from '../../utils/zod'
 import {
   CoseInvalidKtyForRawError,
@@ -15,49 +15,171 @@ import { coseKeyToJwkClaim, coseOptionsJwkMap, jwkCoseOptionsMap, jwkToCoseKey }
 import { KeyOps } from './key-operation'
 import { KeyType } from './key-type'
 
+/** RFC 9052 § 7.1: the parameters of every key type. */
 export enum CoseKeyParameter {
   KeyType = 1,
   KeyId = 2,
   Algorithm = 3,
   KeyOps = 4,
   BaseIv = 5,
+}
 
-  // EC Key or Oct with K. An AKP key has its `pub` at -1 and its `priv` at -2 (RFC 9964 § 8.1.3)
-  CurveOrK = -1,
+/** RFC 9053 § 7.1.1: the parameters of an EC2 key. */
+export enum EcKeyParameter {
+  Curve = -1,
   X = -2,
   Y = -3,
   D = -4,
 }
 
-// Zod schema for the parameters of a CoseKey
-const zCoseKeyParameters = typedMap(
+/** RFC 9053 § 7.2: the parameters of an OKP key. */
+export enum OkpKeyParameter {
+  Curve = -1,
+  X = -2,
+  D = -4,
+}
+
+/** RFC 9053 § 7.3: the parameter of a symmetric key. */
+export enum OctKeyParameter {
+  K = -1,
+}
+
+/** RFC 9964 § 8.1.3: the parameters of an AKP key. */
+export enum AkpKeyParameter {
+  Pub = -1,
+  Priv = -2,
+}
+
+const zCoseKeyAlgorithm = z.union([
+  z.string({ error: 'Cose algorithm must be a string' }),
+  z.number({ error: 'Cose algorithm must be a number' }),
+])
+
+const coseKeyEntries = [
+  [CoseKeyParameter.KeyType, z.union([z.enum(KeyType), z.string()])],
   [
-    [CoseKeyParameter.KeyType, z.union([z.enum(KeyType), z.string()])],
-    [
-      CoseKeyParameter.KeyId,
-      // NOTE: string is NOT allowed, but seems mDocs issued with v0.5 of this library
-      // do include string keyIds. We need to ensure we don't break interop. For newly
-      // created keys we ensure correct encoding.
-      zUint8Array.or(z.string()).exactOptional(),
-    ],
-    [
-      CoseKeyParameter.Algorithm,
-      z
-        .union([
-          z.string({ error: 'Cose algorithm must be a string' }),
-          z.number({ error: 'Cose algorithm must be a number' }),
-        ])
-        .exactOptional(),
-    ],
-    [CoseKeyParameter.KeyOps, z.array(z.union([z.enum(KeyOps), z.string()])).exactOptional()],
-    [CoseKeyParameter.BaseIv, zUint8Array.exactOptional()],
-    [CoseKeyParameter.CurveOrK, z.union([z.enum(Curve), zUint8Array]).exactOptional()],
-    [CoseKeyParameter.X, zUint8Array.exactOptional()],
-    [CoseKeyParameter.Y, zUint8Array.exactOptional()],
-    [CoseKeyParameter.D, zUint8Array.exactOptional()],
-  ] as const,
-  { keyLabels: CoseKeyParameter }
-)
+    CoseKeyParameter.KeyId,
+    // NOTE: string is NOT allowed, but seems mDocs issued with v0.5 of this library
+    // do include string keyIds. We need to ensure we don't break interop. For newly
+    // created keys we ensure correct encoding.
+    zUint8Array.or(z.string()).exactOptional(),
+  ],
+  [CoseKeyParameter.Algorithm, zCoseKeyAlgorithm.exactOptional()],
+  [CoseKeyParameter.KeyOps, z.array(z.union([z.enum(KeyOps), z.string()])).exactOptional()],
+  [CoseKeyParameter.BaseIv, zUint8Array.exactOptional()],
+] as const
+
+// For a key type without its own schema, as the meaning of its other labels is not known
+const zCoseKeyCommon = typedMap(coseKeyEntries, { keyLabels: CoseKeyParameter })
+
+// RFC 9053 § 7.1: the curve must be one of the key type
+const zEcCurve = z.literal([
+  Curve['P-256'],
+  Curve['P-384'],
+  Curve['P-521'],
+  Curve.BrainpoolP256r1,
+  Curve.BrainpoolP320r1,
+  Curve.BrainpoolP384r1,
+  Curve.BrainpoolP512r1,
+])
+const zOkpCurve = z.literal([Curve.X25519, Curve.X448, Curve.Ed25519, Curve.Ed448])
+
+/**
+ * RFC 9053 § 7.1.1: `x` and `y` keep their leading zeros, so they are as long as the field of the
+ * curve. `d` is only "the private key", so its length is not checked.
+ */
+const ecCoordinateLengths: Record<z.output<typeof zEcCurve>, number> = {
+  [Curve['P-256']]: 32,
+  [Curve['P-384']]: 48,
+  [Curve['P-521']]: 66,
+  [Curve.BrainpoolP256r1]: 32,
+  [Curve.BrainpoolP320r1]: 40,
+  [Curve.BrainpoolP384r1]: 48,
+  [Curve.BrainpoolP512r1]: 64,
+}
+
+/** RFC 8032 § 5.1.5 and § 5.2.5, RFC 7748 § 6: the size of the public and the private key. */
+const okpKeyLengths: Record<z.output<typeof zOkpCurve>, number> = {
+  [Curve.X25519]: 32,
+  [Curve.X448]: 56,
+  [Curve.Ed25519]: 32,
+  [Curve.Ed448]: 57,
+}
+
+/** Adds an issue when the byte string at `label` is not the `length` that `subject` requires. */
+const validateLength = (
+  ctx: z.RefinementCtx,
+  {
+    key,
+    label,
+    keyLabels,
+    length,
+    subject,
+  }: { key: AnyTypedMap; label: number; keyLabels: Record<string | number, unknown>; length: number; subject: string }
+) => {
+  const value: Uint8Array | undefined = key.get(label)
+  if (value === undefined || value.length === length) return
+
+  addValidationIssue(ctx, {
+    code: 'invalid_value',
+    message: `Expected ${length} bytes for ${subject}`,
+    path: [label],
+    pathLabels: [keyLabel(label, keyLabels)],
+  })
+}
+
+// Only for a key the schema accepted, so that its parameters have their types
+const whenValid = { when: (payload: z.core.ParsePayload) => payload.issues.length === 0 }
+
+const ecKeyLabels = { ...CoseKeyParameter, ...EcKeyParameter }
+
+const zEcKey = typedMap(
+  extendTypedMapEntries(coseKeyEntries, [
+    [EcKeyParameter.Curve, zEcCurve.exactOptional()],
+    [EcKeyParameter.X, zUint8Array.exactOptional()],
+    [EcKeyParameter.Y, zUint8Array.exactOptional()],
+    [EcKeyParameter.D, zUint8Array.exactOptional()],
+  ] as const),
+  { keyLabels: ecKeyLabels }
+).out.superRefine((key, ctx) => {
+  const curve = key.get(EcKeyParameter.Curve)
+  if (curve === undefined) return
+
+  for (const label of [EcKeyParameter.X, EcKeyParameter.Y]) {
+    validateLength(ctx, {
+      key,
+      label,
+      keyLabels: ecKeyLabels,
+      length: ecCoordinateLengths[curve],
+      subject: Curve[curve],
+    })
+  }
+}, whenValid)
+
+const okpKeyLabels = { ...CoseKeyParameter, ...OkpKeyParameter }
+
+const zOkpKey = typedMap(
+  extendTypedMapEntries(coseKeyEntries, [
+    [OkpKeyParameter.Curve, zOkpCurve.exactOptional()],
+    [OkpKeyParameter.X, zUint8Array.exactOptional()],
+    [OkpKeyParameter.D, zUint8Array.exactOptional()],
+  ] as const),
+  { keyLabels: okpKeyLabels }
+).out.superRefine((key, ctx) => {
+  const curve = key.get(OkpKeyParameter.Curve)
+  if (curve === undefined) return
+
+  for (const label of [OkpKeyParameter.X, OkpKeyParameter.D]) {
+    validateLength(ctx, { key, label, keyLabels: okpKeyLabels, length: okpKeyLengths[curve], subject: Curve[curve] })
+  }
+}, whenValid)
+
+const zOctKey = typedMap(
+  extendTypedMapEntries(coseKeyEntries, [[OctKeyParameter.K, zUint8Array.exactOptional()]] as const),
+  {
+    keyLabels: { ...CoseKeyParameter, ...OctKeyParameter },
+  }
+).out
 
 /** RFC 9964 § 5: the size in bytes of `pub` for each ML-DSA algorithm. */
 const mlDsaPublicKeyLengths = new Map<unknown, number>([
@@ -69,53 +191,70 @@ const mlDsaPublicKeyLengths = new Map<unknown, number>([
 /** RFC 9964 § 4: `priv` is the seed, for every ML-DSA algorithm. */
 const mlDsaSeedLength = 32
 
-/**
- * RFC 9964 § 3: `alg` and `pub` are required for an AKP key, and `alg` specifies their format. Only
- * the ML-DSA algorithms are supported, as the parameters can't be validated for any other `alg`.
- */
-const validateAkpKey = (key: z.output<typeof zCoseKeyParameters>, ctx: z.RefinementCtx) => {
-  if (key.get(CoseKeyParameter.KeyType) !== KeyType.Akp) return
+const akpKeyLabels = { ...CoseKeyParameter, ...AkpKeyParameter }
 
-  const publicKeyLength = mlDsaPublicKeyLengths.get(key.get(CoseKeyParameter.Algorithm))
+/**
+ * RFC 9964 § 3: `alg` specifies the format of `pub` and `priv`. Only the ML-DSA algorithms are
+ * supported, as the parameters can't be validated for any other `alg`.
+ */
+const zAkpKey = typedMap(
+  extendTypedMapEntries(coseKeyEntries, [
+    // RFC 9964 § 3: `alg` and `pub` are required for an AKP key
+    [CoseKeyParameter.Algorithm, zCoseKeyAlgorithm],
+    [AkpKeyParameter.Pub, zUint8Array],
+    [AkpKeyParameter.Priv, zUint8Array.exactOptional()],
+  ] as const),
+  { keyLabels: akpKeyLabels }
+).out.superRefine((key, ctx) => {
+  const algorithm = key.get(CoseKeyParameter.Algorithm)
+  const publicKeyLength = mlDsaPublicKeyLengths.get(algorithm)
   if (publicKeyLength === undefined) {
     addValidationIssue(ctx, {
       code: 'unsupported',
       message: 'An AKP key requires the alg ML-DSA-44, ML-DSA-65 or ML-DSA-87',
       path: [CoseKeyParameter.Algorithm],
-      pathLabels: ['Algorithm (3)'],
+      pathLabels: [keyLabel(CoseKeyParameter.Algorithm, akpKeyLabels)],
       context: { supported: [...mlDsaPublicKeyLengths.keys()] },
     })
     return
   }
 
-  const pub = key.get(CoseKeyParameter.CurveOrK)
-  if (!(pub instanceof Uint8Array) || pub.length !== publicKeyLength) {
-    addValidationIssue(ctx, {
-      code: 'invalid_value',
-      message: `The pub of an ${SignatureAlgorithm[key.get(CoseKeyParameter.Algorithm) as SignatureAlgorithm]} key must be ${publicKeyLength} bytes`,
-      path: [CoseKeyParameter.CurveOrK],
-      pathLabels: ['Pub (-1)'],
-    })
+  const subject = SignatureAlgorithm[algorithm as SignatureAlgorithm]
+  validateLength(ctx, { key, label: AkpKeyParameter.Pub, keyLabels: akpKeyLabels, length: publicKeyLength, subject })
+  // RFC 9964 § 7.3: the seed length check MUST be performed
+  validateLength(ctx, { key, label: AkpKeyParameter.Priv, keyLabels: akpKeyLabels, length: mlDsaSeedLength, subject })
+}, whenValid)
+
+// RFC 9052 § 7.1: `kty` identifies the set of parameters a key has
+const keyTypeSchemas = new Map<unknown, z.ZodType>([
+  [KeyType.Ec, zEcKey],
+  [KeyType.Okp, zOkpKey],
+  [KeyType.Oct, zOctKey],
+  [KeyType.Akp, zAkpKey],
+])
+
+// The validation is on the output schema, as `create` validates against that one only
+const zCoseKey = z.codec(
+  zCoseKeyCommon.in,
+  z.instanceof(TypedMap).superRefine((key, ctx) => {
+    const schema = keyTypeSchemas.get(key.get(CoseKeyParameter.KeyType)) ?? zCoseKeyCommon.out
+    for (const issue of schema.safeParse(key).error?.issues ?? []) {
+      ctx.addIssue(issue as z.core.$ZodSuperRefineIssue)
+    }
+  }),
+  {
+    decode: (encoded) => TypedMap.fromMap(encoded),
+    encode: (decoded) => decoded.toMap(),
   }
+)
 
-  if (key.has(CoseKeyParameter.X) && key.get(CoseKeyParameter.X)?.length !== mlDsaSeedLength) {
-    addValidationIssue(ctx, {
-      code: 'invalid_value',
-      message: `The priv of an ML-DSA key must be the seed of ${mlDsaSeedLength} bytes`,
-      path: [CoseKeyParameter.X],
-      pathLabels: ['Priv (-2)'],
-    })
-  }
-}
+/** The labels -1 to -4, with the value types of every key type that uses them. */
+type KeyTypeParameters = { [-1]: Curve | Uint8Array; [-2]: Uint8Array; [-3]: Uint8Array; [-4]: Uint8Array }
 
-// The refinement is on the output schema, as `create` validates against that one only
-const zCoseKey = z.codec(zCoseKeyParameters.in, zCoseKeyParameters.out.superRefine(validateAkpKey), {
-  decode: (encoded) => TypedMap.fromMap(encoded) as z.output<typeof zCoseKeyParameters>,
-  encode: (decoded) => decoded.toMap(),
-})
-
-// Infer structure type from Zod schema
-export type CoseKeyDecodedStructure = z.output<typeof zCoseKey>
+export type CoseKeyDecodedStructure =
+  z.output<typeof zCoseKeyCommon> extends TypedMap<infer Schema, infer Optional>
+    ? TypedMap<Schema & KeyTypeParameters, Optional | keyof KeyTypeParameters>
+    : never
 export type CoseKeyEncodedStructure = z.input<typeof zCoseKey>
 
 // Manual options type (user-facing API)
@@ -166,46 +305,51 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
     return this.structure.get(CoseKeyParameter.BaseIv)
   }
 
-  public get curve() {
-    if (this.keyType === KeyType.Ec || this.keyType === KeyType.Okp) {
-      // Casting is needed, as it can be both Curve or K
-      return this.structure.get(CoseKeyParameter.CurveOrK) as Curve | undefined
-    }
+  // The structure as the schema of its key type validated it
+  private get ecKey(): z.output<typeof zEcKey> | undefined {
+    return this.keyType === KeyType.Ec ? (this.structure as AnyTypedMap) : undefined
+  }
 
-    return undefined
+  private get okpKey(): z.output<typeof zOkpKey> | undefined {
+    return this.keyType === KeyType.Okp ? (this.structure as AnyTypedMap) : undefined
+  }
+
+  private get octKey(): z.output<typeof zOctKey> | undefined {
+    return this.keyType === KeyType.Oct ? (this.structure as AnyTypedMap) : undefined
+  }
+
+  private get akpKey(): z.output<typeof zAkpKey> | undefined {
+    return this.keyType === KeyType.Akp ? (this.structure as AnyTypedMap) : undefined
+  }
+
+  public get curve() {
+    return this.ecKey?.get(EcKeyParameter.Curve) ?? this.okpKey?.get(OkpKeyParameter.Curve)
   }
 
   public get x() {
-    // The label of `x` is the one of the private key for an AKP key
-    if (this.keyType === KeyType.Akp) return undefined
-    return this.structure.get(CoseKeyParameter.X)
+    return this.ecKey?.get(EcKeyParameter.X) ?? this.okpKey?.get(OkpKeyParameter.X)
   }
 
   public get y() {
-    return this.structure.get(CoseKeyParameter.Y)
+    return this.ecKey?.get(EcKeyParameter.Y)
   }
 
   public get d() {
-    return this.structure.get(CoseKeyParameter.D)
+    return this.ecKey?.get(EcKeyParameter.D) ?? this.okpKey?.get(OkpKeyParameter.D)
   }
 
   public get k() {
-    if (this.keyType === KeyType.Oct) {
-      return this.structure.get(CoseKeyParameter.CurveOrK) as Uint8Array | undefined
-    }
-    return undefined
+    return this.octKey?.get(OctKeyParameter.K)
   }
 
   /** The public key of an AKP key (RFC 9964) */
   public get pub() {
-    if (this.keyType !== KeyType.Akp) return undefined
-    return this.structure.get(CoseKeyParameter.CurveOrK) as Uint8Array | undefined
+    return this.akpKey?.get(AkpKeyParameter.Pub)
   }
 
   /** The private key of an AKP key, which is the 32 byte seed for ML-DSA (RFC 9964) */
   public get priv() {
-    if (this.keyType !== KeyType.Akp) return undefined
-    return this.structure.get(CoseKeyParameter.X)
+    return this.akpKey?.get(AkpKeyParameter.Priv)
   }
 
   public static create(options: CoseKeyOptions) {
@@ -230,11 +374,11 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
     // The labels of `pub` and `priv` are the ones of `curve` and `x` for the other key types
     if (options.keyType === KeyType.Akp) {
       if (options.pub !== undefined) {
-        map.set(CoseKeyParameter.CurveOrK, options.pub)
+        map.set(AkpKeyParameter.Pub, options.pub)
       }
 
       if (options.priv !== undefined) {
-        map.set(CoseKeyParameter.X, options.priv)
+        map.set(AkpKeyParameter.Priv, options.priv)
       }
 
       // biome-ignore lint/complexity/noThisInStatic: this.fromDecodedStructure is intentional for subclass support
@@ -242,23 +386,23 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
     }
 
     if (options.curve !== undefined) {
-      map.set(CoseKeyParameter.CurveOrK, options.curve)
+      map.set(EcKeyParameter.Curve, options.curve)
     }
 
     if (options.x !== undefined) {
-      map.set(CoseKeyParameter.X, options.x)
+      map.set(EcKeyParameter.X, options.x)
     }
 
     if (options.y !== undefined) {
-      map.set(CoseKeyParameter.Y, options.y)
+      map.set(EcKeyParameter.Y, options.y)
     }
 
     if (options.d !== undefined) {
-      map.set(CoseKeyParameter.D, options.d)
+      map.set(EcKeyParameter.D, options.d)
     }
 
     if (options.k !== undefined) {
-      map.set(CoseKeyParameter.CurveOrK, options.k)
+      map.set(OctKeyParameter.K, options.k)
     }
 
     // biome-ignore lint/complexity/noThisInStatic: this.fromDecodedStructure is intentional for subclass support

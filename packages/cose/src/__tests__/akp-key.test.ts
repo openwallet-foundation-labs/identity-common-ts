@@ -196,11 +196,34 @@ describe('AKP keys (RFC 9964)', () => {
     )
   })
 
+  test.each<{ name: string; parameters: [number, unknown][]; issues: string[] }>([
+    {
+      name: 'no alg and no pub',
+      parameters: [],
+      issues: [
+        "Algorithm (3): Expected key 'Algorithm (3)' to be defined. (missing_value)",
+        "Pub (-1): Expected key 'Pub (-1)' to be defined. (missing_value)",
+      ],
+    },
+    {
+      name: 'a curve instead of a pub',
+      parameters: [
+        [3, -48],
+        [-1, Curve['P-256']],
+      ],
+      issues: ['Pub (-1): expected Uint8Array, received number (invalid_type)'],
+    },
+  ])('decode names each parameter of an AKP COSE_Key with $name once', ({ parameters, issues }) => {
+    expect(() => CoseKey.decode(cborEncode(new Map<number, unknown>([[1, 7], ...parameters])))).toThrow(
+      expect.objectContaining({ message: `Error decoding CoseKey${issues.map((issue) => `\n  - ${issue}`).join('')}` })
+    )
+  })
+
   test('names the invalid parameters', () => {
     expect(() =>
       CoseKey.create({ keyType: KeyType.Akp, algorithm: -48, pub: new Uint8Array(1), priv: new Uint8Array(1) })
     ).toThrow(
-      'Error decoding CoseKey\n  - Pub (-1): The pub of an ML-DSA-44 key must be 1312 bytes (invalid_value)\n  - Priv (-2): The priv of an ML-DSA key must be the seed of 32 bytes (invalid_value)'
+      'Error decoding CoseKey\n  - Pub (-1): Expected 1312 bytes for ML-DSA-44 (invalid_value)\n  - Priv (-2): Expected 32 bytes for ML-DSA-44 (invalid_value)'
     )
   })
 

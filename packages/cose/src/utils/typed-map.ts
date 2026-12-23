@@ -10,14 +10,14 @@ import type zCore from 'zod/v4/core'
  * Example:
  *   type CoseKeySchema = {
  *     [CoseKeyParameter.KeyType]: KeyType     // number key → KeyType value
- *     [CoseKeyParameter.Curve]: Curve         // number key → Curve value
- *     [CoseKeyParameter.X]: Uint8Array        // number key → Uint8Array value
+ *     [EcKeyParameter.Curve]: Curve           // number key → Curve value
+ *     [EcKeyParameter.X]: Uint8Array          // number key → Uint8Array value
  *   }
  *
  *   const map = new TypedMap<CoseKeySchema>()
  *   map.get(CoseKeyParameter.KeyType)  // TypeScript knows this is KeyType!
- *   map.get(CoseKeyParameter.Curve)    // TypeScript knows this is Curve!
- *   map.get(CoseKeyParameter.X)        // TypeScript knows this is Uint8Array!
+ *   map.get(EcKeyParameter.Curve)      // TypeScript knows this is Curve!
+ *   map.get(EcKeyParameter.X)          // TypeScript knows this is Uint8Array!
  *
  * @template Schema - Object type mapping keys to their value types
  * @template OptionalKeys - Union of keys that are optional (can be absent)
@@ -228,8 +228,8 @@ type OptionalKeys<Entries extends EntriesBase> = Entries[number] extends infer E
  * Example:
  *   const coseKeyMap = typedMap([
  *     [CoseKeyParameter.KeyType, z.number()],
- *     [CoseKeyParameter.Curve, z.number()],
- *     [CoseKeyParameter.X, z.instanceof(Uint8Array)]
+ *     [EcKeyParameter.Curve, z.number()],
+ *     [EcKeyParameter.X, z.instanceof(Uint8Array)]
  *   ] as const)
  *
  * The resulting schema validates a Map and transforms it to TypedMap<Schema, never>.
