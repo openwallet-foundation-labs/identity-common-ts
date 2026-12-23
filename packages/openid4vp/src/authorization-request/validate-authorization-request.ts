@@ -4,7 +4,21 @@ import type { WalletMetadata } from '../models/z-wallet-metadata'
 import type { Openid4vpAuthorizationRequest } from './z-authorization-request'
 
 export interface WalletVerificationOptions {
+  /**
+   * The `wallet_nonce` the request must contain. When resolving a request, it is sent to the `request_uri` if
+   * `request_uri_method` is `post` (OpenID4VP 1.0 Section 5.10). A request without `request_uri`, so a request object
+   * passed by value or an unsigned request, is rejected unless it contains the nonce.
+   *
+   * It gives no replay protection if the request object is fetched with GET: the verifier does not receive the nonce
+   * then, so it is not checked. `request_uri_method` is not signed, so anyone who relays the request can remove it or
+   * set it to `get`. A wallet that requires replay protection must compare `authorizationRequestPayload.wallet_nonce`
+   * of the resolved request with the nonce itself, which rejects request objects fetched with GET.
+   */
   expectedNonce?: string
+
+  /**
+   * The `wallet_metadata`. When resolving a request, it is sent to the `request_uri` if `request_uri_method` is `post`.
+   */
   metadata?: WalletMetadata
 }
 
@@ -55,11 +69,12 @@ export const validateOpenid4vpAuthorizationRequestPayload = (
     })
   }
 
-  if (params.request_uri_method && !['GET', 'POST'].includes(params.request_uri_method)) {
+  // OpenID4VP 1.0 Section 5.1: the values are case-sensitive
+  if (params.request_uri_method && !['get', 'post'].includes(params.request_uri_method)) {
     throw new Oauth2ServerErrorResponseError(
       {
         error: Oauth2ErrorCodes.InvalidRequestUriMethod,
-        error_description: `The 'request_uri_method' parameter MUST be 'GET' or 'POST'.`,
+        error_description: `The 'request_uri_method' parameter MUST be 'get' or 'post'.`,
       },
       { sensitive: { requestUriMethod: params.request_uri_method } }
     )
@@ -73,7 +88,7 @@ export const validateOpenid4vpAuthorizationRequestPayload = (
     })
   }
 
-  if (walletVerificationOptions?.expectedNonce && !params.wallet_nonce) {
+  if (walletVerificationOptions?.expectedNonce !== undefined && !params.wallet_nonce) {
     throw new Oauth2ServerErrorResponseError({
       error: Oauth2ErrorCodes.InvalidRequest,
       error_description:
@@ -81,7 +96,10 @@ export const validateOpenid4vpAuthorizationRequestPayload = (
     })
   }
 
-  if (walletVerificationOptions?.expectedNonce !== params.wallet_nonce) {
+  if (
+    walletVerificationOptions?.expectedNonce !== undefined &&
+    walletVerificationOptions.expectedNonce !== params.wallet_nonce
+  ) {
     throw new Oauth2ServerErrorResponseError({
       error: Oauth2ErrorCodes.InvalidRequest,
       error_description:
