@@ -26,6 +26,17 @@ The `Issuer`, `Holder` and `Verifier` classes cover issuing, presenting and veri
 
 A device MAC (ISO/IEC 18013-5 9.1.3.5) is created and verified with `crypto.deviceMac` of the context. It gets the `CoseKey` passed to the library, so the device key and the ephemeral reader key can stay in a key management system.
 
+### Reader authentication
+
+A reader signs each doc request with a `ReaderAuth`, the whole device request with a `ReaderAuthAll` (ISO/IEC 18013-5 second edition 12.5), or both. Only a `ReaderAuthAll` signs the `deviceRequestInfo`, such as the use cases. `IsoMdocDcApi.createRequest` creates them with its `readerAuth` and `readerAuthAll` options. In proximity, only send `readerAuthAll` when `deviceEngagement.capabilities?.readerAuthAllSupport` is true.
+
+`Holder.verifyDeviceRequest` and `IsoMdocDcApi.parseRequest` verify both, and return for each doc request:
+
+- `trustedReaderCertificateChain`: the chain of a trusted reader that signed the doc request, with either kind of signature.
+- `trustedReaderAuthAllCertificateChain`: the chain of a trusted reader that signed the whole device request. Without it, don't rely on the `deviceRequestInfo` to come from a trusted reader.
+
+Every signature that is present has to be valid. When more than one covers a doc request, it is enough that one of their readers is trusted, as a reader can sign with a certificate per trust framework.
+
 ## Dependencies
 
 - [@owf/cose](https://www.npmjs.com/package/@owf/cose)

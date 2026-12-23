@@ -77,4 +77,5 @@ export {
   type UseCasesMatch,
   type UseCasesSource,
 } from './utils/matchDeviceRequest'
+export type { DocRequestReaderAuthVerificationResult } from './utils/readerAuth'
 export * from './verifier'
