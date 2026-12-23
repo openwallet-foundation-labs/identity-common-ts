@@ -1,6 +1,6 @@
 {
   "name": "@owf/token-status-list",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "files": [
     "dist"
   ],

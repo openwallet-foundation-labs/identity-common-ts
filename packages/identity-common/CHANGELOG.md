@@ -1,5 +1,17 @@
 # @owf/identity-common
 
+## 0.13.0
+
+### Minor Changes
+
+- fa3aefb: An error with one issue takes the fields of that issue as its options, e.g. `new JoseError(message, { code: 'invalid_signature', cause })`. The `code` types the `context`. The issue gets the message of the error, an empty `path` and the severity `error`, unless given. New shared codes: `invalid_argument`, `invalid_signature`, `key_not_found` and `untrusted_signer`, and `unavailable` for a check that could not get what it needs other than by a fetch (`fetch_failed`), e.g. a callback that throws. Decoding base64, base64url, hex, UTF-8 or a JWT throws an `IdentityCommonError` with an `invalid_format` issue for the format, and a schema that can't be converted throws one with `invalid_argument`.
+  
+  **Breaking:** `IdentityErrorOptions` is a union type. Combine it with `&` where an interface extended it.
+
+### Patch Changes
+
+- 5744905: The new `zUrl` schema accepts an absolute URL, such as an `https` URL or a DID URL, and keeps it as given. Unlike `z.url()`, which trims the value and drops a tab or line break in it, it rejects a value with whitespace, a control character, a backslash or an invisible character such as a zero-width space anywhere (RFC 3986 section 2), with an `invalid_format` issue.
+
 ## 0.12.0
 
 ### Minor Changes

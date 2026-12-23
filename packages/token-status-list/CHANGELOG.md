@@ -1,5 +1,21 @@
 # @owf/token-status-list
 
+## 0.13.0
+
+### Patch Changes
+
+- Updated dependencies [409fac7]
+- Updated dependencies [409fac7]
+- Updated dependencies [971993a]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [303bed4]
+- Updated dependencies [95a769e]
+- Updated dependencies [95a769e]
+  - @owf/cose@0.13.0
+  - @owf/identity-common@0.13.0
+  - @owf/jose@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes

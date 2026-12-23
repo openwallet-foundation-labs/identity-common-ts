@@ -1,5 +1,30 @@
 # @owf/eudi-registration-certificate
 
+## 0.9.1
+
+### Patch Changes
+
+- 6a56893: `checkOverAsking` compares a credential query with a `format` the `dcql` library does not implement, such as `mso_mdoc_zk`, with the registered credentials like any other, instead of only reporting an `unsupported` issue for the query.
+- Updated dependencies [409fac7]
+- Updated dependencies [409fac7]
+- Updated dependencies [971993a]
+- Updated dependencies [ea6aaea]
+- Updated dependencies [d20143b]
+- Updated dependencies [41235d0]
+- Updated dependencies [6a56893]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [303bed4]
+- Updated dependencies [95a769e]
+- Updated dependencies [95a769e]
+  - @owf/cose@0.13.0
+  - dcql@7.0.0
+  - @owf/identity-common@0.13.0
+  - @owf/jose@0.13.0
+  - @owf/token-status-list@0.13.0
+  - @owf/crypto@0.13.0
+  - @owf/eudi-jades@0.9.1
+
 ## 0.9.0
 
 ### Minor Changes

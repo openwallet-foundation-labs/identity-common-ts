@@ -1,5 +1,16 @@
 # @owf/eudi-attestation-schema
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [2db1169]
+  - @owf/identity-common@0.13.0
+  - @sd-jwt/sd-jwt-vc@0.25.3
+  - @owf/crypto@0.13.0
+
 ## 0.9.0
 
 ### Minor Changes

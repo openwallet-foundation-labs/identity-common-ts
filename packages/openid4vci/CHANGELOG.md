@@ -1,5 +1,28 @@
 # @openid4vc/openid4vci
 
+## 0.13.0
+
+### Minor Changes
+
+- e68f29c: The `uri` of the `logo` and `background_image` objects in the `display` of `CredentialIssuerMetadata` and its credential configurations is required, as in OpenID4VCI 1.0 Section 12.2.4. An image without a `uri` is removed when metadata is parsed or created, so metadata of issuers that omit it is still accepted. The `url` of the issuer `logo` in draft 11 metadata is now also available as `uri`.
+  
+  **Breaking:** `uri` is required in the types, so pass it for every image in the metadata of your issuer, or leave out the image. Images with only a `url` in metadata of draft 13 and later are removed, so read `logo.uri` instead of `logo.url`.
+- 5bb8dc6: `Openid4vciIssuer.verifyCredentialRequestJwtProof` and `Openid4vciIssuer.verifyCredentialRequestAttestationProof` require a `credentialConfiguration` and verify the proof against it (OpenID4VCI 1.0 Section 12.2.4): the proof type must be in `proof_types_supported`, the proof `alg` in its `proof_signing_alg_values_supported` (Appendix F.1), and the proof key binding method in `cryptographic_binding_methods_supported` (a `jwk` key matches `jwk` or `cose_key`, a DID matches `did:<method>`). `key_attestations_required` of the proof type is used when `keyAttestationsRequired` is not passed. A proof key of another method (`x5c`, `federation`, `custom`) is rejected when binding methods are advertised. A check is skipped when its field is absent from the credential configuration. A failed check throws an `Oauth2ServerErrorResponseError` with `invalid_proof`, with the values from the proof escaped in its `error_description`.
+  
+  **Breaking:** `credentialConfiguration` is required. Pass the credential configuration the request is for, for example `parseCredentialRequest(...).credentialConfiguration` or the configuration of the `credential_identifier`. Passing `{}` skips the checks.
+
+### Patch Changes
+
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [303bed4]
+- Updated dependencies [95a769e]
+- Updated dependencies [95a769e]
+  - @owf/identity-common@0.13.0
+  - @owf/jose@0.13.0
+  - @openid4vc/oauth2@0.13.0
+  - @openid4vc/utils@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes
