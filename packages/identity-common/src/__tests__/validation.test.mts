@@ -555,7 +555,7 @@ describe('zUrl', () => {
     expect(zUrl.parse(value)).toBe(value)
   })
 
-  // The URL parser accepts all but the first two, as it drops or encodes the whitespace or control character
+  // The URL parser accepts all but the first two, as it drops, encodes or replaces the character
   it.each([
     ['not a URL', 'not a url'],
     ['an empty string', ''],
@@ -571,6 +571,9 @@ describe('zUrl', () => {
     ['a byte order mark in the host', 'https://exa\ufeffmple.com'],
     ['a line separator', 'https://example.com/a\u2028b'],
     ['an ideographic space', 'https://example.com/a\u3000b'],
+    ['a zero-width space in the host', 'https://exa\u200bmple.com'],
+    ['a soft hyphen in the host', 'https://exa\u00admple.com'],
+    ['a backslash', 'https:\\\\example.com\\a'],
   ])('should reject %s', (_, value) => {
     expect(parseWithSchema(zUrl, value)).toEqual({
       success: false,

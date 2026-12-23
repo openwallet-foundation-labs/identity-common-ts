@@ -33,14 +33,21 @@ export const zNonEmptyString = z.string().min(1, { message: 'Expected a non-empt
  */
 export const zBase64Url = z.base64url({ message: 'Expected an unpadded base64url encoded string' })
 
-/** Whether `value` has whitespace, e.g. a space, a line break or a no-break space, or a control character */
-function hasWhitespaceOrControlCharacter(value: string): boolean {
+/**
+ * Whether `value` has whitespace, e.g. a space, a line break or a no-break space, a control character, a backslash, or an
+ * invisible character that the URL parser drops from a host, e.g. a zero-width space or a soft hyphen
+ */
+function hasCharacterNotAllowedInUrl(value: string): boolean {
   for (let index = 0; index < value.length; index++) {
     const code = value.charCodeAt(index)
     // C0 controls and space, DEL and C1 controls
     if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) return true
   }
-  return /\s/.test(value)
+  // Two character classes, as Biome does not allow combining characters next to others in one
+  return (
+    /[\s\\\u{ad}\u{200b}\u{2060}\u{2064}\u{1bca0}-\u{1bca3}]/u.test(value) ||
+    /[\u{34f}\u{180b}-\u{180d}\u{180f}\u{fe00}-\u{fe0f}\u{e0100}-\u{e01ef}]/u.test(value)
+  )
 }
 
 function isUrl(value: string): boolean {
@@ -53,11 +60,12 @@ function isUrl(value: string): boolean {
 
 /**
  * An absolute URL, e.g. an `https` URL or a DID URL, kept as given. Unlike `z.url()`, which trims the value and drops a
- * tab or line break in it, a value with whitespace or a control character anywhere is rejected: RFC 3986 section 2
- * allows none of them, and the URL parser drops or encodes them, so the value would not be the URL it parses to.
+ * tab or line break in it, a value with whitespace, a control character, a backslash or an invisible character such as a
+ * zero-width space anywhere is rejected: RFC 3986 section 2 allows none of them, and the URL parser drops, encodes or
+ * replaces them, so the value would not be the URL it parses to.
  */
 export const zUrl = z.string().superRefine((value, ctx) => {
-  if (!hasWhitespaceOrControlCharacter(value) && isUrl(value)) return
+  if (!hasCharacterNotAllowedInUrl(value) && isUrl(value)) return
   addValidationIssue(ctx, {
     code: SCHEMA_VALIDATION_CODES.INVALID_FORMAT,
     message: 'Expected a URL',
