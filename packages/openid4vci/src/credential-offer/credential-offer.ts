@@ -1,8 +1,10 @@
 import {
   type AuthorizationCodeGrantIdentifier,
+  type AuthorizationServerMetadata,
   authorizationCodeGrantIdentifier,
   type CallbackContext,
   getAuthorizationServerMetadataFromList,
+  getGrantTypesSupported,
   InvalidFetchResponseError,
   Oauth2Error,
   type PreAuthorizedCodeGrantIdentifier,
@@ -201,6 +203,44 @@ export function determineAuthorizationServerForCredentialOffer(options: Determin
   }
 
   return authorizationServer
+}
+
+/**
+ * Get the metadata of the authorization server to use for the authorization code flow of a credential offer.
+ */
+export function getAuthorizationCodeServerMetadataForOffer(options: {
+  credentialOffer: CredentialOfferObject
+  issuerMetadata: IssuerMetadataResult
+}): AuthorizationServerMetadata {
+  const grants = options.credentialOffer.grants ?? {}
+  const authorizationCodeGrant = grants[authorizationCodeGrantIdentifier]
+  const hasGrants = Object.keys(grants).length > 0
+
+  if (hasGrants && !authorizationCodeGrant) {
+    throw new Oauth2Error(`Provided credential offer does not include the 'authorization_code' grant.`)
+  }
+
+  const authorizationServerMetadata = getAuthorizationServerMetadataFromList(
+    options.issuerMetadata.authorizationServers,
+    determineAuthorizationServerForCredentialOffer({
+      issuerMetadata: options.issuerMetadata,
+      grantAuthorizationServer: authorizationCodeGrant?.authorization_server,
+    })
+  )
+
+  // OpenID4VCI 1.0 Section 4.1.1: without grants in the offer, the metadata tells which grant types are supported
+  if (
+    !hasGrants &&
+    !getGrantTypesSupported(authorizationServerMetadata.grant_types_supported).includes(
+      authorizationCodeGrantIdentifier
+    )
+  ) {
+    throw new Oauth2Error(
+      `The credential offer has no grants, and authorization server '${authorizationServerMetadata.issuer}' does not support the 'authorization_code' grant.`
+    )
+  }
+
+  return authorizationServerMetadata
 }
 
 export async function createCredentialOffer(
