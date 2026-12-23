@@ -1,5 +1,6 @@
 import type { DcqlCredentialQuery } from '../dcql-query/m-dcql-credential-query.js'
 import type { DcqlQueryResult } from '../dcql-query-result/m-dcql-query-result.js'
+import type { DcqlTrustedAuthoritiesResult } from '../dcql-query-result/m-trusted-authorities-result.js'
 import { asNonEmptyArrayOrUndefined, isNonEmptyArray } from '../u-dcql.js'
 import type { DcqlCredential } from '../u-dcql-credential.js'
 import { runClaimsQuery } from './dcql-claims-query-result.js'
@@ -12,15 +13,19 @@ export const runCredentialQuery = (
     credentials: DcqlCredential[]
     presentation: boolean
     strictArrayIndices?: boolean
+    disableTrustedAuthoritiesMatch?: boolean
   }
 ): DcqlQueryResult.CredentialQueryItemResult => {
-  const { credentials, presentation, strictArrayIndices } = ctx
+  const { credentials, presentation, strictArrayIndices, disableTrustedAuthoritiesMatch } = ctx
 
   const validCredentials: DcqlQueryResult.CredentialQueryItemCredentialSuccessResult[] = []
   const failedCredentials: DcqlQueryResult.CredentialQueryItemCredentialFailureResult[] = []
 
   for (const [credentialIndex, credential] of credentials.entries()) {
-    const trustedAuthorityResult = runTrustedAuthoritiesQuery(credentialQuery, credential)
+    // Without the match, the result is that of a query without trusted authorities, so it names no matching authority
+    const trustedAuthorityResult: DcqlTrustedAuthoritiesResult = disableTrustedAuthoritiesMatch
+      ? { success: true }
+      : runTrustedAuthoritiesQuery(credentialQuery, credential)
     const claimsResult = runClaimsQuery(credentialQuery, { credential, presentation, strictArrayIndices })
     const metaResult = runMetaQuery(credentialQuery, credential)
 
