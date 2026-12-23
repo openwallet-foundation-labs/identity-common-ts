@@ -32,10 +32,22 @@ export enum SignatureAlgorithm {
   ESP384 = -51,
   /** RFC 9864 § 2.1: ECDSA using P-521 and SHA-512. */
   ESP512 = -52,
+  /** RFC 9864 § 2.1: ECDSA using BrainpoolP256r1 and SHA-256. */
+  ESB256 = -265,
+  /** RFC 9864 § 2.1: ECDSA using BrainpoolP320r1 and SHA-384. */
+  ESB320 = -266,
+  /** RFC 9864 § 2.1: ECDSA using BrainpoolP384r1 and SHA-384. */
+  ESB384 = -267,
+  /** RFC 9864 § 2.1: ECDSA using BrainpoolP512r1 and SHA-512. */
+  ESB512 = -268,
   /** RFC 9864 § 2.2: EdDSA using the Ed25519 parameter set. */
   Ed25519 = -19,
   /** RFC 9864 § 2.2: EdDSA using the Ed448 parameter set. */
   Ed448 = -53,
+  /** RFC 9964 § 5: ML-DSA with an empty context string. */
+  'ML-DSA-44' = -48,
+  'ML-DSA-65' = -49,
+  'ML-DSA-87' = -50,
   PS256 = -37,
   PS384 = -38,
   PS512 = -39,

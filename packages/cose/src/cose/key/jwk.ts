@@ -1,4 +1,5 @@
-import { base64url } from '@owf/identity-common'
+import { base64url, zBase64Url } from '@owf/identity-common'
+import { CoseError } from '../error'
 import { EncryptionAlgorithm, MacAlgorithm, SignatureAlgorithm } from '../headers/defaults'
 import { Curve } from './curve'
 import type { CoseKeyOptions } from './key'
@@ -21,12 +22,14 @@ const jwkCoseKeyMap = {
     OKP: KeyType.Okp,
     EC: KeyType.Ec,
     OCT: KeyType.Oct,
+    AKP: KeyType.Akp,
   },
   crv: {
     'P-256': Curve['P-256'],
     'P-384': Curve['P-384'],
     'P-521': Curve['P-521'],
     X25519: Curve.X25519,
+    X448: Curve.X448,
     Ed25519: Curve.Ed25519,
     Ed448: Curve.Ed448,
   },
@@ -35,6 +38,10 @@ const jwkCoseKeyMap = {
     // RFC 9864 § 2.2: JOSE and COSE use the same names for the fully-specified EdDSA algorithms.
     Ed25519: SignatureAlgorithm.Ed25519,
     Ed448: SignatureAlgorithm.Ed448,
+    // RFC 9964 § 5: JOSE and COSE use the same names for the ML-DSA algorithms.
+    'ML-DSA-44': SignatureAlgorithm['ML-DSA-44'],
+    'ML-DSA-65': SignatureAlgorithm['ML-DSA-65'],
+    'ML-DSA-87': SignatureAlgorithm['ML-DSA-87'],
     ES256: SignatureAlgorithm.ES256,
     ES384: SignatureAlgorithm.ES384,
     ES512: SignatureAlgorithm.ES512,
@@ -81,6 +88,13 @@ const coseKeyJwkMap: typeof swappedJwkCoseKeyMap = {
   },
 }
 
+// A value that is not base64url, or empty, is kept as is, so that the validation of the key rejects it
+// instead of the parameter being dropped: a key without its private key would be a valid public key.
+const decodeBase64UrlParameter = (value?: unknown) => {
+  const { success, data } = zBase64Url.safeParse(value)
+  return success && data !== '' ? base64url.decode(data) : value
+}
+
 // JWK has no MAC key operations: a MAC key uses sign and verify (RFC 7517 Section 4.3, RFC 9052 Table 5)
 const jwkMacKeyOps: Record<string, KeyOps> = { sign: KeyOps.MacCreate, verify: KeyOps.MacVerify }
 const coseMacKeyOps: Record<number, string> = { [KeyOps.MacCreate]: 'sign', [KeyOps.MacVerify]: 'verify' }
@@ -96,6 +110,8 @@ export const jwkCoseOptionsMap: Record<string, keyof CoseKeyOptions> = {
   y: 'y',
   d: 'd',
   k: 'k',
+  pub: 'pub',
+  priv: 'priv',
 }
 
 export const coseOptionsJwkMap = swapMap(jwkCoseOptionsMap)
@@ -115,10 +131,12 @@ export const jwkToCoseKey = {
             ko
         )
       : undefined,
-  x: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
-  y: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
-  d: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
-  k: (s?: unknown) => (s && typeof s === 'string' ? base64url.decode(s) : undefined),
+  x: decodeBase64UrlParameter,
+  y: decodeBase64UrlParameter,
+  d: decodeBase64UrlParameter,
+  k: decodeBase64UrlParameter,
+  pub: decodeBase64UrlParameter,
+  priv: decodeBase64UrlParameter,
 }
 
 export const coseKeyToJwkClaim = {
@@ -128,9 +146,18 @@ export const coseKeyToJwkClaim = {
   keyOps: (keyOps?: unknown) =>
     keyOps && Array.isArray(keyOps) ? keyOps.map((ko) => coseMacKeyOps[ko] ?? coseKeyJwkMap.keyOps[ko]) : undefined,
   baseIv: (baseIv?: unknown) => baseIv,
-  curve: (curve?: Curve) => (curve ? coseKeyJwkMap.crv[curve] : undefined),
+  curve: (curve?: Curve) => {
+    if (!curve) return undefined
+
+    const crv = coseKeyJwkMap.crv[curve]
+    // The brainpool curves are not in the IANA "JSON Web Key Elliptic Curve" registry
+    if (!crv) throw new CoseError(`Cose curve ${Curve[curve] ?? curve} does not have a corresponding JWK crv`)
+    return crv
+  },
   x: (x?: Uint8Array) => (x ? base64url.encode(x) : undefined),
   y: (y?: Uint8Array) => (y ? base64url.encode(y) : undefined),
   d: (d?: Uint8Array) => (d ? base64url.encode(d) : undefined),
   k: (k?: Uint8Array) => (k ? base64url.encode(k) : undefined),
+  pub: (pub?: Uint8Array) => (pub ? base64url.encode(pub) : undefined),
+  priv: (priv?: Uint8Array) => (priv ? base64url.encode(priv) : undefined),
 }

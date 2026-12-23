@@ -43,37 +43,67 @@ export const zSign1Decoded = z.object({
 export type Sign1EncodedStructure = z.infer<typeof zSign1Encoded>
 export type Sign1DecodedStructure = z.infer<typeof zSign1Decoded>
 
-const ecdsaCurves = [Curve['P-256'], Curve['P-384'], Curve['P-521']]
+const ecdsaCurves = [
+  Curve['P-256'],
+  Curve['P-384'],
+  Curve['P-521'],
+  Curve.BrainpoolP256r1,
+  Curve.BrainpoolP320r1,
+  Curve.BrainpoolP384r1,
+  Curve.BrainpoolP512r1,
+]
 const eddsaCurves = [Curve.Ed25519, Curve.Ed448]
 
 /**
  * The key type and curves each signature algorithm accepts: RFC 9053 § 2.1 and § 2.2 for the
  * polymorphic ECDSA and EdDSA algorithms, and RFC 9864 § 2.1 and § 2.2 for the fully-specified
- * ones, which fix the curve. RSA keys have no `KeyType`, so the RSA algorithms are not listed.
+ * ones, which fix the curve. RFC 9053 § 2.1 leaves other ECDSA curves to later documents, which
+ * ISO/IEC 18013-5 is for the brainpool curves. The ML-DSA algorithms use an AKP key (RFC 9964 § 3),
+ * which has no curve. RSA keys have no `KeyType`, so the RSA algorithms are not listed.
  */
-const signatureAlgorithmKeys = new Map<SignatureAlgorithm, { keyType: KeyType.Ec | KeyType.Okp; curves: Curve[] }>([
+const signatureAlgorithmKeys = new Map<
+  SignatureAlgorithm,
+  { keyType: KeyType.Ec | KeyType.Okp; curves: Curve[] } | { keyType: KeyType.Akp }
+>([
   [SignatureAlgorithm.ES256, { keyType: KeyType.Ec, curves: ecdsaCurves }],
   [SignatureAlgorithm.ES384, { keyType: KeyType.Ec, curves: ecdsaCurves }],
   [SignatureAlgorithm.ES512, { keyType: KeyType.Ec, curves: ecdsaCurves }],
   [SignatureAlgorithm.ESP256, { keyType: KeyType.Ec, curves: [Curve['P-256']] }],
   [SignatureAlgorithm.ESP384, { keyType: KeyType.Ec, curves: [Curve['P-384']] }],
   [SignatureAlgorithm.ESP512, { keyType: KeyType.Ec, curves: [Curve['P-521']] }],
+  [SignatureAlgorithm.ESB256, { keyType: KeyType.Ec, curves: [Curve.BrainpoolP256r1] }],
+  [SignatureAlgorithm.ESB320, { keyType: KeyType.Ec, curves: [Curve.BrainpoolP320r1] }],
+  [SignatureAlgorithm.ESB384, { keyType: KeyType.Ec, curves: [Curve.BrainpoolP384r1] }],
+  [SignatureAlgorithm.ESB512, { keyType: KeyType.Ec, curves: [Curve.BrainpoolP512r1] }],
   [SignatureAlgorithm.EdDSA, { keyType: KeyType.Okp, curves: eddsaCurves }],
   [SignatureAlgorithm.Ed25519, { keyType: KeyType.Okp, curves: [Curve.Ed25519] }],
   [SignatureAlgorithm.Ed448, { keyType: KeyType.Okp, curves: [Curve.Ed448] }],
+  [SignatureAlgorithm['ML-DSA-44'], { keyType: KeyType.Akp }],
+  [SignatureAlgorithm['ML-DSA-65'], { keyType: KeyType.Akp }],
+  [SignatureAlgorithm['ML-DSA-87'], { keyType: KeyType.Akp }],
 ])
 
 const keyTypeNames = { [KeyType.Ec]: 'EC2', [KeyType.Okp]: 'OKP' }
 
 /**
  * Rejects a key the algorithm is not defined for, rather than leaving it to the context, which may
- * pick the curve from the key alone. Only the key type and curve are compared: a key is valid for
- * every algorithm that accepts them, whatever its own `alg`.
+ * pick the curve from the key alone. For an EC2 or OKP key only the key type and curve are compared:
+ * the key is valid for every algorithm that accepts them, whatever its own `alg`. An AKP key is only
+ * valid for its own `alg`, which specifies the format of the key (RFC 9964 § 3).
  */
 const assertKeyMatchesAlgorithm = (key: CoseKey, algorithm?: SignatureAlgorithm) => {
   if (algorithm === undefined) return
   const requirement = signatureAlgorithmKeys.get(algorithm)
   if (!requirement) return
+
+  if (requirement.keyType === KeyType.Akp) {
+    if (key.keyType !== KeyType.Akp || key.algorithm !== algorithm) {
+      throw new CoseInvalidAlgorithmError(
+        `Algorithm ${SignatureAlgorithm[algorithm]} requires an AKP key with alg ${SignatureAlgorithm[algorithm]}`
+      )
+    }
+    return
+  }
 
   const { keyType, curves } = requirement
   if (key.keyType !== keyType || key.curve === undefined || !curves.includes(key.curve)) {
