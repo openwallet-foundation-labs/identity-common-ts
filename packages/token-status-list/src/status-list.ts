@@ -1,12 +1,6 @@
-import { concatBytes, ValidationIssues } from '@owf/identity-common'
+import { concatBytes } from '@owf/identity-common'
 import { deflate, Inflate, type ZStream } from 'pako'
-import {
-  STATUS_LIST_VALIDATION_CODES,
-  StatusListError,
-  type StatusListValidationCode,
-  type StatusListValidationContexts,
-  StatusListValidationError,
-} from './status-list-error'
+import { STATUS_LIST_VALIDATION_CODES, StatusListError } from './status-list-error'
 import { type BitsPerStatus, StatusType } from './types'
 
 /**
@@ -17,12 +11,11 @@ function assertStatusValue(value: number, bitsPerStatus: BitsPerStatus, index: n
   const max = 2 ** bitsPerStatus - 1
   if (!Number.isInteger(value) || value < 0 || value > max) {
     throw new StatusListError(
-      `Status value out of range at index ${index} with value ${value}, expected an integer from 0 to ${max} for ${bitsPerStatus} bits per status`
+      `Status value out of range at index ${index} with value ${value}, expected an integer from 0 to ${max} for ${bitsPerStatus} bits per status`,
+      { code: 'invalid_argument', path: [index], context: { argument: 'status' } }
     )
   }
 }
-
-type StatusListIssues = ValidationIssues<StatusListValidationCode, StatusListValidationContexts>
 
 // Draft 16 § 8.3: an index outside the list must reject the Referenced Token, and NaN or a fraction would read undefined
 function isIndexOf(statusList: StatusList, index: number): boolean {
@@ -32,31 +25,27 @@ function isIndexOf(statusList: StatusList, index: number): boolean {
 /**
  * Verifies that the status at `idx`, the index of a Referenced Token, is Valid (Token Status List § 8.3).
  *
- * @throws StatusListValidationError with an `index_out_of_range` or `status_not_valid` issue.
+ * @throws StatusListError with an `index_out_of_range` or `status_not_valid` issue.
  */
 export function verifyStatusValid(statusList: StatusList, idx: number): void {
-  const issues: StatusListIssues = new ValidationIssues()
   const { totalStatuses } = statusList
 
   if (!isIndexOf(statusList, idx)) {
-    issues.add({
+    throw new StatusListError('The Referenced Token is not in the status list', {
       code: STATUS_LIST_VALIDATION_CODES.INDEX_OUT_OF_RANGE,
       message: `Index out of bounds: ${idx} is not an index of a list of ${totalStatuses} statuses`,
       context: { idx, totalStatuses },
     })
-  } else {
-    const status = statusList.getStatus(idx)
-    if (status !== StatusType.Valid) {
-      issues.add({
-        code: STATUS_LIST_VALIDATION_CODES.STATUS_NOT_VALID,
-        message: `Status for id '${idx}' is not Valid (${StatusType.Valid}), but is instead '${status}'`,
-        context: { idx, status },
-      })
-    }
   }
 
-  if (issues.issues.length)
-    throw new StatusListValidationError('The Referenced Token is not Valid', { issues: issues.issues })
+  const status = statusList.getStatus(idx)
+  if (status !== StatusType.Valid) {
+    throw new StatusListError('The Referenced Token is not Valid', {
+      code: STATUS_LIST_VALIDATION_CODES.STATUS_NOT_VALID,
+      message: `Status for id '${idx}' is not Valid (${StatusType.Valid}), but is instead '${status}'`,
+      context: { idx, status },
+    })
+  }
 }
 
 /**
@@ -90,15 +79,23 @@ function inflateAtMost(compressed: Uint8Array, maxBytes: number): Uint8Array {
   inflator.onData = (chunk) => {
     length += chunk.length
     if (length > maxBytes) {
-      throw new StatusListError(`The status list is larger than the maximum of ${maxBytes} bytes`)
+      throw new StatusListError(`The status list is larger than the maximum of ${maxBytes} bytes`, {
+        code: STATUS_LIST_VALIDATION_CODES.INVALID_STATUS_LIST,
+      })
     }
     chunks.push(chunk)
   }
   inflator.push(compressed, true)
-  if (inflator.err) throw new StatusListError(`The status list could not be inflated: ${inflator.msg}`)
+  if (inflator.err) {
+    throw new StatusListError(`The status list could not be inflated: ${inflator.msg}`, {
+      code: STATUS_LIST_VALIDATION_CODES.INVALID_STATUS_LIST,
+    })
+  }
   // pako stops at the end of the ZLIB stream and ignores what follows it
   if (stream?.avail_in) {
-    throw new StatusListError(`The status list has ${stream.avail_in} bytes after the end of its ZLIB stream`)
+    throw new StatusListError(`The status list has ${stream.avail_in} bytes after the end of its ZLIB stream`, {
+      code: STATUS_LIST_VALIDATION_CODES.INVALID_STATUS_LIST,
+    })
   }
   return concatBytes(...chunks)
 }
@@ -130,7 +127,10 @@ export class StatusList {
 
   constructor(statusList: readonly number[], bitsPerStatus: BitsPerStatus, aggregationUri?: string) {
     if (![1, 2, 4, 8].includes(bitsPerStatus)) {
-      throw new StatusListError('bitsPerStatus must be 1, 2, 4, or 8')
+      throw new StatusListError('bitsPerStatus must be 1, 2, 4, or 8', {
+        code: 'invalid_argument',
+        context: { argument: 'bitsPerStatus' },
+      })
     }
     this.#byteArray = new Uint8Array(Math.ceil((statusList.length * bitsPerStatus) / 8))
     for (let i = 0; i < statusList.length; i++) {
@@ -188,9 +188,12 @@ export class StatusList {
 
   private assertIndex(index: number): void {
     if (!isIndexOf(this, index)) {
-      throw new StatusListError(
-        `Index out of bounds: ${index} is not an index of a list of ${this.totalStatuses} statuses`
-      )
+      const { totalStatuses } = this
+      throw new StatusListError('The index is not in the status list', {
+        code: STATUS_LIST_VALIDATION_CODES.INDEX_OUT_OF_RANGE,
+        message: `Index out of bounds: ${index} is not an index of a list of ${totalStatuses} statuses`,
+        context: { idx: index, totalStatuses },
+      })
     }
   }
 
@@ -204,7 +207,7 @@ export class StatusList {
    * decompressed bytes.
    *
    * @throws StatusListError if `maxDecompressedBytes` is not a number of 0 or more.
-   * @throws StatusListValidationError with an `invalid_status_list` issue if the bytes are not one ZLIB stream of a
+   * @throws StatusListError with an `invalid_status_list` issue if the bytes are not one ZLIB stream of a
    *   status list, or inflate to more than `maxDecompressedBytes`, 16 MiB by default.
    */
   static decompressStatusListFromBytes(
@@ -214,7 +217,10 @@ export class StatusList {
     { maxDecompressedBytes = DEFAULT_MAX_DECOMPRESSED_BYTES }: DecompressStatusListOptions = {}
   ): StatusList {
     if (Number.isNaN(maxDecompressedBytes) || maxDecompressedBytes < 0) {
-      throw new StatusListError(`maxDecompressedBytes must be a number of 0 or more, but is ${maxDecompressedBytes}`)
+      throw new StatusListError(`maxDecompressedBytes must be a number of 0 or more, but is ${maxDecompressedBytes}`, {
+        code: 'invalid_argument',
+        context: { argument: 'maxDecompressedBytes' },
+      })
     }
 
     try {
@@ -224,12 +230,10 @@ export class StatusList {
       statusList.#totalStatuses = (byteArray.length * 8) / bitsPerStatus
       return statusList
     } catch (err: unknown) {
-      const issues: StatusListIssues = new ValidationIssues()
-      issues.add({
+      throw new StatusListError('The status list cannot be decompressed', {
         code: STATUS_LIST_VALIDATION_CODES.INVALID_STATUS_LIST,
         message: err instanceof Error ? err.message : String(err),
       })
-      throw new StatusListValidationError('The status list cannot be decompressed', { issues: issues.issues })
     }
   }
 

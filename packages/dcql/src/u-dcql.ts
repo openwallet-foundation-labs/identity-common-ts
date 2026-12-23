@@ -8,7 +8,7 @@ import {
   zodErrorMap,
 } from '@owf/identity-common'
 import { z } from 'zod'
-import { DcqlValidationError } from './dcql-error/e-dcql.js'
+import { DcqlError } from './dcql-error/e-base.js'
 
 export const idRegex = /^[a-zA-Z0-9_-]+$/
 
@@ -201,7 +201,7 @@ export function hasOwn(val: object, key: string | number) {
 }
 
 /**
- * Parse the input with the schema, and throw a {@link DcqlValidationError} with the issues when it does not match.
+ * Parse the input with the schema, and throw a {@link DcqlError} with the issues when it does not match.
  */
 export function parseWithIssues<Schema extends z.ZodType>(
   schema: Schema,
@@ -211,5 +211,5 @@ export function parseWithIssues<Schema extends z.ZodType>(
   const result = parseDcql(schema, input)
   if (result.success) return result.data
 
-  throw new DcqlValidationError(`Invalid ${description}`, { issues: result.issues })
+  throw new DcqlError(`Invalid ${description}`, { issues: result.issues })
 }

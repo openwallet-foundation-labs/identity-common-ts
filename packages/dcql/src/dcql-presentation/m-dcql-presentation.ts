@@ -1,6 +1,6 @@
 import type { SchemaValidationCode, ValidationIssueInput } from '@owf/identity-common'
 import { z } from 'zod'
-import { DcqlValidationError } from '../dcql-error/e-dcql.js'
+import { DcqlError } from '../dcql-error/e-base.js'
 import {
   DcqlCredentialQuery,
   getCredentialQueryById,
@@ -124,7 +124,7 @@ export namespace DcqlPresentation {
    * required credential query has a presentation (Section 6.4.2). A presentation for a credential query with a `format`
    * this library does not implement is rejected.
    *
-   * @throws {DcqlValidationError} with the `issues` of the input when it is not JSON or not a DCQL presentation
+   * @throws {DcqlError} with the `issues` of the input when it is not JSON or not a DCQL presentation
    */
   export const parse = (input: Input | string, ctx?: { dcqlQuery: DcqlQuery }): Output => {
     let json: unknown = input
@@ -132,7 +132,7 @@ export namespace DcqlPresentation {
       try {
         json = JSON.parse(input)
       } catch {
-        throw new DcqlValidationError('Invalid DCQL presentation', {
+        throw new DcqlError('Invalid DCQL presentation', {
           issues: [
             {
               severity: 'error',

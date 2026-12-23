@@ -1,6 +1,6 @@
 import { VALIDATION_CODES, type ValidationIssueOf, ValidationIssues, type ValidationResult } from '@owf/identity-common'
 import type { CertificateInput } from '@owf/x509'
-import { AccessCertificateValidationError } from './access-certificate-error'
+import { AccessCertificateError } from './access-certificate-error'
 import { ACCESS_CERTIFICATE_POLICY_INFO } from './constants'
 import { parseAccessCertificate } from './profile'
 import { subjectIdentifierIssue } from './semantic-identifier'
@@ -254,7 +254,7 @@ export function validateAccessCertificate(
 /**
  * Parse and validate an access certificate, throwing when it does not conform.
  *
- * @throws AccessCertificateValidationError with the issues of the validation
+ * @throws AccessCertificateError with the issues of the validation
  */
 export function parseAndValidateAccessCertificate(
   input: CertificateInput,
@@ -266,12 +266,12 @@ export function parseAndValidateAccessCertificate(
 }
 
 /**
- * @throws AccessCertificateValidationError with the issues of the validation
+ * @throws AccessCertificateError with the issues of the validation
  */
 export function assertValidAccessCertificate(
   accessCertificate: AccessCertificate,
   options?: AccessCertificateValidationOptions
 ): void {
   const result = validateAccessCertificate(accessCertificate, options)
-  if (!result.valid) throw new AccessCertificateValidationError('Invalid access certificate', { issues: result.issues })
+  if (!result.valid) throw new AccessCertificateError('Invalid access certificate', { issues: result.issues })
 }

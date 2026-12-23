@@ -6,7 +6,7 @@ import {
   type ValidationIssueOf,
   ValidationIssues,
 } from '@owf/identity-common'
-import { TrustedListValidationError } from './trusted-list-error'
+import { TrustedListError } from './trusted-list-error'
 import { type TrustedList, zTrustedList } from './types'
 
 /**
@@ -48,11 +48,11 @@ export function validateTrustedList(value: unknown): ValidationResult {
 
 /**
  * Structurally validate and return the typed trusted list, throwing
- * {@link TrustedListValidationError} when it does not conform to the schema.
+ * {@link TrustedListError} when it does not conform to the schema.
  */
 export function assertValidTrustedList(value: unknown): TrustedList {
   const result = parseTrustedListSchema(value)
-  if (!result.success) throw new TrustedListValidationError('Invalid trusted list', { issues: result.issues })
+  if (!result.success) throw new TrustedListError('Invalid trusted list', { issues: result.issues })
   return result.data
 }
 

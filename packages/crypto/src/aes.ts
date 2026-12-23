@@ -12,7 +12,8 @@ const BLOCK_SIZE = 16
 export async function getAesBlockEncrypter(key: Uint8Array | CryptoKey) {
   if (!(key instanceof Uint8Array) && (key.algorithm.name !== 'AES-CBC' || !key.usages.includes('encrypt'))) {
     throw new CryptoError(
-      `CryptoKey must be an AES-CBC key with the encrypt usage, got ${key.algorithm.name} with ${key.usages.join(', ') || 'no usages'}`
+      `CryptoKey must be an AES-CBC key with the encrypt usage, got ${key.algorithm.name} with ${key.usages.join(', ') || 'no usages'}`,
+      { code: 'invalid_argument', context: { argument: 'key' } }
     )
   }
 
@@ -24,7 +25,10 @@ export async function getAesBlockEncrypter(key: Uint8Array | CryptoKey) {
 
   return async (block: Uint8Array<ArrayBuffer>): Promise<Uint8Array> => {
     if (block.length !== BLOCK_SIZE) {
-      throw new CryptoError(`AES block must be ${BLOCK_SIZE} bytes, got ${block.length}`)
+      throw new CryptoError(`AES block must be ${BLOCK_SIZE} bytes, got ${block.length}`, {
+        code: 'invalid_argument',
+        context: { argument: 'block' },
+      })
     }
     const encrypted = await globalThis.crypto.subtle.encrypt({ name: 'AES-CBC', iv }, cryptoKey, block)
     return new Uint8Array(encrypted, 0, BLOCK_SIZE)

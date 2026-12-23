@@ -8,7 +8,7 @@ import {
   type SignatureEncoding,
   stringOtherName,
 } from '@owf/x509'
-import { AccessCertificateValidationError } from './access-certificate-error'
+import { AccessCertificateError, asAccessCertificateError } from './access-certificate-error'
 import { ACCESS_CERTIFICATE_POLICIES, ACCESS_CERTIFICATE_POLICY_INFO } from './constants'
 import { toAccessCertificate } from './profile'
 import { subjectIdentifierIssue } from './semantic-identifier'
@@ -61,7 +61,7 @@ function subjectAttributes(options: PrepareAccessCertificateOptions): NameAttrib
 /**
  * Check the options against the certificate profile, with a `path` into the options for each issue
  *
- * @throws AccessCertificateValidationError when an option does not satisfy the profile
+ * @throws AccessCertificateError when an option does not satisfy the profile
  */
 function assertInput(options: PrepareAccessCertificateOptions): void {
   const issues = new ValidationIssues<AccessCertificateValidationCode>()
@@ -102,8 +102,7 @@ function assertInput(options: PrepareAccessCertificateOptions): void {
     : subjectIdentifierIssue('natural', options.subject.serialNumber, ['subject'])
   if (identifierIssue) issues.add(identifierIssue)
   const result = issues.result()
-  if (!result.valid)
-    throw new AccessCertificateValidationError('Invalid access certificate options', { issues: result.issues })
+  if (!result.valid) throw new AccessCertificateError('Invalid access certificate options', { issues: result.issues })
 }
 
 /** Map access certificate options to a generic `@owf/x509` certificate template. */
@@ -152,7 +151,9 @@ export function toCertificateTemplate(options: PrepareAccessCertificateOptions):
  * steps around a signer callback.
  */
 export function prepareAccessCertificate(options: PrepareAccessCertificateOptions): Promise<PreparedAccessCertificate> {
-  return prepareCertificate(toCertificateTemplate(options))
+  return prepareCertificate(toCertificateTemplate(options)).catch((error) => {
+    throw asAccessCertificateError(error, 'Invalid access certificate options')
+  })
 }
 
 /**
@@ -165,7 +166,11 @@ export function assembleAccessCertificate(
   signature: Uint8Array,
   signatureEncoding?: SignatureEncoding
 ): AccessCertificate {
-  return toAccessCertificate(assembleCertificate(prepared, signature, signatureEncoding))
+  try {
+    return toAccessCertificate(assembleCertificate(prepared, signature, signatureEncoding))
+  } catch (error) {
+    throw asAccessCertificateError(error, 'Unable to assemble the access certificate')
+  }
 }
 
 /**
@@ -176,7 +181,7 @@ export function assembleAccessCertificate(
  * Likewise only the public key of the wallet-relying party is needed; a JWK that contains
  * private key material is rejected.
  *
- * @throws AccessCertificateValidationError when the input or the resulting certificate does not
+ * @throws AccessCertificateError when the input or the resulting certificate does not
  * satisfy the certificate profile
  */
 export async function createAccessCertificate(options: CreateAccessCertificateOptions): Promise<AccessCertificate> {
@@ -186,7 +191,7 @@ export async function createAccessCertificate(options: CreateAccessCertificateOp
 
   const result = validateAccessCertificate(accessCertificate, { now: false })
   if (!result.valid) {
-    throw new AccessCertificateValidationError('Created access certificate does not conform', { issues: result.issues })
+    throw new AccessCertificateError('Created access certificate does not conform', { issues: result.issues })
   }
   return accessCertificate
 }

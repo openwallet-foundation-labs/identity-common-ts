@@ -35,12 +35,6 @@ export type StatusInvalidErrorDetails = Pick<StatusValueCheckContext, 'uri' | 'i
   status: number
 }
 
-/** `details` of the `StatusListError` thrown when the status list token fails verification. */
-export type StatusListVerificationErrorDetails = {
-  /** URI of the status list. */
-  uri: string
-}
-
 /** `details` of the `SdJwtError` with the code `STATUS_LIST_FETCH_FAILED`. */
 export type StatusListFetchFailedErrorDetails = {
   /** URI of the status list. */

@@ -1,5 +1,5 @@
 import { digest } from '@owf/crypto'
-import { base64 } from '@owf/identity-common'
+import { base64, base64url } from '@owf/identity-common'
 import { QCStatement, QCStatements } from '@peculiar/asn1-x509-qualified'
 import { describe, expect, it } from 'vitest'
 import { QC_STATEMENTS } from '../constants'
@@ -16,9 +16,9 @@ import {
   telephoneNumbers,
   toDer,
   verifyCertificateSignature,
-  X509Error,
 } from '../index'
 import { parseQcStatements } from '../qc-statements'
+import { x509Issue } from './context.mjs'
 import { generateSubjectKey, webCryptoSigner, webCryptoVerifier } from './crypto.mjs'
 import {
   CA_CERTIFICATE_PEM,
@@ -110,9 +110,13 @@ describe('parseCertificate', () => {
     const statements = new QCStatements([malformedPds])
 
     expect(parseQcStatements(statements).invalidStatementIds).toEqual([QC_STATEMENTS.qcPDS])
-    expect(() => parseQcStatements(statements, true)).toThrow(X509Error)
     expect(() => parseQcStatements(statements, true)).toThrow(
-      `Invalid statementInfo for QCStatement ${QC_STATEMENTS.qcPDS}`
+      x509Issue('invalid_format', { format: 'der' }, [
+        'extensions',
+        'qcStatements',
+        QC_STATEMENTS.qcPDS,
+        'statementInfo',
+      ])
     )
   })
 
@@ -131,10 +135,15 @@ describe('parseCertificate', () => {
   })
 
   it('rejects malformed input', () => {
-    expect(() => parseCertificate('not a certificate!')).toThrow(X509Error)
-    expect(() => parseCertificate(new Uint8Array([0x30, 0x03, 0x02, 0x01, 0x01]))).toThrow(X509Error)
+    expect(() => parseCertificate('not a certificate!')).toThrow(x509Issue('invalid_format', { format: 'base64' }))
+    expect(() => parseCertificate(new Uint8Array([0x30, 0x03, 0x02, 0x01, 0x01]))).toThrow(
+      x509Issue('invalid_format', { format: 'certificate' })
+    )
     expect(() => parseCertificate('-----BEGIN X509 CRL-----\nAAAA\n-----END X509 CRL-----')).toThrow(
-      /No PEM block with label "CERTIFICATE"/
+      x509Issue('invalid_format', { format: 'pem' })
+    )
+    expect(() => parseCertificate(42 as unknown as string)).toThrow(
+      x509Issue('invalid_argument', { argument: 'input' })
     )
   })
 })
@@ -283,23 +292,38 @@ describe('createCertificate', () => {
     expect(cert.extensions.find((e) => e.oid === '1.2.3.4.5')).toEqual(custom)
     await expect(
       prepareCertificate({ ...(await leafTemplate()), extensions: [{ ...custom, oid: '2.5.29.19' }] })
-    ).rejects.toThrow(/Duplicate extension 2.5.29.19/)
+    ).rejects.toThrow(x509Issue('invalid_argument', { argument: 'extensions' }))
+  })
+
+  it('rejects an extension that does not decode', async () => {
+    const cdp = { oid: '2.5.29.31', critical: false, value: new Uint8Array([0x05, 0x00]) }
+    await expect(
+      createCertificate({ ...(await leafTemplate()), extensions: [cdp], signer: await webCryptoSigner(CA_PRIVATE_JWK) })
+    ).rejects.toThrow(x509Issue('invalid_format', { format: 'der' }, ['extensions', 'cRLDistributionPoints']))
   })
 
   it('validates its input', async () => {
     const template = await leafTemplate()
-    await expect(prepareCertificate({ ...template, subjectPublicKey: CA_PRIVATE_JWK })).rejects.toThrow(
-      /must not contain private key material/
+    const argument = (name: string) => x509Issue('invalid_argument', { argument: name })
+    await expect(prepareCertificate({ ...template, subjectPublicKey: CA_PRIVATE_JWK })).rejects.toThrow(argument('jwk'))
+    await expect(prepareCertificate({ ...template, serialNumber: '00' })).rejects.toThrow(argument('serialNumber'))
+    await expect(prepareCertificate({ ...template, serialNumber: 'ff'.repeat(21) })).rejects.toThrow(
+      argument('serialNumber')
     )
-    await expect(prepareCertificate({ ...template, serialNumber: '00' })).rejects.toThrow(/positive integer/)
-    await expect(prepareCertificate({ ...template, serialNumber: 'ff'.repeat(21) })).rejects.toThrow(/20 octets/)
-    await expect(prepareCertificate({ ...template, notAfter: NOT_BEFORE })).rejects.toThrow(/notAfter/)
-    await expect(prepareCertificate({ ...template, subject: [['nickname', 'x']] })).rejects.toThrow(
-      /Unknown name attribute/
+    await expect(prepareCertificate({ ...template, notAfter: NOT_BEFORE })).rejects.toThrow(argument('notAfter'))
+    await expect(prepareCertificate({ ...template, subject: [['nickname', 'x']] })).rejects.toThrow(argument('subject'))
+    await expect(prepareCertificate({ ...template, subject: [] })).rejects.toThrow(argument('subject'))
+    await expect(prepareCertificate({ ...template, subjectPublicKey: new Uint8Array([1]) })).rejects.toThrow(
+      x509Issue('invalid_format', { format: 'spki' }, ['subjectPublicKey'])
     )
-    await expect(prepareCertificate({ ...template, subject: [] })).rejects.toThrow(/subject must not be empty/)
+    await expect(prepareCertificate({ ...template, issuerCertificate: 'AAAA' })).rejects.toThrow(
+      x509Issue('invalid_format', { format: 'certificate' }, ['issuerCertificate'])
+    )
+    await expect(
+      prepareCertificate({ ...template, signatureAlgorithm: 'ES999' as CertificateTemplate['signatureAlgorithm'] })
+    ).rejects.toThrow(x509Issue('unsupported'))
     const prepared = await prepareCertificate(template)
-    expect(() => assembleCertificate(prepared, new Uint8Array(10))).toThrow(/IEEE P1363/)
+    expect(() => assembleCertificate(prepared, new Uint8Array(10))).toThrow(argument('signature'))
   })
 })
 
@@ -320,5 +344,17 @@ describe('publicJwkToSpki', () => {
     const jwk = await globalThis.crypto.subtle.exportKey('jwk', pair.publicKey)
     const spki = new Uint8Array(await globalThis.crypto.subtle.exportKey('spki', pair.publicKey))
     expect(publicJwkToSpki(jwk)).toEqual(spki)
+  })
+
+  it('rejects keys it cannot encode', () => {
+    expect(() => publicJwkToSpki({ kty: 'OKP', crv: 'Ed25519', x: 'AA' })).toThrow(x509Issue('unsupported'))
+    expect(() => publicJwkToSpki({ kty: 'EC', crv: 'secp256k1', x: 'AA', y: 'AA' })).toThrow(x509Issue('unsupported'))
+    expect(() => publicJwkToSpki({ kty: 'EC', crv: 'constructor', x: 'AA', y: 'AA' })).toThrow(x509Issue('unsupported'))
+    expect(() => publicJwkToSpki({ kty: 'EC', crv: 'P-256', x: 'AA' })).toThrow(
+      x509Issue('invalid_argument', { argument: 'jwk' })
+    )
+    expect(() =>
+      publicJwkToSpki({ kty: 'EC', crv: 'P-256', x: base64url.encode(new Uint8Array(33).fill(1)), y: 'AA' })
+    ).toThrow(x509Issue('too_big', { maximum: 32 }))
   })
 })

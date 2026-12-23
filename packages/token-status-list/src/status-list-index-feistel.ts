@@ -57,10 +57,16 @@ export class FeistelStatusListIndexAllocator {
     ctx: FeistelStatusListIndexAllocatorContext
   ): FeistelStatusListIndexAllocator {
     if (!Number.isSafeInteger(length) || length < MIN_LENGTH || length > 0xffffffff) {
-      throw new StatusListError('length must be an integer between 1,000,000 and 2^32 - 1')
+      throw new StatusListError('length must be an integer between 1,000,000 and 2^32 - 1', {
+        code: 'invalid_argument',
+        context: { argument: 'length' },
+      })
     }
     if (!Number.isSafeInteger(position) || position < 0 || position > length) {
-      throw new StatusListError('position must be between 0 and length')
+      throw new StatusListError('position must be between 0 and length', {
+        code: 'invalid_argument',
+        context: { argument: 'position' },
+      })
     }
 
     return new FeistelStatusListIndexAllocator({ length, position, tweak }, ctx.encryptBlock)
@@ -68,7 +74,10 @@ export class FeistelStatusListIndexAllocator {
 
   async next(): Promise<number> {
     if (this.position >= this.length) {
-      throw new StatusListError('No status list indices remain')
+      throw new StatusListError('No status list indices remain', {
+        code: 'status_list_full',
+        context: { totalStatuses: this.length },
+      })
     }
 
     // Claimed before encrypting, so concurrent calls never get the same position

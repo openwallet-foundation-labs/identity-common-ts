@@ -54,7 +54,7 @@ The `fetch` of React Native without Expo does not stream the body of a response,
 
 ### Errors
 
-An `IdentityError` lists what went wrong in `issues`. A value that doesn't validate throws the validation error of its package, e.g. `DcqlValidationError`. These extend `ValidationError`, so `instanceof ValidationError` catches them from any package. `findIssue` finds an issue by its code, or one of a list of codes, and with a path only at exactly that path. Without a code, it finds any issue at the path:
+An `IdentityError` lists what went wrong in `issues`. A value that doesn't validate throws the validation error of its package, e.g. `RegistrationCertificateValidationError`. These extend `ValidationError`, so `instanceof ValidationError` catches them from any package. `findIssue` finds an issue by its code, or one of a list of codes, and with a path only at exactly that path. Without a code, it finds any issue at the path:
 
 ```typescript
 import { JoseError } from '@owf/jose'

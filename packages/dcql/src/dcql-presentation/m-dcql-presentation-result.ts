@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import { DcqlValidationError } from '../dcql-error/e-dcql.js'
+import { DcqlError } from '../dcql-error/e-base.js'
 import { runCredentialQuery } from '../dcql-parser/dcql-credential-query-result.js'
 import { getCredentialQueryById } from '../dcql-query/m-dcql-credential-query.js'
 import {
@@ -19,7 +19,7 @@ export namespace DcqlPresentationResult {
   export type Output = z.output<typeof zModel>
 
   /**
-   * @throws {DcqlValidationError} with the `issues` of the input when it is not a presentation result
+   * @throws {DcqlError} with the `issues` of the input when it is not a presentation result
    */
   export const parse = (input: Input | DcqlQueryResult): Output => {
     return parseWithIssues(zModel, input, 'DCQL presentation result')
@@ -35,7 +35,7 @@ export namespace DcqlPresentationResult {
    * presentations keep the positions of the credential, also those without `DcqlNotDisclosed`, such as an array of
    * which every element was disclosed.
    *
-   * @throws {DcqlValidationError} with the issue of a presentation that the query does not allow
+   * @throws {DcqlError} with the issue of a presentation that the query does not allow
    */
   export const fromDcqlPresentation = (
     dcqlPresentation: Record<string, DcqlCredentialPresentation | DcqlCredentialPresentation[]>,
@@ -93,14 +93,14 @@ export namespace DcqlPresentationResult {
   }
 
   /**
-   * @throws {DcqlValidationError} with the issues of the presentations that do not match their credential query, of the
+   * @throws {DcqlError} with the issues of the presentations that do not match their credential query, of the
    * required credential queries without a presentation, and of the required credential sets without a matching option.
    * A choice of the query, as credential sets, claim sets and trusted authorities, has the issues of each of its options
    * as `branches`. The paths point into the presentation the result was made from.
    */
   export const validate = (dcqlQueryResult: DcqlPresentationResult, ctx: { dcqlQuery: DcqlQuery }) => {
     if (!dcqlQueryResult.can_be_satisfied) {
-      throw new DcqlValidationError('Invalid DCQL presentation', {
+      throw new DcqlError('Invalid DCQL presentation', {
         issues: unsatisfiedIssues(dcqlQueryResult, ctx.dcqlQuery),
         sensitive: { dcqlPresentationResult: dcqlQueryResult },
       })
@@ -170,6 +170,6 @@ const unsatisfiedIssues = (result: DcqlPresentationResult, dcqlQuery: DcqlQuery)
 }
 
 const invalidPresentation = (issue: Omit<DcqlValidationIssue, 'severity'>) =>
-  new DcqlValidationError('Invalid DCQL presentation', {
+  new DcqlError('Invalid DCQL presentation', {
     issues: [{ severity: 'error', ...issue } as DcqlValidationIssue],
   })

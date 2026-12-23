@@ -1,4 +1,4 @@
-import { base64, ValidationError } from '@owf/identity-common'
+import { base64 } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
 import {
   ACTIVE_SERVICE_STATUSES,
@@ -8,11 +8,11 @@ import {
   parseTrustedList,
   ServiceStatus,
   ServiceType,
-  TrustedListParseError,
-  TrustedListValidationError,
+  TrustedListError,
   TslType,
   validateTrustedList,
 } from '../index'
+import { trustedListIssue } from './context.mjs'
 import {
   CA_CERT_SKI_HEX,
   LEGACY_SKI_HEX,
@@ -104,19 +104,18 @@ describe('parseTrustedList', () => {
   })
 
   it('rejects XML whose root is not a TrustServiceStatusList', () => {
-    expect(() => parseTrustedList('<root/>')).toThrow(TrustedListParseError)
+    expect(() => parseTrustedList('<root/>')).toThrow(trustedListIssue('invalid_format', { format: 'xml' }))
   })
 
-  it('throws the issues of a list that does not conform, as a validation error', () => {
+  it('throws a TrustedListError with the issues of a list that does not conform', () => {
     let error: unknown
     try {
       assertValidTrustedList({})
     } catch (thrown) {
       error = thrown
     }
-    expect(error).toBeInstanceOf(TrustedListValidationError)
-    expect(error).toBeInstanceOf(ValidationError)
-    expect((error as TrustedListValidationError).issues).toEqual(validateTrustedList({}).issues)
+    expect(error).toBeInstanceOf(TrustedListError)
+    expect((error as TrustedListError).issues).toEqual(validateTrustedList({}).issues)
   })
 })
 

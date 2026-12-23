@@ -16,10 +16,16 @@ export function deepMerge(source: Array<unknown> | object, target: Array<unknown
   let newTarget = target
 
   if (!isMergeableObject(source)) {
-    throw new DcqlError('source value provided to deepMerge is neither an array or object.')
+    throw new DcqlError('source value provided to deepMerge is neither an array or object.', {
+      code: 'invalid_argument',
+      context: { argument: 'source' },
+    })
   }
   if (!isMergeableObject(target)) {
-    throw new DcqlError('target value provided to deepMerge is neither an array or object.')
+    throw new DcqlError('target value provided to deepMerge is neither an array or object.', {
+      code: 'invalid_argument',
+      context: { argument: 'target' },
+    })
   }
 
   for (const [key, val] of Object.entries(source)) {
@@ -27,7 +33,10 @@ export function deepMerge(source: Array<unknown> | object, target: Array<unknown
       // Only own properties, so a claim such as `constructor` does not resolve to a member of `Object.prototype`
       const targetVal = hasOwn(newTarget, key) ? (newTarget as Record<string, unknown>)[key] : undefined
       if (targetVal !== undefined && targetVal !== DcqlNotDisclosed && !isMergeableObject(targetVal)) {
-        throw new DcqlError('target value provided to deepMerge is neither an array or object.')
+        throw new DcqlError(`target value at '${key}' provided to deepMerge is neither an array or object.`, {
+          code: 'invalid_argument',
+          context: { argument: 'target' },
+        })
       }
       const validTarget = isMergeableObject(targetVal) ? targetVal : new (Object.getPrototypeOf(val).constructor)()
       const newValue = deepMerge(val, validTarget as Array<unknown> | object)
@@ -52,7 +61,10 @@ function setValue(target: any, key: string, value: any) {
   } else if (Object.getPrototypeOf(newTarget) === Object.prototype) {
     newTarget = { ...newTarget, [key]: value }
   } else {
-    throw new DcqlError('Unsupported type for deep merge. Only primitive types or Array and Object are supported')
+    throw new DcqlError('Unsupported type for deep merge. Only primitive types or Array and Object are supported', {
+      code: 'invalid_argument',
+      context: { argument: 'target' },
+    })
   }
 
   return newTarget

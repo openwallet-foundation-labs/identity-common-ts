@@ -1,7 +1,7 @@
 import assert from 'node:assert'
 import { IdentityError } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { DcqlValidationError } from '../../dcql-error/e-dcql.js'
+import { DcqlError } from '../../dcql-error/e-base.js'
 import { DcqlPresentationResult } from '../../dcql-presentation/m-dcql-presentation-result.js'
 import { DcqlCredentialQuery } from '../../dcql-query/m-dcql-credential-query.js'
 import { DcqlQuery } from '../../dcql-query/m-dcql-query.js'
@@ -1162,7 +1162,7 @@ describe('dcql-query', () => {
     expect(presentationQueryResult.can_be_satisfied).toBe(false)
   })
 
-  it('throws a DcqlValidationError with the issues of an invalid query', (_t) => {
+  it('throws a DcqlError with the issues of an invalid query', (_t) => {
     const parse = () =>
       DcqlQuery.parse({
         credentials: [
@@ -1177,7 +1177,7 @@ describe('dcql-query', () => {
         ],
       } as never)
 
-    expect(parse).toThrow(DcqlValidationError)
+    expect(parse).toThrow(DcqlError)
     expect(parse).toThrow(IdentityError)
     expect(parse).toThrow(
       expect.objectContaining({
@@ -1579,7 +1579,7 @@ describe('dcql-query with a format that is not supported', () => {
     try {
       DcqlQuery.parse({ credentials: [credentialQuery] } as DcqlQuery.Input)
     } catch (error) {
-      assert(error instanceof DcqlValidationError)
+      assert(error instanceof DcqlError)
       return error.issues.map(({ code, path }) => ({ code, path: path.slice(2) }))
     }
     return []

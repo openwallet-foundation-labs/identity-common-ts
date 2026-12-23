@@ -14,7 +14,10 @@ export function parseCertificateChain(pem: string): string[] {
   }
 
   if (certs.length === 0) {
-    throw new CryptoError('No valid certificates found in PEM string')
+    throw new CryptoError('No valid certificates found in PEM string', {
+      code: 'invalid_format',
+      context: { format: 'pem' },
+    })
   }
 
   return certs
@@ -32,7 +35,7 @@ export function pemToDer(pem: string): string {
   const block = findPemBlock(pem)
 
   if (!block) {
-    throw new CryptoError('No valid PEM block found')
+    throw new CryptoError('No valid PEM block found', { code: 'invalid_format', context: { format: 'pem' } })
   }
 
   return block.content.replace(/\s/g, '')
@@ -48,7 +51,10 @@ export function parseCertificate(pem: string): string {
   const block = findPemBlock(pem, 'CERTIFICATE')
 
   if (!block) {
-    throw new CryptoError('No valid certificate found in PEM string')
+    throw new CryptoError('No valid certificate found in PEM string', {
+      code: 'invalid_format',
+      context: { format: 'pem' },
+    })
   }
 
   return block.content.replace(/\s/g, '')

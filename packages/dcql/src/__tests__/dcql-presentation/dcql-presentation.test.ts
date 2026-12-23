@@ -1,5 +1,5 @@
 import { assert, describe, expect, test } from 'vitest'
-import { DcqlValidationError } from '../../dcql-error'
+import { DcqlError } from '../../dcql-error'
 import { DcqlPresentation } from '../../dcql-presentation/m-dcql-presentation'
 import { DcqlPresentationResult } from '../../dcql-presentation/m-dcql-presentation-result'
 import { DcqlQuery } from '../../dcql-query'
@@ -1044,7 +1044,7 @@ describe('DCQL presentation with a DCQL query', () => {
     const fromDcqlPresentation = () =>
       DcqlPresentationResult.fromDcqlPresentation({ photo_id: [pidPresentation] }, { dcqlQuery })
 
-    expect(fromDcqlPresentation).toThrow(DcqlValidationError)
+    expect(fromDcqlPresentation).toThrow(DcqlError)
     expect(fromDcqlPresentation).toThrow(
       expect.objectContaining({
         issues: [
@@ -1145,7 +1145,7 @@ describe('DCQL presentation with a DCQL query', () => {
         ],
       })
     )
-    expect(validate({ pid: [pidPresentation] })).toThrow(DcqlValidationError)
+    expect(validate({ pid: [pidPresentation] })).toThrow(DcqlError)
     expect(validate({ pid: [pidPresentation] })).toThrow(
       expect.objectContaining({ issues: [expect.objectContaining({ code: 'missing_value', path: ['mdl'] })] })
     )
@@ -1336,7 +1336,7 @@ describe('DCQL presentation with a DCQL query', () => {
   test('parse reports a vp_token that is not JSON', () => {
     const parse = () => DcqlPresentation.parse('{', { dcqlQuery })
 
-    expect(parse).toThrow(DcqlValidationError)
+    expect(parse).toThrow(DcqlError)
     expect(parse).toThrow(
       expect.objectContaining({
         issues: [expect.objectContaining({ code: 'invalid_format', path: [], context: { format: 'json' } })],
@@ -1617,7 +1617,7 @@ describe('DCQL presentation with a claims path that selects an array element by 
       DcqlPresentationResult.validate(result, { dcqlQuery })
       expect.unreachable()
     } catch (error) {
-      assert(error instanceof DcqlValidationError)
+      assert(error instanceof DcqlError)
       expect(error.issues).toMatchObject([{ path: ['pid', 0, 'claims', ...path] }])
     }
   })
@@ -1708,7 +1708,7 @@ describe('DCQL presentation for a credential query with a format that is not sup
       const result = DcqlPresentationResult.fromDcqlPresentation(presentations, { dcqlQuery })
       expect(result.can_be_satisfied).toBe(false)
       expect(result.credential_matches.zk.success).toBe(false)
-      expect(() => DcqlPresentationResult.validate(result, { dcqlQuery })).toThrow(DcqlValidationError)
+      expect(() => DcqlPresentationResult.validate(result, { dcqlQuery })).toThrow(DcqlError)
     }
 
     const result = DcqlPresentationResult.fromDcqlPresentation({ zk, mdl }, { dcqlQuery })

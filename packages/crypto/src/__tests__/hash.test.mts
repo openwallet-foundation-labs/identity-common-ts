@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { hasher, integrity, sha256, sha384, sha512 } from '../hash'
+import { cryptoIssue } from './context'
 
 describe('hash', () => {
   describe('sha256', () => {
@@ -82,7 +83,7 @@ describe('hash', () => {
     })
 
     it('should throw for unsupported algorithm', () => {
-      expect(() => hasher('hello', 'md5')).toThrow('Unsupported algorithm: md5')
+      expect(() => hasher('hello', 'md5')).toThrow(cryptoIssue('unsupported'))
     })
   })
 

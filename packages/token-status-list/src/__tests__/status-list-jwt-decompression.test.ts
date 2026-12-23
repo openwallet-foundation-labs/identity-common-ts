@@ -1,11 +1,11 @@
 import { base64url } from '@owf/identity-common'
-import { JoseError } from '@owf/jose'
 import { deflate } from 'pako'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StatusList } from '../status-list'
+import { StatusListError } from '../status-list-error'
 import { decodeStatusListJwt, verifyStatusListJwt } from '../status-list-jwt'
 import { StatusType } from '../types'
-import { claimIssue, joseIssue, statusListIssue, verifyJws } from './context'
+import { claimIssue, joseFailure, statusListIssue, verifyJws } from './context'
 import {
   notCompressedLst,
   now,
@@ -31,8 +31,8 @@ describe('verifyStatusListJwt', () => {
       await signStatusListToken({ status_list: { bits: 1, lst: notCompressedLst } })
     )
 
-    await expect(verifyStatusListJwt({ jwt, uri, now, verifyJwsCallback: verifyJws })).rejects.toThrow(
-      joseIssue('invalid_signature')
+    await expect(verifyStatusListJwt({ jwt, uri, now, verifyJwsCallback: verifyJws })).rejects.toEqual(
+      joseFailure('invalid_signature')
     )
   })
 
@@ -40,8 +40,8 @@ describe('verifyStatusListJwt', () => {
     const decompress = vi.spyOn(StatusList, 'decompressStatusListFromBytes')
     const jwt = await withInvalidSignature(await signStatusListToken({ status_list: { bits: 1, lst: largeListLst } }))
 
-    await expect(verifyStatusListJwt({ jwt, uri, now, verifyJwsCallback: verifyJws })).rejects.toThrow(
-      joseIssue('invalid_signature')
+    await expect(verifyStatusListJwt({ jwt, uri, now, verifyJwsCallback: verifyJws })).rejects.toEqual(
+      joseFailure('invalid_signature')
     )
     expect(decompress).not.toHaveBeenCalled()
   })
@@ -52,8 +52,8 @@ describe('verifyStatusListJwt', () => {
       await withInvalidSignature(await signStatusListToken({ status_list: { bits: 1, lst: notCompressedLst } }))
     )
 
-    await expect(verifyStatusListJwt({ jwt: decoded, uri, now, verifyJwsCallback: verifyJws })).rejects.toThrow(
-      joseIssue('invalid_signature')
+    await expect(verifyStatusListJwt({ jwt: decoded, uri, now, verifyJwsCallback: verifyJws })).rejects.toEqual(
+      joseFailure('invalid_signature')
     )
   })
 
@@ -67,7 +67,7 @@ describe('verifyStatusListJwt', () => {
       verifyJwsCallback: verifyJws,
     })
 
-    await expect(verification).rejects.toThrow(JoseError)
+    await expect(verification).rejects.toThrow(StatusListError)
     await expect(verification).rejects.toEqual(claimIssue('sub', 'claim_value_mismatch'))
   })
 
@@ -76,7 +76,7 @@ describe('verifyStatusListJwt', () => {
 
     const verification = verifyStatusListJwt({ jwt, uri, now, verifyJwsCallback: verifyJws })
 
-    await expect(verification).rejects.toThrow(JoseError)
+    await expect(verification).rejects.toThrow(StatusListError)
     await expect(verification).rejects.toThrow('- typ: ')
   })
 

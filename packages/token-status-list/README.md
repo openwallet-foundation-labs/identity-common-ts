@@ -198,15 +198,15 @@ statusList.getStatus(42) // 1
 
 An `lst` must be one stream in the ZLIB format (Token Status List § 4.1): gzip, raw DEFLATE and bytes after the end of the stream are rejected. Decompressing stops at `maxDecompressedBytes`, 16 MiB by default, which is 2^27 statuses at 1 bit per status. `verifyStatusListJwt`, `decodeStatusListJwt`, `StatusList.decompressStatusListFromBytes` and the `verify` and `verifyStatus` of a `StatusListCwt` take it as an option. A decompressed list reads and sets each status in its bytes, so it takes no more memory than its decompressed size. Its `statusList` is a copy of the statuses as an array, made on every read, which takes about 8 bytes per status, so read a status with `getStatus` instead. Change a status with `setStatus`: changing the copy does not change the list.
 
-A status that is not Valid, an `idx` outside the list and an `lst` that cannot be decompressed throw a `StatusListValidationError`. Check the `code` of its issue, one of `STATUS_LIST_VALIDATION_CODES`. `verify` of a `StatusListCwt` throws the same.
+A token that is not a Status List Token or whose signature or claims don't verify, a status that is not Valid, an `idx` outside the list and an `lst` that cannot be decompressed throw a `StatusListError`, in JWT and CWT format alike. So does signing a token whose header or payload is not valid. Check the `code` of its issue: one of `STATUS_LIST_VALIDATION_CODES`, or a shared code such as `invalid_signature`, or `claim_value_mismatch` for a `sub` that is not the `uri`. The error of `@owf/jose` or `@owf/cose` it reports is its `cause`.
 
 ```typescript
-import { StatusListValidationError } from '@owf/token-status-list'
+import { StatusListError } from '@owf/token-status-list'
 
 try {
   await verifyStatusListJwt({ jwt, uri: 'https://issuer.example/statuslists/1', idx: 42, verifyJwsCallback })
 } catch (error) {
-  if (!(error instanceof StatusListValidationError)) throw error
+  if (!(error instanceof StatusListError)) throw error
   const notValid = error.findIssue('status_not_valid')
   if (notValid) notValid.context.status // 1, the token is revoked
 }
@@ -294,13 +294,12 @@ them. Callers that need the original logical length must preserve it separately.
 | `FeistelStatusListIndexAllocator` | FF1 allocator class with async `next()`, `remaining()`, and `getState()` |
 | `FeistelStatusListIndexAllocatorState` | Restorable FF1 allocator state type |
 | `EncryptBlock` | Type of the `encryptBlock` callback: AES on one 16-byte block |
-| `StatusListError` | Error class thrown by status-list operations |
-| `StatusListValidationError` | Thrown when a status list cannot be decompressed, or does not give a Referenced Token a Valid status |
-| `STATUS_LIST_VALIDATION_CODES` | Its issue codes: `invalid_status_list`, `index_out_of_range` (`{ idx, totalStatuses }`) and `status_not_valid` (`{ idx, status }`) |
+| `StatusListError` | Error class thrown by status-list operations, e.g. when a Status List Token does not validate or cannot be fetched (`fetch_failed`) |
+| `STATUS_LIST_VALIDATION_CODES` | Its issue codes: `invalid_status_list`, `index_out_of_range` (`{ idx, totalStatuses }`), `status_not_valid` (`{ idx, status }`) and `status_list_full` (`{ totalStatuses }`) for an index allocator without indices left. An argument that can't be used is `invalid_argument` |
 | `StatusType` | Enum of the status values: `Valid`, `Invalid`, `Suspended`, … |
 | `StatusListMediaTypes` | MIME types for JWT and CWT status list tokens |
 | `BitsPerStatus` | Type: `1 \| 2 \| 4 \| 8` |
-| `fetchStatusList` | Fetch a Status List Token in JWT or CWT format by its uri, with a `customFetcher` and `fetchLimits` (see `@owf/identity-common`). The response is at most 16 MiB by default |
+| `fetchStatusList` | Fetch a Status List Token in JWT or CWT format by its uri, with a `customFetcher` and `fetchLimits` (see `@owf/identity-common`). The response is at most 16 MiB by default. A failed fetch has a `fetch_failed` issue |
 
 ### JWT Transport
 
@@ -314,7 +313,7 @@ them. Callers that need the original logical length must preserve it separately.
 | `zReferencedTokenJwtPayload` / `zStatusClaim` / `zStatusListReference` | Schemas for a Referenced Token, its `status` claim and the `status_list` reference in it |
 | `JWT_STATUS_LIST_TYPE` | `"statuslist+jwt"` |
 | `JwtClaimNames` | Claim name constants |
-| `JoseError` | The error of `@owf/jose` that signing, decoding and verifying a Status List Token in JWT format raise. The code of its issue says what failed, e.g. `invalid_signature` for a signature that does not verify |
+| `JoseError` | The `@owf/jose` error that is the `cause` of a `StatusListError` for a Status List Token in JWT format, e.g. with `invalid_signature` for a signature that does not verify |
 
 ### CWT Transport
 

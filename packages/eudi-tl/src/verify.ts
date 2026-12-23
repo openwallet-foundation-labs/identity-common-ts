@@ -2,7 +2,8 @@ import { base64, compareBytes } from '@owf/identity-common'
 import { DOMParser, XMLSerializer, type Document as XmlDocument, type Element as XmlElement } from '@xmldom/xmldom'
 import * as xadesjs from 'xadesjs'
 import * as xpath from 'xpath'
-import { TrustedListSignatureError } from './trusted-list-error'
+import { parseXml } from './parse'
+import { TrustedListError } from './trusted-list-error'
 
 const XMLDSIG_NS = 'http://www.w3.org/2000/09/xmldsig#'
 const TSL_NS = 'http://uri.etsi.org/02231/v2#'
@@ -31,6 +32,10 @@ function elementsWithId(doc: XmlDocument, id: string): XmlElement[] {
   )
 }
 
+/** A signature that does not follow the profile of ETSI TS 119 612 */
+const profileError = (message: string) =>
+  new TrustedListError(message, { code: 'invalid_format', context: { format: 'ETSI TS 119 612' } })
+
 /**
  * Check the signature against the profile of ETSI TS 119 612 before xmldsigjs verifies it.
  *
@@ -53,13 +58,13 @@ function assertSignatureProfile(doc: XmlDocument, signature: XmlElement): void {
     root.localName !== 'TrustServiceStatusList' ||
     doc.getElementsByTagNameNS(TSL_NS, 'TrustServiceStatusList').length !== 1
   ) {
-    throw new TrustedListSignatureError('The trusted list must be the root and the only TrustServiceStatusList')
+    throw profileError('The trusted list must be the root and the only TrustServiceStatusList')
   }
 
   for (const method of Array.from(signature.getElementsByTagNameNS(XMLDSIG_NS, 'CanonicalizationMethod'))) {
     const algorithm = method.getAttribute('Algorithm') ?? ''
     if (!CANONICALIZATIONS.has(algorithm)) {
-      throw new TrustedListSignatureError(
+      throw profileError(
         `Trusted list signature uses the canonicalization ${JSON.stringify(algorithm)}, which is not allowed`
       )
     }
@@ -67,9 +72,7 @@ function assertSignatureProfile(doc: XmlDocument, signature: XmlElement): void {
   for (const transform of Array.from(signature.getElementsByTagNameNS(XMLDSIG_NS, 'Transform'))) {
     const algorithm = transform.getAttribute('Algorithm') ?? ''
     if (!TRANSFORMS.has(algorithm)) {
-      throw new TrustedListSignatureError(
-        `Trusted list signature uses the transform ${JSON.stringify(algorithm)}, which is not allowed`
-      )
+      throw profileError(`Trusted list signature uses the transform ${JSON.stringify(algorithm)}, which is not allowed`)
     }
   }
 
@@ -79,7 +82,7 @@ function assertSignatureProfile(doc: XmlDocument, signature: XmlElement): void {
   )
   const references = Array.from(signedInfo?.getElementsByTagNameNS(XMLDSIG_NS, 'Reference') ?? [])
   if (references.length > 2) {
-    throw new TrustedListSignatureError('Trusted list signature has more than two references')
+    throw profileError('Trusted list signature has more than two references')
   }
   const rootId = root.getAttribute('Id')
   let referencesList = false
@@ -91,14 +94,14 @@ function assertSignatureProfile(doc: XmlDocument, signature: XmlElement): void {
       algorithms.filter((algorithm) => algorithm === ENVELOPED_SIGNATURE).length > 1 ||
       algorithms.filter((algorithm) => algorithm && CANONICALIZATIONS.has(algorithm)).length > 1
     ) {
-      throw new TrustedListSignatureError(
+      throw profileError(
         'Trusted list signature applies the enveloped-signature transform or a canonicalization twice to a reference'
       )
     }
 
     const uri = reference.getAttribute('URI')
     if (uri === '' || (rootId && uri === `#${rootId}` && elementsWithId(doc, rootId).length === 1)) {
-      if (referencesList) throw new TrustedListSignatureError('Trusted list signature references the list twice')
+      if (referencesList) throw profileError('Trusted list signature references the list twice')
       referencesList = true
       continue
     }
@@ -107,13 +110,13 @@ function assertSignatureProfile(doc: XmlDocument, signature: XmlElement): void {
         ? elementsWithId(doc, uri.slice(1))
         : []
     if (targets.length !== 1 || targets[0].namespaceURI !== XADES_NS || targets[0].localName !== 'SignedProperties') {
-      throw new TrustedListSignatureError(
+      throw profileError(
         `Trusted list signature references ${JSON.stringify(uri)}, which is neither the list nor its signed properties`
       )
     }
   }
   if (!referencesList) {
-    throw new TrustedListSignatureError('Trusted list signature does not reference the list')
+    throw profileError('Trusted list signature does not reference the list')
   }
 }
 
@@ -217,11 +220,13 @@ class SignerCertificateSignedXml extends xadesjs.SignedXml {
 
 /**
  * Verify the enveloped XAdES/XMLDSig signature of an ETSI TS 119 612 Trusted
- * List. Throws {@link TrustedListSignatureError} when the signature is
- * missing, invalid, not the only `ds:Signature` of the list, uses a transform
- * other than the enveloped signature and canonicalization, does not reference
- * the list itself, or (with `trustAnchors`) is not verified by the key of a
- * pinned scheme operator certificate.
+ * List. Throws a {@link TrustedListError} when the signature is missing
+ * (`missing_value`), not the only `ds:Signature` of the list, not well-formed,
+ * uses a transform other than the enveloped signature and canonicalization or
+ * does not reference the list itself (`invalid_format`), is invalid (`invalid_signature`), has no
+ * signer certificate (`key_not_found`), when `trustAnchors` is empty
+ * (`invalid_argument`), or (with `trustAnchors`) is not verified by the key of a
+ * pinned scheme operator certificate (`untrusted_signer`).
  *
  * Verified against a standard eIDAS national trusted list (RSA-SHA512,
  * exclusive C14N, XAdES SignedProperties).
@@ -237,35 +242,55 @@ export async function verifyTrustedListSignature(
 
   const { trustAnchors } = options
   if (trustAnchors?.length === 0) {
-    throw new TrustedListSignatureError('No trust anchors are configured, so no signer certificate can be trusted')
+    throw new TrustedListError('No trust anchors are configured, so no signer certificate can be trusted', {
+      code: 'invalid_argument',
+      context: { argument: 'trustAnchors' },
+    })
   }
 
-  const doc = new DOMParser().parseFromString(xml, 'application/xml')
+  const doc = parseXml(xml)
   const signatures = doc.getElementsByTagNameNS(XMLDSIG_NS, 'Signature')
   if (signatures.length === 0) {
-    throw new TrustedListSignatureError('No ds:Signature found in the trusted list')
+    throw new TrustedListError('No ds:Signature found in the trusted list', {
+      code: 'missing_value',
+      context: { expected: 'ds:Signature' },
+    })
   }
   // ETSI TS 119 612 clause 5.7.1: one enveloped signature. The enveloped-signature transform leaves out every
   // ds:Signature child of the root, so the content of another one would not be signed.
   if (signatures.length > 1 || signatures[0].parentNode !== doc.documentElement) {
-    throw new TrustedListSignatureError('The trusted list must have exactly one ds:Signature, as a child of its root')
+    throw new TrustedListError('The trusted list must have exactly one ds:Signature, as a child of its root', {
+      code: 'invalid_format',
+      context: { format: 'ETSI TS 119 612' },
+    })
   }
   assertSignatureProfile(doc, signatures[0])
 
   // xadesjs is typed against the lib.dom DOM; @xmldom implements the same
   // shape at runtime, so bridge the two nominal types at this boundary only.
   const signedXml = new SignerCertificateSignedXml(doc as unknown as Document)
-  signedXml.LoadXml(signatures[0] as unknown as Element)
+  try {
+    signedXml.LoadXml(signatures[0] as unknown as Element)
+  } catch (error) {
+    // LoadXml only reads the signature element, so anything it throws is a signature that is not well-formed
+    throw new TrustedListError('Unable to verify the trusted list signature', {
+      code: 'invalid_format',
+      context: { format: 'xmldsig' },
+      cause: error,
+    })
+  }
 
   const certificates = signedXml.keyInfoCertificates()
   if (certificates.length === 0) {
-    throw new TrustedListSignatureError('Trusted list signature has no X509Certificate in KeyInfo')
+    throw new TrustedListError('Trusted list signature has no X509Certificate in KeyInfo', { code: 'key_not_found' })
   }
   const candidates = trustAnchors
     ? certificates.filter((certificate) => trustAnchors.some((anchor) => compareBytes(anchor, certificate.GetRaw())))
     : certificates.slice(0, 1)
   if (candidates.length === 0) {
-    throw new TrustedListSignatureError('Trusted list signer certificate is not among the configured trust anchors')
+    throw new TrustedListError('Trusted list signer certificate is not among the configured trust anchors', {
+      code: 'untrusted_signer',
+    })
   }
 
   for (const candidate of candidates) {
@@ -274,13 +299,13 @@ export async function verifyTrustedListSignature(
     try {
       valid = await signedXml.Verify()
     } catch (error) {
-      throw new TrustedListSignatureError(
+      throw new TrustedListError(
         `Trusted list signature could not be verified: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error }
+        { code: 'invalid_signature', cause: error }
       )
     }
     if (valid) return { signerCertificateBase64: base64.encode(candidate.GetRaw()) }
   }
 
-  throw new TrustedListSignatureError('Trusted list signature is invalid')
+  throw new TrustedListError('Trusted list signature is invalid', { code: 'invalid_signature' })
 }
