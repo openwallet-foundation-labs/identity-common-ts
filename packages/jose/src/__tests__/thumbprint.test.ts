@@ -43,6 +43,17 @@ const ecJwk = { kty: 'EC', crv: 'P-256', x: ecX, y: ecY, use: 'enc', kid: '1' }
 // A symmetric key of RFC 7517 Appendix A.3
 const octJwk = { kty: 'oct', alg: 'A128KW', k: 'GawgguFyGrWKav7AX4VKUg' }
 
+// The ML-DSA-44 key of RFC 9964 Appendix A.1, whose kid is its thumbprint (RFC 9964 Section 6)
+const akpJwk = {
+  kid: 'T4xl70S7MT6Zeq6r9V9fPJGVn76wfnXJ21-gyo0Gu6o',
+  kty: 'AKP',
+  alg: 'ML-DSA-44',
+  pub: 'unH59k4RuutY-pxvu24U5h8YZD2rSVtHU5qRZsoBmBMcRPgmu9VuNOVdteXi1zNIXjnqJg_GAAxepLqA00Vc3lO0bzRIKu39VFD8Lhuk8l0V-cFEJC-zm7UihxiQMMUEmOFxe3x1ixkKZ0jqmqP3rKryx8tSbtcXyfea64QhT6XNje2SoMP6FViBDxLHBQo2dwjRls0k5a-XSQSu2OTOiHLoaWsLe8pQ5FLNfTDqmkrawDEdZyxr3oSWJAsHQxRjcIiVzZuvwxYy1zl2STiP2vy_fTBaPemkleynQzqPg7oPCyXEE8bjnJbrfWkbNNN8438e6tHPIX4l7zTuzz98YPhLjt_d6EBdT4MldsYe-Y4KLyjaGHcAlTkk9oa5RhRwW89T0z_t1DSO3dvfKLUGXh8gd1BD6Fz5MfgpF5NjoafnQEqDjsAAhrCXY4b-Y3yYJEdX4_dp3dRGdHG_rWcPmgX4JG7lCnser4f8QGnDriqiAzJYEXeS8LzUngg_0bx0lqv_KcyU5IaLISFO0xZSU5mmEPvdSoDnyAcV8pV44qhLtAvd29n0ehG259oRihtljTWeiu9V60a1N2tbZVl5mEqSK-6_xZvNYA1TCdzNctvweH24unV7U3wer9XA9Q6kvJWDVJ4oKaQsKMrCSMlteBJMRxWbGK7ddUq6F7GdQw-3j2M-qdJvVKm9UPjY9rc1lPgol25-oJxTu7nxGlbJUH-4m5pevAN6NyZ6lfhbjWTKlxkrEKZvQXs_Yf6cpXEwpI_ZJeriq1UC1XHIpRkDwdOY9MH3an4RdDl2r9vGl_IwlKPNdh_5aF3jLgn7PCit1FNJAwC8fIncAXgAlgcXIpRXdfJk4bBiO89GGccSyDh2EgXYdpG3XvNgGWy7npuSoNTE7WIyblAk13UQuO4sdCbMIuriCdyfE73mvwj15xgb07RZRQtFGlFTmnFcIdZ90zDrWXDbANntv7KCKwNvoTuv64bY3HiGbj-NQ-U9eMylWVpvr4hrXcES8c9K3PqHWADZC0iIOvlzFv4VBoc_wVflcOrL_SIoaNFCNBAZZq-2v5lAgpJTqVOtqJ_HVraoSfcKy5g45p-qULunXj6Jwq21fobQiKubBKKOZwcJFyJD7F4ACKXOrz-HIvSHMCWW_9dVrRuCpJw0s0aVFbRqopDNhu446nqb4_EDYQM1tTHMozPd_jKxRRD0sH75X8ZoToxFSpLBDbtdWcenxj-zBf6IGWfZnmaetjKEBYJWC7QDQx1A91pJVJCEgieCkoIfTqkeQuePpIyu48g2FG3P1zjRF-kumhUTfSjo5qS0YiZQy0E1BMs6M11EvuxXRsHClLHoy5nLYI2Sj4zjVjYyxSHyPRPGGo9hwB34yWxzYNtPPGiqXS_dNCpi_zRZwRY4lCGrQ-hYTEWIK1Dm5OlttvC4_eiQ1dv63NiGkLRJ5kJA3bICN0fzCDY-MBqnd1cWn8YVBijVkgtaoascjL9EywDgJdeHnXK0eeOvUxHHhXJVkNqcibn8O4RQdpVU60TSA-uiu675ytIjcBHC6kTv8A8pmkj_4oypPd-F92YIJC741swkYQoeIHj8rE-ThcMUkF7KqC5VORbZTRp8HsZSqgiJcIPaouuxd1-8Rxrid3fXkE6p8bkrysPYoxWEJgh7ZFsRCPDWX-yTeJwFN0PKFP1j0F6YtlLfK5wv-c4F8ZQHA_-yc_gODicy7KmWDZgbTP07e7gEWzw4MFRrndjbDQ',
+}
+
+// A key type that no specification names thumbprint members for
+const unknownJwk = { kty: 'example', x: 'eA' }
+
 describe('calculateJwkThumbprint', () => {
   it('matches the RFC 7638 example for the members of the RSA key in another order', async () => {
     expect(await thumbprint({ n: rsaModulus, kid: '2011-04-29', e: 'AQAB', alg: 'RS256', kty: 'RSA' })).toBe(
@@ -70,6 +81,11 @@ describe('calculateJwkThumbprint', () => {
     expect(await thumbprint(reordered)).toBe(await thumbprintOf(`{"crv":"P-256","kty":"EC","x":"${ecX}","y":"${ecY}"}`))
   })
 
+  it('matches the RFC 9964 example for an ML-DSA-44 key, with or without its priv', async () => {
+    expect(await thumbprint(akpJwk)).toBe(akpJwk.kid)
+    expect(await thumbprint({ ...akpJwk, priv: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' })).toBe(akpJwk.kid)
+  })
+
   it('hashes exactly k and kty of a symmetric key', async () => {
     expect(await thumbprint(octJwk)).toBe(await thumbprintOf('{"k":"GawgguFyGrWKav7AX4VKUg","kty":"oct"}'))
   })
@@ -85,13 +101,19 @@ describe('calculateJwkThumbprint', () => {
     ['OKP', ed25519PublicJwk],
     ['RSA', { kty: 'RSA', n: rsaModulus, e: 'AQAB' }],
     ['oct', octJwk],
+    ['AKP', akpJwk],
   ])('agrees with an independent JOSE implementation for an %s key', async (_kty, jwk) => {
     expect(await thumbprint(jwk)).toBe(await referenceJose.calculateJwkThumbprint(jwk as referenceJose.JWK, 'sha256'))
   })
 
   it('rejects a key type for which no thumbprint members are defined', async () => {
-    // An ML-DSA key, whose key type this package does not know
-    await expect(thumbprint({ kty: 'AKP', alg: 'ML-DSA-44', pub: 'cHVibGlj' })).rejects.toThrow(
+    await expect(thumbprint(unknownJwk)).rejects.toThrow(
+      joseError(JoseValidationError, 'Unable to calculate the thumbprint of the jwk')
+    )
+  })
+
+  it('rejects an AKP key without alg', async () => {
+    await expect(thumbprint({ kty: 'AKP', pub: akpJwk.pub })).rejects.toThrow(
       joseError(JoseValidationError, 'Unable to calculate the thumbprint of the jwk')
     )
   })
@@ -128,6 +150,12 @@ describe('isJwkInSet', () => {
     expect(await isJwkInSet({ jwk: { kty: 'RSA', n: rsaModulus, e: 'AQAB' }, jwks, hashCallback })).toBe(true)
   })
 
+  it('finds an AKP key in a set without its kid', async () => {
+    const { kid: _kid, ...withoutKid } = akpJwk
+
+    expect(await isJwkInSet({ jwk: akpJwk, jwks: [ecJwk, withoutKid], hashCallback })).toBe(true)
+  })
+
   it('finds a public key in a set holding its private key', async () => {
     expect(await isJwkInSet({ jwk: ed25519PublicJwk, jwks: [ed25519PrivateJwk], hashCallback })).toBe(true)
   })
@@ -150,19 +178,16 @@ describe('isJwkInSet', () => {
  * can. Whether the key is found must not depend on whether such a key comes before or after it.
  */
 describe('isJwkInSet with a set that holds a key without a thumbprint', () => {
-  // An ML-DSA key: RFC 7638 names no thumbprint members for its key type
-  const mlDsaJwk = { kty: 'AKP', alg: 'ML-DSA-44', pub: 'cHVibGlj' }
-
   it('finds a key that comes after a key type without thumbprint members', async () => {
-    expect(await isJwkInSet({ jwk: ecJwk, jwks: [mlDsaJwk, ecJwk], hashCallback })).toBe(true)
+    expect(await isJwkInSet({ jwk: ecJwk, jwks: [unknownJwk, ecJwk], hashCallback })).toBe(true)
   })
 
   it('finds a key that comes before a key type without thumbprint members', async () => {
-    expect(await isJwkInSet({ jwk: ecJwk, jwks: [ecJwk, mlDsaJwk], hashCallback })).toBe(true)
+    expect(await isJwkInSet({ jwk: ecJwk, jwks: [ecJwk, unknownJwk], hashCallback })).toBe(true)
   })
 
   it('does not find a key in a set that only holds a key type without thumbprint members', async () => {
-    expect(await isJwkInSet({ jwk: ecJwk, jwks: [mlDsaJwk], hashCallback })).toBe(false)
+    expect(await isJwkInSet({ jwk: ecJwk, jwks: [unknownJwk], hashCallback })).toBe(false)
   })
 
   it('finds a key that comes after a key missing a member the thumbprint is computed over', async () => {
@@ -172,7 +197,7 @@ describe('isJwkInSet with a set that holds a key without a thumbprint', () => {
   })
 
   it('rejects a key to look for whose key type has no thumbprint members, whatever the set holds', async () => {
-    await expect(isJwkInSet({ jwk: mlDsaJwk, jwks: [mlDsaJwk], hashCallback })).rejects.toThrow(
+    await expect(isJwkInSet({ jwk: unknownJwk, jwks: [unknownJwk], hashCallback })).rejects.toThrow(
       joseError(JoseValidationError, 'Unable to calculate the thumbprint of the jwk')
     )
   })
