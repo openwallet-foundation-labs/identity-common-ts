@@ -1,3 +1,4 @@
+import { zNonEmptyString } from '@owf/identity-common'
 import { z } from 'zod'
 import { DcqlCredentialTrustedAuthority } from './dcql-query/m-dcql-trusted-authorities.js'
 import { zClaimsRecord } from './u-dcql.js'
@@ -42,7 +43,7 @@ export namespace DcqlSdJwtVcCredential {
      * Other types of the credential, from its `aka_vcts` claim (SD-JWT VC draft -28 Section 2.2.2.2) or added by the
      * caller, e.g. the types its type metadata extends. The `vct_values` of a query match the `vct` or one of these.
      */
-    aka_vcts: z.array(z.string()).optional(),
+    aka_vcts: z.array(zNonEmptyString).optional(),
     claims: zClaims,
   })
   export type Model = { Input: z.input<typeof zModel>; Output: z.output<typeof zModel> }
