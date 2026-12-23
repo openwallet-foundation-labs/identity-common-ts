@@ -1,6 +1,8 @@
 // biome-ignore-all lint: @biomejs/biome seems to change the `new this(...)` calls into `new CborStructure(...)` which seems to cause a bug for this specific use case. We cannot alias to `thiz` or disable a specific rule
 
 import { z } from 'zod'
+import { customInspectSymbol, inspectAsJson, toLoggable } from '../utils/loggable'
+import { TypedMap } from '../utils/typed-map'
 import {
   decodeStructureWithErrorHandling,
   encodeStructureWithErrorHandling,
@@ -58,6 +60,20 @@ export class CborStructure<EncodedStructure = unknown, DecodedStructure = Encode
     }
 
     return encodeStructureWithErrorHandling(this.constructor.name, encodingSchema, this.structure) as EncodedStructure
+  }
+
+  /**
+   * The structure in a short form for logging, in which byte strings are truncated. It is not an
+   * encoding of the structure, use {@link encode} for that.
+   */
+  public toJSON(): unknown {
+    return toLoggable(this.structure instanceof TypedMap ? this.structure.toMap() : this.structure)
+  }
+
+  public [customInspectSymbol](
+    ...args: [depth: number, options: object, inspect: (value: unknown, options: object) => string]
+  ): string {
+    return inspectAsJson(this, ...args)
   }
 
   /**

@@ -1,6 +1,7 @@
 import { addValidationIssue, bytesToString, concatBytes, stringToBytes } from '@owf/identity-common'
 import { z } from 'zod'
 import { CborStructure } from '../../cbor'
+import { toLoggable } from '../../utils/loggable'
 import { type AnyTypedMap, extendTypedMapEntries, keyLabel, TypedMap, typedMap } from '../../utils/typed-map'
 import { zUint8Array } from '../../utils/zod'
 import {
@@ -350,6 +351,18 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
   /** The private key of an AKP key, which is the 32 byte seed for ML-DSA (RFC 9964) */
   public get priv() {
     return this.akpKey?.get(AkpKeyParameter.Priv)
+  }
+
+  /**
+   * The parameters of the key for logging, by name. Private key material is redacted, and parameters
+   * this class does not know are left out, as they may be private too.
+   */
+  public override toJSON(): unknown {
+    const { keyType, keyId, algorithm, keyOps, baseIv, curve, x, y, pub } = this
+    const [d, k, priv] = [this.d, this.k, this.priv].map((value) => (value ? '[redacted]' : undefined))
+    const parameters = { keyType, keyId, algorithm, keyOps, baseIv, curve, x, y, pub, d, k, priv }
+
+    return toLoggable(new Map(Object.entries(parameters).filter(([, value]) => value !== undefined)))
   }
 
   public static create(options: CoseKeyOptions) {
