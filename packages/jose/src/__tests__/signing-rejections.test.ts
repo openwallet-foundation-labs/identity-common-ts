@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import z from 'zod'
 import type { SignJwsCallback } from '../callbacks'
-import { JoseInvalidArgumentError, JoseNotSupportedError, JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import { signCompactJws } from '../jws/sign-jws'
 import { decodeJwt } from '../jwt/decode-jwt'
 import { signJwt } from '../jwt/sign-jwt'
 import { zJwtPayload } from '../jwt/z-jwt'
-import { createEs256Context } from './context'
+import { createEs256Context, validationIssue } from './context'
 
 /** These tests are about what is refused, so the signature itself never matters. */
 const signingWith =
@@ -27,11 +27,7 @@ describe('signCompactJws', () => {
           return { signature: 'c2ln', signerJwk: { kty: 'EC' } }
         },
       })
-    ).rejects.toThrow(
-      new JoseInvalidArgumentError(
-        `Unable to sign the JWS, the header says alg 'ES384' but the signer signs with alg 'ES256'.`
-      )
-    )
+    ).rejects.toThrow(validationIssue(['alg'], 'invalid_argument', { argument: 'signer' }))
     expect(calls).toBe(0)
   })
 
@@ -48,11 +44,7 @@ describe('signCompactJws', () => {
         signer: { method: 'custom', alg: 'ES256' },
         signJwsCallback: signingWith(signature),
       })
-    ).rejects.toThrow(
-      new JoseInvalidArgumentError(
-        'Unable to sign the JWS, the signature returned by the signing callback is not a non-empty base64url string.'
-      )
-    )
+    ).rejects.toThrow(validationIssue(['signature'], 'invalid_argument', { argument: 'signJwsCallback' }))
   })
 
   it('returns the compact JWS with the signature the callback returned', async () => {
@@ -83,7 +75,7 @@ describe('signJwt', () => {
         signer: { method: 'jwk', alg: 'ES256', publicJwk },
         signJwsCallback: signJws,
       })
-    ).rejects.toThrow(JoseValidationError)
+    ).rejects.toThrow(JoseError)
   })
 
   it('refuses a payload schema that fills in a registered claim of the wrong type', async () => {
@@ -110,11 +102,7 @@ describe('signJwt', () => {
         signer: { method: 'jwk', alg: 'ES256', publicJwk },
         signJwsCallback: signJws,
       })
-    ).rejects.toThrow(
-      new JoseNotSupportedError(
-        `Unable to sign the JWT, its header sets 'b64' to false. An unencoded payload is not valid for a JWT.`
-      )
-    )
+    ).rejects.toThrow(validationIssue(['b64'], 'unsupported'))
   })
 
   it('signs a claim a payload schema fills in, as a token decodeJwt accepts', async () => {

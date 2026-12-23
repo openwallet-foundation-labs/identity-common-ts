@@ -2,24 +2,39 @@
 // elsewhere: two encodings of the same header would be two tokens that are treated as one.
 
 import { base64url, base64urlDecodeJson, base64urlEncode, bytesToString } from '@owf/identity-common'
-import { JoseNotSupportedError, JoseParseError } from '../error'
+import { JoseError } from '../error'
 
 /**
  * Decodes a base64url encoded JSON object, such as a JWS protected header.
  *
- * @throws JoseParseError if the input is not valid base64url, not valid UTF-8, not valid JSON, or
- *   is a JSON value other than an object.
+ * @param name - the part in the message, e.g. `JWS protected header`.
+ * @param path - the part in the path of the issue, e.g. `['protected']`.
+ * @throws JoseError with an `invalid_format` issue for `json` if the input is not valid base64url, not
+ *   valid UTF-8, not valid JSON, or is a JSON value other than an object.
  */
-export function decodeBase64UrlJsonObject(encoded: string, name: string): Record<string, unknown> {
+export function decodeBase64UrlJsonObject(
+  encoded: string,
+  name: string,
+  path: (string | number)[] = []
+): Record<string, unknown> {
   let decoded: unknown
   try {
     decoded = base64urlDecodeJson(encoded)
   } catch (error) {
-    throw new JoseParseError(`Unable to decode the ${name}, it is not valid base64url encoded JSON`, { cause: error })
+    throw new JoseError(`Unable to decode the ${name}, it is not valid base64url encoded JSON`, {
+      code: 'invalid_format',
+      path,
+      context: { format: 'json' },
+      cause: error,
+    })
   }
 
   if (typeof decoded !== 'object' || decoded === null || Array.isArray(decoded)) {
-    throw new JoseParseError(`Unable to decode the ${name}, it is not a JSON object`)
+    throw new JoseError(`Unable to decode the ${name}, it is not a JSON object`, {
+      code: 'invalid_format',
+      path,
+      context: { format: 'json' },
+    })
   }
 
   return decoded as Record<string, unknown>
@@ -28,13 +43,20 @@ export function decodeBase64UrlJsonObject(encoded: string, name: string): Record
 /**
  * Decodes a base64url encoded value into bytes.
  *
- * @throws JoseParseError if the input is not valid base64url.
+ * @param name - the part in the message, e.g. `JWS payload`.
+ * @param path - the part in the path of the issue, e.g. `['payload']`.
+ * @throws JoseError with an `invalid_format` issue for `base64url` if the input is not valid base64url.
  */
-export function decodeBase64UrlBytes(encoded: string, name: string): Uint8Array {
+export function decodeBase64UrlBytes(encoded: string, name: string, path: (string | number)[] = []): Uint8Array {
   try {
     return base64url.decode(encoded)
   } catch (error) {
-    throw new JoseParseError(`Unable to decode the ${name}, it is not valid base64url`, { cause: error })
+    throw new JoseError(`Unable to decode the ${name}, it is not valid base64url`, {
+      code: 'invalid_format',
+      path,
+      context: { format: 'base64url' },
+      cause: error,
+    })
   }
 }
 
@@ -42,13 +64,15 @@ export function decodeBase64UrlBytes(encoded: string, name: string): Uint8Array 
  * The payload of a JWS with `b64` false (RFC 7797), as it appears in the signing input. That is a
  * string, so a payload that is not valid UTF-8 is not supported.
  *
- * @throws JoseNotSupportedError if the payload is not valid UTF-8.
+ * @throws JoseError with a `unsupported` issue at `payload` if the payload is not valid UTF-8.
  */
 export function decodeUnencodedPayload(payload: Uint8Array): string {
   try {
     return bytesToString(payload, { fatal: true })
   } catch (error) {
-    throw new JoseNotSupportedError(`An unencoded payload ('b64' is false) that is not valid UTF-8 is not supported.`, {
+    throw new JoseError(`An unencoded payload ('b64' is false) that is not valid UTF-8 is not supported.`, {
+      code: 'unsupported',
+      path: ['payload'],
       cause: error,
     })
   }

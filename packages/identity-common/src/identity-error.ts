@@ -97,16 +97,28 @@ export class IdentityError<Issue extends ValidationIssue = ValidationIssue> exte
   }
 
   /**
-   * The first issue with `code`, typed by its code, or `undefined` when there is none
+   * The first issue with `code`, or with one of the codes of a list, and with a `path` at exactly that path, typed by
+   * its code, or `undefined` when there is none. Without a code, it is the first issue at `path`.
    *
    * @example
    * ```typescript
    * const expired = error.findIssue('expired')
    * if (expired) console.log(expired.context.expiredAt)
+   * const signature = error.findIssue(['invalid_signature', 'key_not_found'])
+   * const kid = error.findIssue('claim_value_mismatch', ['kid'])
+   * const atKid = error.findIssue(undefined, ['kid'])
    * ```
    */
-  findIssue<Code extends Issue['code']>(code: Code): (Issue & { code: Code }) | undefined {
-    return this.issues.find((issue): issue is Issue & { code: Code } => issue.code === code)
+  findIssue<Code extends Issue['code'] = Issue['code']>(
+    code: Code | ReadonlyArray<Code> | undefined,
+    path?: ReadonlyArray<string | number>
+  ): (Issue & { code: Code }) | undefined {
+    return this.issues.find(
+      (issue): issue is Issue & { code: Code } =>
+        (code === undefined ||
+          (typeof code === 'string' ? issue.code === code : (code as ReadonlyArray<string>).includes(issue.code))) &&
+        (!path || (issue.path.length === path.length && path.every((segment, index) => issue.path[index] === segment)))
+    )
   }
 
   getFullMessage(): string {

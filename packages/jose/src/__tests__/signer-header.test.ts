@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SignJwsCallback, VerifyJwsCallback } from '../callbacks'
-import { JoseInvalidArgumentError } from '../error'
 import { type JwsSigner, jwsHeaderFromSigner } from '../jws/signer'
 import { decodeJwt } from '../jwt/decode-jwt'
 import { signJwt } from '../jwt/sign-jwt'
 import { verifyJwt } from '../jwt/verify-jwt'
 import { certificateChain, leafCertificate, rfc7517Certificate, rootCertificate } from './certificates'
 import { createEs256Context } from './context'
+
+/** Matches a `JoseError` for a header that identifies another signer than the one it is signed with. */
+const otherSigner = expect.objectContaining({
+  name: 'JoseError',
+  issues: [expect.objectContaining({ code: 'invalid_argument', context: { argument: 'signer' } })],
+})
 
 const publicJwk = { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }
 
@@ -258,7 +263,7 @@ describe('a signed header that contradicts the signer', () => {
     async (_case, signer, header, message) => {
       const signing = sign(signer, header)
 
-      await expect(signing).rejects.toThrow(JoseInvalidArgumentError)
+      await expect(signing).rejects.toThrow(otherSigner)
       await expect(signing).rejects.toThrow(message)
     }
   )
@@ -306,7 +311,7 @@ describe('a signed header that contradicts the signer', () => {
     async (_case, signer, header, message) => {
       const signing = sign(signer, header)
 
-      await expect(signing).rejects.toThrow(JoseInvalidArgumentError)
+      await expect(signing).rejects.toThrow(otherSigner)
       await expect(signing).rejects.toThrow(message)
     }
   )
@@ -321,7 +326,7 @@ describe('a signed header that contradicts the signer', () => {
     async (_signer, signer, header, method) => {
       const signing = signIssuedBy('did:example:issuer', signer, header)
 
-      await expect(signing).rejects.toThrow(JoseInvalidArgumentError)
+      await expect(signing).rejects.toThrow(otherSigner)
       await expect(signing).rejects.toThrow(
         `the 'kid' in the header identifies a signer with method 'did', but the signer has method '${method}'`
       )
@@ -339,7 +344,7 @@ describe('a signed header that contradicts the signer', () => {
   it('is rejected for a fragment kid of another key than the did signer, in a token whose iss is the DID', async () => {
     const signing = signIssuedBy('did:example:issuer', didSigner, { kid: '#key-2' })
 
-    await expect(signing).rejects.toThrow(JoseInvalidArgumentError)
+    await expect(signing).rejects.toThrow(otherSigner)
     await expect(signing).rejects.toThrow(
       "the kid in the header is '#key-2', but the signer is identified by kid 'did:example:issuer#key-1'"
     )
@@ -348,9 +353,7 @@ describe('a signed header that contradicts the signer', () => {
   it('is rejected before the signing callback is called', async () => {
     const signJwsCallback = vi.fn(signJws)
 
-    await expect(sign(x5cSigner, { x5c: [otherCertificate] }, signJwsCallback)).rejects.toThrow(
-      JoseInvalidArgumentError
-    )
+    await expect(sign(x5cSigner, { x5c: [otherCertificate] }, signJwsCallback)).rejects.toThrow(otherSigner)
     expect(signJwsCallback).not.toHaveBeenCalled()
   })
 })

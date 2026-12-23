@@ -1,5 +1,5 @@
 import type { Hasher } from '@owf/identity-common'
-import { JoseSignerError } from '../error'
+import { JoseError } from '../error'
 import { isSameJsonValue } from '../utils/object'
 import { calculateJwkThumbprint, zJwkThumbprintComponents } from './thumbprint'
 import type { Jwk, JwkSet } from './z-jwk'
@@ -28,7 +28,7 @@ const onlyJwk = (jwks: ReadonlyArray<Jwk>): Jwk | undefined => {
  * Selects the key with `kid` from a JWK Set, or the only key for `use` without a `kid`. Keys with
  * another `use` are skipped. More than one candidate, as during a key rotation, throws.
  *
- * @throws JoseSignerError if no key, or more than one, is a candidate.
+ * @throws JoseError with a `key_not_found` issue if no key, or more than one, is a candidate.
  */
 export function extractJwkFromJwkSet(options: ExtractJwkFromJwkSetOptions): Jwk {
   const jwksForUse = options.jwks.keys.filter(({ use }) => !use || use === options.use)
@@ -36,24 +36,27 @@ export function extractJwkFromJwkSet(options: ExtractJwkFromJwkSetOptions): Jwk 
   if (options.kid) {
     const jwksForKid = jwksForUse.filter(({ kid }) => kid === options.kid)
     if (jwksForKid.length === 0) {
-      throw new JoseSignerError(
-        `Unable to extract jwk from jwks for use '${options.use}'. No key with kid '${options.kid}' found.`
+      throw new JoseError(
+        `Unable to extract jwk from jwks for use '${options.use}'. No key with kid '${options.kid}' found.`,
+        { code: 'key_not_found', context: { kid: options.kid } }
       )
     }
 
     const jwkForKid = onlyJwk(jwksForKid)
     if (jwkForKid) return jwkForKid
 
-    throw new JoseSignerError(
-      `Unable to extract jwk from jwks for use '${options.use}'. The jwks contains ${jwksForKid.length} keys with kid '${options.kid}' that differ, and it is ambiguous which one applies.`
+    throw new JoseError(
+      `Unable to extract jwk from jwks for use '${options.use}'. The jwks contains ${jwksForKid.length} keys with kid '${options.kid}' that differ, and it is ambiguous which one applies.`,
+      { code: 'key_not_found', context: { kid: options.kid } }
     )
   }
 
   const jwkForUse = onlyJwk(jwksForUse)
   if (jwkForUse) return jwkForUse
 
-  throw new JoseSignerError(
-    `Unable to extract jwk from jwks for use '${options.use}'. No kid provided and the jwks contains ${jwksForUse.length} keys for this use.`
+  throw new JoseError(
+    `Unable to extract jwk from jwks for use '${options.use}'. No kid provided and the jwks contains ${jwksForUse.length} keys for this use.`,
+    { code: 'key_not_found' }
   )
 }
 
@@ -61,7 +64,7 @@ export function extractJwkFromJwkSet(options: ExtractJwkFromJwkSetOptions): Jwk 
  * Whether `jwk` is one of `jwks`, compared by JWK thumbprint. Keys in the set without a thumbprint,
  * such as an ML-DSA `AKP` key, are skipped.
  *
- * @throws JoseValidationError if the thumbprint of `jwk` itself cannot be computed.
+ * @throws JoseError if the thumbprint of `jwk` itself cannot be computed.
  */
 export async function isJwkInSet({
   jwk,

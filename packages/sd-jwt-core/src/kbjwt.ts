@@ -2,7 +2,7 @@ import type { BaseSchema } from '@owf/identity-common'
 import {
   calculateJwkThumbprint,
   isSameJwk,
-  JoseSignatureVerificationError,
+  JoseError,
   type Jwk,
   type JwsSigner,
   type JwsSignerWithJwk,
@@ -158,13 +158,15 @@ export class KbJwt<
     // The callback is told which key to verify against, but whether it did is only known from the key
     // it reports. A key binding JWT signed by any other key does not show possession of the bound key.
     if (cnf.jwk && !isSameJwk(result.signer.publicJwk, cnf.jwk)) {
-      throw new JoseSignatureVerificationError(
-        'Verify Error: the Key Binding JWT was not verified with the key in the cnf claim of the SD-JWT.'
+      throw new JoseError(
+        'Verify Error: the Key Binding JWT was not verified with the key in the cnf claim of the SD-JWT.',
+        { code: 'invalid_signature' }
       )
     }
     if (cnf.jkt !== undefined && hasher && (await jwkSha256Thumbprint(result.signer.publicJwk, hasher)) !== cnf.jkt) {
-      throw new JoseSignatureVerificationError(
-        'Verify Error: the Key Binding JWT was not verified with the key whose thumbprint is the jkt in the cnf claim of the SD-JWT.'
+      throw new JoseError(
+        'Verify Error: the Key Binding JWT was not verified with the key whose thumbprint is the jkt in the cnf claim of the SD-JWT.',
+        { code: 'invalid_signature' }
       )
     }
 

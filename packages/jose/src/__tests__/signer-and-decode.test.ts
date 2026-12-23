@@ -3,6 +3,7 @@ import { jwsSignerFromHeader } from '../jws/signer'
 import { decodeJwt } from '../jwt/decode-jwt'
 import { zJwtHeader, zJwtPayload } from '../jwt/z-jwt'
 import { certificateChain } from './certificates'
+import { validationIssue } from './context'
 
 describe('Decode JWT', () => {
   describe('jwsSignerFromHeader', () => {
@@ -37,8 +38,10 @@ describe('Decode JWT', () => {
           issuer: 'did:web:example.com',
         })
       ).toThrow(
-        `Unable to establish the signer of the JWS. Found 1 allowed signer method(s), but they contained an invalid configuration:
-FAILED: method did - kid in header starts with a did that is different from the did value in 'iss'`
+        validationIssue(['kid'], 'claim_value_mismatch', {
+          expected: ['did:web:example.com'],
+          actual: 'did:web:example.nl',
+        })
       )
     })
 
@@ -64,10 +67,7 @@ FAILED: method did - kid in header starts with a did that is different from the 
           header: { kid: '123', alg: 'ES256' },
           issuer: 'did:web:example.com',
         })
-      ).toThrow(
-        `Unable to establish the signer of the JWS. Found 1 allowed signer method(s), but they contained an invalid configuration:
-FAILED: method did - kid in header must start with 'did:', '/', '?' or '#' when the 'iss' value is a did`
-      )
+      ).toThrow(validationIssue(['kid'], 'key_not_found', { kid: '123' }))
     })
 
     test('jwk header', () => {

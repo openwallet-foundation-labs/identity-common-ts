@@ -1,5 +1,4 @@
 import { hasher as digest } from '@owf/crypto'
-import { JoseParseError } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import {
   createHashMapping,
@@ -13,6 +12,7 @@ import {
   unpackObj,
 } from '../../decode'
 import { base64urlEncode, uint8ArrayToBase64Url } from '../../utils'
+import { validationIssue } from '../helpers/issues'
 
 describe('decode tests', () => {
   test('decode jwt', () => {
@@ -30,17 +30,17 @@ describe('decode tests', () => {
 
   test('decode jwt with invalid input', () => {
     const jwt = 'invalid.invalid'
-    expect(() => decodeJwt(jwt)).toThrow(JoseParseError)
+    expect(() => decodeJwt(jwt)).toThrow(validationIssue([], 'invalid_format'))
   })
 
-  test('decode jwt rejects invalid UTF-8 and invalid JSON with a JoseParseError', () => {
+  test('decode jwt rejects invalid UTF-8 and invalid JSON as invalid_format', () => {
     const header = base64urlEncode(JSON.stringify({ alg: 'EdDSA' }))
     // `{"a":"` followed by an invalid UTF-8 sequence (0xc3 0x28) and `"}`
     const invalidUtf8 = uint8ArrayToBase64Url(
       new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xc3, 0x28, 0x22, 0x7d])
     )
 
-    expect(() => decodeJwt(`${header}.${invalidUtf8}.sig`)).toThrow(JoseParseError)
+    expect(() => decodeJwt(`${header}.${invalidUtf8}.sig`)).toThrow(validationIssue(['payload'], 'invalid_format'))
     expect(() => decodeJwt(`${header}.${invalidUtf8}.sig`)).toThrow('not valid base64url encoded JSON')
     expect(() => decodeJwt(`${header}.${base64urlEncode('{not json')}.sig`)).toThrow('not valid base64url encoded JSON')
   })

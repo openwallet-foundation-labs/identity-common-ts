@@ -1,15 +1,14 @@
 import { dateToSeconds } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { JoseInvalidArgumentError, JoseValidationError } from '../error'
+import type { JoseError } from '../error'
 import { signJwt } from '../jwt/sign-jwt'
 import { verifyJwt } from '../jwt/verify-jwt'
 import { verifyJwtClaims } from '../jwt/verify-jwt-claims'
 import type { JwtPayload } from '../jwt/z-jwt'
-import { claimIssue, createEs256Context } from './context'
+import { claimIssue, createEs256Context, validationIssue } from './context'
 
 const now = new Date('2026-09-15T12:00:00Z')
 const expiredAnHourAgo = { exp: dateToSeconds(now) - 3600 }
-const prefix = 'Error during verification of the JWT claims.'
 
 /**
  * Every time check compares against `now` shifted by the skew. With `NaN` in either, every comparison
@@ -21,40 +20,38 @@ describe('options that cannot be used to verify the time claims', () => {
     'rejects skewSeconds %s',
     (skewSeconds) => {
       expect(() => verifyJwtClaims(expiredAnHourAgo, { now, skewSeconds })).toThrow(
-        new JoseInvalidArgumentError(
-          `${prefix} The 'skewSeconds' option must be a finite number of at least 0, but is '${skewSeconds}'.`
-        )
+        validationIssue([], 'invalid_argument', { argument: 'skewSeconds' })
       )
     }
   )
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])('rejects maxAgeSeconds %s', (maxAgeSeconds) => {
     expect(() => verifyJwtClaims({ iat: dateToSeconds(now) - 36000 }, { now, maxAgeSeconds })).toThrow(
-      new JoseInvalidArgumentError(
-        `${prefix} The 'maxAgeSeconds' option must be a finite number of at least 0, but is '${maxAgeSeconds}'.`
-      )
+      validationIssue([], 'invalid_argument', { argument: 'maxAgeSeconds' })
     )
   })
 
   it('rejects a now that is an invalid date', () => {
     expect(() => verifyJwtClaims(expiredAnHourAgo, { now: new Date('not a date') })).toThrow(
-      new JoseInvalidArgumentError(`${prefix} The 'now' option must be a valid date.`)
+      validationIssue([], 'invalid_argument', { argument: 'now' })
     )
   })
 
   it('rejects a now that is not a date', () => {
     expect(() => verifyJwtClaims(expiredAnHourAgo, { now: dateToSeconds(now) as unknown as Date })).toThrow(
-      new JoseInvalidArgumentError(`${prefix} The 'now' option must be a valid date.`)
+      validationIssue([], 'invalid_argument', { argument: 'now' })
     )
   })
 
   it('rejects invalid options for a token that has no time claims', () => {
-    expect(() => verifyJwtClaims({}, { now, skewSeconds: Number.NaN })).toThrow(JoseInvalidArgumentError)
+    expect(() => verifyJwtClaims({}, { now, skewSeconds: Number.NaN })).toThrow(
+      validationIssue([], 'invalid_argument', { argument: 'skewSeconds' })
+    )
   })
 
   it('does not report invalid options as a claim that did not verify', () => {
-    // Caught rather than asserted with `not.toThrow(JoseValidationError)`, which also passes
-    // when nothing is thrown at all — which is what a NaN skew used to do for this expired token
+    // Caught rather than asserted with `not.toThrow`, which also passes when nothing is thrown
+    // at all — which is what a NaN skew used to do for this expired token
     let error: unknown
     try {
       verifyJwtClaims(expiredAnHourAgo, { now, skewSeconds: Number.NaN })
@@ -62,8 +59,8 @@ describe('options that cannot be used to verify the time claims', () => {
       error = caught
     }
 
-    expect(error).toBeInstanceOf(JoseInvalidArgumentError)
-    expect(error).not.toBeInstanceOf(JoseValidationError)
+    expect(error).toEqual(validationIssue([], 'invalid_argument', { argument: 'skewSeconds' }))
+    expect((error as JoseError).findIssue('expired')).toBeUndefined()
   })
 
   it('accepts a skewSeconds of 0', () => {
@@ -83,7 +80,7 @@ describe('options that cannot be used to verify the time claims', () => {
     })
 
     await expect(verifyJwt({ jwt, verifyJwsCallback: verifyJws, now, skewSeconds: Number.NaN })).rejects.toThrow(
-      JoseInvalidArgumentError
+      validationIssue([], 'invalid_argument', { argument: 'skewSeconds' })
     )
   })
 })

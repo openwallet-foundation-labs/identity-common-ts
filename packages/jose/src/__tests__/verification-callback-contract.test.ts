@@ -1,20 +1,18 @@
 import { base64url, stringToBytes } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
 import type { VerifyJwsCallback, VerifyJwsCallbackContext } from '../callbacks'
-import { JoseSignatureVerificationError } from '../error'
 import { parseJws } from '../jws/parse-jws'
 import { signCompactJws } from '../jws/sign-jws'
 import { verifyJwsSignature } from '../jws/verify-jws'
 import { verifyJwt } from '../jwt/verify-jwt'
-import { createEs256Context, unsignedCompactJws } from './context'
+import { createEs256Context, unsignedCompactJws, validationIssue } from './context'
 
 const encode = (value: unknown) => base64url.encode(stringToBytes(JSON.stringify(value)))
 
 describe('a verification callback that reports success without the key it verified with', () => {
   const jws = () => parseJws({ jws: unsignedCompactJws({ alg: 'ES256' }, { iss: 'https://issuer.example' }) })
-  const expectedError = new JoseSignatureVerificationError(
-    'Error during verification of the JWS. The verification callback reported the signature as verified, but did not return the jwk it was verified with.'
-  )
+  // A callback that breaks its contract is a mistake of the caller, not a verdict on the signature
+  const expectedError = validationIssue([], 'invalid_argument', { argument: 'verifyJwsCallback' })
 
   it('fails verification when signerJwk is missing', async () => {
     const verifyJwsCallback = (() => ({ verified: true })) as unknown as VerifyJwsCallback
@@ -41,7 +39,7 @@ describe('a verification callback that reports success without the key it verifi
     const verifyJwsCallback = (() => ({ verified: true })) as unknown as VerifyJwsCallback
     const jwt = unsignedCompactJws({ alg: 'ES256' }, { iss: 'https://issuer.example' })
 
-    await expect(verifyJwt({ jwt, verifyJwsCallback })).rejects.toThrow(JoseSignatureVerificationError)
+    await expect(verifyJwt({ jwt, verifyJwsCallback })).rejects.toThrow(expectedError)
   })
 })
 
@@ -57,7 +55,9 @@ describe('a verification callback that throws', () => {
           throw cause
         },
       })
-    ).rejects.toThrow(expect.objectContaining({ name: JoseSignatureVerificationError.name, cause }))
+    ).rejects.toThrow(
+      expect.objectContaining({ cause, issues: [expect.objectContaining({ code: 'invalid_signature', path: [] })] })
+    )
   })
 })
 
@@ -122,7 +122,7 @@ describe('the compact serialization given to the verification callback', () => {
     const jws = parseJws({ jws: compact, detachedPayload: 'transfer 1000 to mallory' })
 
     await expect(verifyJwsSignature({ jws, verifyJwsCallback: verifyCompactWhenGiven })).rejects.toThrow(
-      JoseSignatureVerificationError
+      validationIssue([], 'invalid_signature')
     )
   })
 })

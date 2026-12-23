@@ -36,8 +36,8 @@ export interface DecodeJwtOptions<
  * rejected here. Whether the `crit` parameters are understood is a question for verification, so it
  * is not asked when a token is only decoded.
  *
- * @throws JoseParseError if the JWT is not well-formed, or `JoseValidationError` if it does not
- *   validate against the schemas.
+ * @throws JoseError with an `invalid_format` issue if the JWT is not well-formed, or with an issue for
+ *   each way it does not validate against the schemas.
  */
 export const decodeJwt = <
   HeaderSchema extends BaseSchema = typeof zJwtHeader,

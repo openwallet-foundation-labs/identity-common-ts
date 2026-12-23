@@ -1,7 +1,7 @@
 import { Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
 import { JsonParseError } from '@openid4vc/utils'
 import { base64url, stringToBytes, ValidationError } from '@owf/identity-common'
-import { JoseParseError, type Jwk, signJwt } from '@owf/jose'
+import { JoseError, type Jwk, signJwt } from '@owf/jose'
 import * as jose from 'jose'
 import { describe, expect, test } from 'vitest'
 import { callbacks, getSignJwsCallback } from '../../../../oauth2/src/__tests__/util.mjs'
@@ -80,7 +80,8 @@ describe('parseOpenid4vpAuthorizationResponse with a response that is not valid'
       parse({ response: `${base64url.encode(stringToBytes('header'))}..aXY.Y3Q.dGFn` })
     )
     expect(error.errorResponse.error_description).toBe('Invalid JARM authorization response.')
-    expect(error.cause).toBeInstanceOf(JoseParseError)
+    expect(error.cause).toBeInstanceOf(JoseError)
+    expect((error.cause as JoseError).findIssue('invalid_format')).toBeDefined()
   })
 
   // OpenID4VP 1.0 Section 8.3.1: the encrypted response contains the parameters as a JSON object

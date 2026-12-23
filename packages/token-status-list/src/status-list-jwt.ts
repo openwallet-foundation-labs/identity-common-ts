@@ -51,8 +51,8 @@ export type SignStatusListJwtOptions = Omit<
 /**
  * Signs a Status List Token in JWT format carrying `statusList`.
  *
- * @throws JoseValidationError if the header or payload is not valid for a Status List Token.
- * @throws JoseInvalidArgumentError if the header identifies another signer than `signer`, see `signCompactJws`.
+ * @throws JoseError with an issue for each way the header or payload is not valid for a Status List Token, or with
+ *   `invalid_argument` if the header identifies another signer than `signer`, see `signCompactJws`.
  */
 export async function signStatusListJwt({
   statusList,
@@ -99,8 +99,8 @@ export type DecodeStatusListJwtResult<
  *
  * @param options.maxDecompressedBytes - The maximum size the status list may inflate to when it is read, 16 MiB by
  *   default.
- * @throws JoseParseError if the token is not well-formed.
- * @throws JoseValidationError if the token is not a Status List Token.
+ * @throws JoseError with an `invalid_format` issue if the token is not well-formed, or with an issue for each way it
+ *   is not a Status List Token.
  */
 export function decodeStatusListJwt<HeaderSchema extends CustomStatusListJwtHeaderSchema = StatusListJwtHeaderSchema>(
   jwt: string,
@@ -135,7 +135,7 @@ export type VerifyStatusListJwtClaimsOptions = Omit<VerifyJwtClaimsOptions, 'exp
 /**
  * Verifies the claims of a Status List Token in JWT format, with `sub` expected to be `uri`.
  *
- * @throws JoseValidationError with an issue for each claim that does not verify.
+ * @throws JoseError with an issue for each claim that does not verify.
  * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-16.html#section-8.3
  */
 export function verifyStatusListJwtClaims(
@@ -172,7 +172,7 @@ export type VerifyStatusListJwtResult<
  * Verifies a Status List Token in JWT format: the signature, the claims with `sub` expected to be
  * `uri`, and the status at `idx` when given. The list is decompressed only once the token verified.
  *
- * @throws JoseParseError, JoseValidationError or JoseVerificationError if the token does not verify.
+ * @throws JoseError with its issues if the token does not verify, e.g. `invalid_signature`.
  * @throws StatusListValidationError if the status list cannot be decompressed or inflates to more than
  *   `maxDecompressedBytes`, 16 MiB by default (`invalid_status_list`), or `idx` is not in it (`index_out_of_range`) or
  *   its status is not `Valid` (`status_not_valid`).

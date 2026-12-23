@@ -1,5 +1,5 @@
 import { IdentityError } from '@owf/identity-common'
-import { JoseValidationError, type JoseValidationIssue } from '@owf/jose'
+import { JoseError, type JoseValidationIssue } from '@owf/jose'
 import type {
   JwtTimeClaimErrorCode,
   JwtTimeClaimErrorDetails,
@@ -50,11 +50,11 @@ export class SdJwtError extends IdentityError {
  * check compared: a token a few seconds past the allowed skew points to clock drift, one far past
  * it to an expired or stale token.
  *
- * It is the `JoseValidationError` that `@owf/jose` reports for the claims, with the same message and
- * issues, so it is caught like every other claim that does not verify. `code` tells the checks apart,
- * and the issuer-signed JWT from the Key Binding JWT.
+ * It is the `JoseError` that `@owf/jose` reports for the claims, with the same message and issues, so it
+ * is caught like every other claim that does not verify. `code` tells the checks apart, and the
+ * issuer-signed JWT from the Key Binding JWT.
  */
-export class JwtTimeClaimError extends JoseValidationError {
+export class JwtTimeClaimError extends JoseError {
   declare details: JwtTimeClaimErrorDetails
 
   /** Which check failed, and on which JWT. */

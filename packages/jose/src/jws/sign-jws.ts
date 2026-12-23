@@ -1,6 +1,6 @@
 import { base64url, parseWithErrorHandling, stringToBytes, zBase64Url } from '@owf/identity-common'
 import type { SignJwsCallback } from '../callbacks'
-import { JoseInvalidArgumentError, JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import type { Jwk } from '../jwk/z-jwk'
 import { decodeUnencodedPayload, encodeBase64UrlJson, unencodedCompactPayloadIssue } from '../utils/encoding'
 import { hasOwn } from '../utils/object'
@@ -91,15 +91,16 @@ export interface SignGeneralJwsResult {
 /**
  * Signs a JWS in compact serialization. The callback signs the exact bytes that end up in the token.
  *
- * @throws JoseValidationError if the protected header is not a valid JWS header.
- * @throws JoseValidationError with an `invalid_crit` issue if `crit` is invalid.
- * @throws JoseNotSupportedError if the payload is unencoded (`b64` is false) and not valid UTF-8.
- * @throws JoseInvalidArgumentError if the signer uses another algorithm than the header names, the
- *   header identifies another signer (a `kid`, `x5c`, `jwk` or `trust_chain` that is not the signer's, or
- *   one of another signer method), the
- *   callback does not return a base64url encoded signature, `encodePayload` is false and the payload is not a
- *   base64url string, or the payload is unencoded, not detached, and contains a character RFC 7797 does not allow
- *   in a compact serialization: a '.', or anything outside printable ASCII.
+ * @throws JoseError with an issue for each way the protected header is not a valid JWS header.
+ * @throws JoseError with an `invalid_crit` issue if `crit` is invalid.
+ * @throws JoseError with a `unsupported` issue if the payload is unencoded (`b64` is false) and not
+ *   valid UTF-8.
+ * @throws JoseError with an `invalid_argument` issue if the signer uses another algorithm than the
+ *   header names, the header identifies another signer (a `kid`, `x5c`, `jwk` or `trust_chain` that is
+ *   not the signer's, or one of another signer method), the callback does not return a base64url encoded
+ *   signature, `encodePayload` is false and the payload is not a base64url string, or the payload is
+ *   unencoded, not detached, and contains a character RFC 7797 does not allow in a compact serialization: a
+ *   '.', or anything outside printable ASCII.
  */
 export async function signCompactJws(options: SignCompactJwsOptions): Promise<SignCompactJwsResult> {
   // A compact serialization has no unprotected header, whatever the options carry
@@ -124,9 +125,10 @@ export async function signCompactJws(options: SignCompactJwsOptions): Promise<Si
  * Signs a JWS in flattened JSON serialization, which can carry an unprotected header.
  *
  * @throws See {@link signCompactJws}, except that an unencoded payload is not limited to printable ASCII.
- * @throws JoseValidationError if the unprotected header is not an object, or has `crit`.
- * @throws JoseInvalidArgumentError if a parameter is in both the protected and the unprotected header, or `b64` is in
- *   the unprotected header.
+ * @throws JoseError with an issue for each way the unprotected header is not valid, e.g. when it is not an object or
+ *   has `crit`.
+ * @throws JoseError with an `invalid_argument` issue if a parameter is in both the protected and the unprotected
+ *   header, or `b64` is in the unprotected header.
  * @see https://www.rfc-editor.org/rfc/rfc7515#section-7.2.2
  */
 export async function signFlattenedJws(options: SignFlattenedJwsOptions): Promise<SignFlattenedJwsResult> {
@@ -150,19 +152,23 @@ export async function signFlattenedJws(options: SignFlattenedJwsOptions): Promis
  * Signs a JWS in general JSON serialization: one payload with one or more signatures.
  *
  * @throws See {@link signFlattenedJws}.
- * @throws JoseInvalidArgumentError if there are no signatures, or they do not agree on `b64`, as they share the payload.
+ * @throws JoseError with an `invalid_argument` issue if there are no signatures, or they do not agree on `b64`, as
+ *   they share the payload.
  * @see https://www.rfc-editor.org/rfc/rfc7515#section-7.2.1
  */
 export async function signGeneralJws(options: SignGeneralJwsOptions): Promise<SignGeneralJwsResult> {
   if (options.signatures.length === 0) {
-    throw new JoseInvalidArgumentError(
-      'Unable to sign the JWS, a general JSON serialization needs at least one signature.'
-    )
+    throw new JoseError('Unable to sign the JWS, a general JSON serialization needs at least one signature.', {
+      code: 'invalid_argument',
+      path: ['signatures'],
+      context: { argument: 'signatures' },
+    })
   }
   // RFC 7797 section 3: the signatures share the payload, so they must agree on `b64`
   if (new Set(options.signatures.map(({ protectedHeader }) => protectedHeader.b64 ?? true)).size > 1) {
-    throw new JoseInvalidArgumentError(
-      'Unable to sign the JWS, the signatures of a general JSON serialization must all use the same b64 value.'
+    throw new JoseError(
+      'Unable to sign the JWS, the signatures of a general JSON serialization must all use the same b64 value.',
+      { code: 'invalid_argument', path: ['signatures'], context: { argument: 'signatures' } }
     )
   }
 
@@ -204,7 +210,7 @@ async function signJwsPart(
     zJwsProtectedHeader,
     options.protectedHeader,
     'Unable to sign the JWS, invalid header',
-    JoseValidationError
+    JoseError
   )
   // RFC 7515 section 7.2.1: an empty unprotected header is left out
   const unprotectedHeader =
@@ -213,21 +219,23 @@ async function signJwsPart(
           zJwsUnprotectedHeader,
           options.unprotectedHeader,
           'Unable to sign the JWS, invalid unprotected header',
-          JoseValidationError
+          JoseError
         )
       : undefined
 
   // RFC 7515 section 7.2.1: the protected and the unprotected header are disjoint
   const duplicates = Object.keys(unprotectedHeader ?? {}).filter((name) => hasOwn(protectedHeader, name))
   if (duplicates.length > 0) {
-    throw new JoseInvalidArgumentError(
-      `Unable to sign the JWS, the header parameter(s) ${duplicates.map((name) => `'${name}'`).join(', ')} are in both the protected and the unprotected header.`
+    throw new JoseError(
+      `Unable to sign the JWS, the header parameter(s) ${duplicates.map((name) => `'${name}'`).join(', ')} are in both the protected and the unprotected header.`,
+      { code: 'invalid_argument', path: [duplicates[0]], context: { argument: 'unprotectedHeader' } }
     )
   }
   // RFC 7797 section 3: `b64` must be integrity protected. `parseJws` ignores it in the unprotected header.
   if (unprotectedHeader && hasOwn(unprotectedHeader, 'b64')) {
-    throw new JoseInvalidArgumentError(
-      `Unable to sign the JWS, the header parameter 'b64' has to be in the protected header, as it must be integrity protected.`
+    throw new JoseError(
+      `Unable to sign the JWS, the header parameter 'b64' has to be in the protected header, as it must be integrity protected.`,
+      { code: 'invalid_argument', path: ['b64'], context: { argument: 'unprotectedHeader' } }
     )
   }
 
@@ -239,8 +247,9 @@ async function signJwsPart(
   })
 
   if (options.signer.alg !== protectedHeader.alg) {
-    throw new JoseInvalidArgumentError(
-      `Unable to sign the JWS, the header says alg '${protectedHeader.alg}' but the signer signs with alg '${options.signer.alg}'.`
+    throw new JoseError(
+      `Unable to sign the JWS, the header says alg '${protectedHeader.alg}' but the signer signs with alg '${options.signer.alg}'.`,
+      { code: 'invalid_argument', path: ['alg'], context: { argument: 'signer' } }
     )
   }
 
@@ -258,8 +267,9 @@ async function signJwsPart(
   let encodedPayload: string
   if (isBase64UrlEncoded && options.encodePayload === false) {
     if (typeof options.payload !== 'string' || !zBase64Url.safeParse(options.payload).success) {
-      throw new JoseInvalidArgumentError(
-        `Unable to sign the JWS, with 'encodePayload' false the payload must be a base64url string.`
+      throw new JoseError(
+        `Unable to sign the JWS, with 'encodePayload' false the payload must be a base64url string.`,
+        { code: 'invalid_argument', path: ['payload'], context: { argument: 'payload' } }
       )
     }
     encodedPayload = options.payload
@@ -283,8 +293,9 @@ async function signJwsPart(
       ? unencodedCompactPayloadIssue(encodedPayload)
       : undefined
   if (compactPayloadIssue) {
-    throw new JoseInvalidArgumentError(
-      `Unable to sign the JWS. ${compactPayloadIssue} Detach the payload, or leave out 'b64' so that it is base64url encoded.`
+    throw new JoseError(
+      `Unable to sign the JWS. ${compactPayloadIssue} Detach the payload, or leave out 'b64' so that it is base64url encoded.`,
+      { code: 'invalid_argument', path: ['payload'], context: { argument: 'payload' } }
     )
   }
 
@@ -299,8 +310,9 @@ async function signJwsPart(
 
   // The signature is written into the token as it is, so it has to be what a parser accepts there
   if (!zBase64Url.min(1).safeParse(signature).success) {
-    throw new JoseInvalidArgumentError(
-      'Unable to sign the JWS, the signature returned by the signing callback is not a non-empty base64url string.'
+    throw new JoseError(
+      'Unable to sign the JWS, the signature returned by the signing callback is not a non-empty base64url string.',
+      { code: 'invalid_argument', path: ['signature'], context: { argument: 'signJwsCallback' } }
     )
   }
 

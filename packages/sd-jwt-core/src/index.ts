@@ -2,13 +2,7 @@ import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
 import {
   decodeJwtHeader,
   JoseError,
-  JoseInvalidArgumentError,
-  JoseNotSupportedError,
-  JoseParseError,
-  JoseSignatureVerificationError,
-  JoseSignerError,
-  JoseValidationError,
-  JoseVerificationError,
+  type JoseValidationIssue,
   type JwsSigner,
   type JwsSignerMethod,
   type JwsSignerWithJwk,
@@ -323,7 +317,7 @@ function verifyExpectedVct(claims: Record<string, unknown>, expectedVct: string 
   const quoted = expectedValues.map((value) => `'${value}'`).join(', ')
 
   if (claims.vct === undefined) {
-    throw new JoseValidationError('Verify Error:', {
+    throw new JoseError('Verify Error:', {
       issues: [
         {
           severity: 'error',
@@ -335,7 +329,7 @@ function verifyExpectedVct(claims: Record<string, unknown>, expectedVct: string 
     })
   }
   if (typeof claims.vct !== 'string' || !expectedValues.includes(claims.vct)) {
-    throw new JoseValidationError('Verify Error:', {
+    throw new JoseError('Verify Error:', {
       issues: [
         {
           severity: 'error',
@@ -379,7 +373,7 @@ async function processDisclosures(
     zJwtPayload,
     claims,
     'Verify Error: the registered claims of the SD-JWT are not valid',
-    JoseValidationError
+    JoseError
   )
   return { claims, registeredClaims, disclosedClaimPaths: Object.keys(disclosureKeymap) }
 }
@@ -410,18 +404,19 @@ function assertSignerBoundToIssuer({
   try {
     boundSigner = jwsSignerFromHeader({ header, issuer, allowedSignerMethods })
   } catch (error) {
-    if (!(error instanceof JoseSignerError)) throw error
-    throw new JoseSignerError(
-      `Verify Error: the signer of the issuer-signed JWT is not the issuer its 'iss' claim names. ${error.message}`,
-      { cause: error }
-    )
+    if (!(error instanceof JoseError)) throw error
+    throw new JoseError(`Verify Error: the signer of the issuer-signed JWT is not the issuer its 'iss' claim names.`, {
+      issues: error.issues,
+      cause: error,
+    })
   }
 
   // Of all signers, only a did signer is established from `iss`
   const didUrlOf = (candidate: JwsSigner) => (candidate.method === 'did' ? candidate.didUrl : undefined)
   if (boundSigner.method !== signer.method || didUrlOf(boundSigner) !== didUrlOf(signer)) {
-    throw new JoseSignerError(
-      `Verify Error: the issuer-signed JWT was verified as a '${signer.method}' signer, but with its 'iss' claim '${issuer}' the header identifies a '${boundSigner.method}' signer.`
+    throw new JoseError(
+      `Verify Error: the issuer-signed JWT was verified as a '${signer.method}' signer, but with its 'iss' claim '${issuer}' the header identifies a '${boundSigner.method}' signer.`,
+      { code: 'key_not_found', context: { kid: header.kid } }
     )
   }
 }
@@ -490,46 +485,62 @@ const codeOf = (error: Error): VerificationErrorCode | undefined =>
  * its error are about what the callback verified, such as a trust chain, not about this JWT.
  */
 const callbackErrorCode = (error: Error): VerificationErrorCode | undefined =>
-  error instanceof JoseSignatureVerificationError && error.cause !== undefined
+  error instanceof JoseError && error.findIssue('invalid_signature') && error.cause !== undefined
     ? (codeOf(ensureError(error.cause)) ?? 'UNKNOWN_ERROR')
     : undefined
 
 /**
+ * Whether the issue says the signature, the algorithm or the signer of a JWT does not verify: an
+ * `alg` that is not allowed or a key that does not fit it, a signer that can't be established from the
+ * header, or a verification callback that reports a signature as verified without the key.
+ */
+const isSignatureIssue = ({ code, path, context }: JoseValidationIssue) =>
+  code === 'invalid_signature' ||
+  code === 'key_not_found' ||
+  (code === 'invalid_value' && (path[0] === 'alg' || path[0] === 'jwk')) ||
+  (code === 'claim_value_mismatch' && path[0] === 'kid') ||
+  (code === 'invalid_argument' && context?.argument === 'verifyJwsCallback')
+
+/** An option a JWT can't be verified with, such as a maximum age of NaN, is a mistake of the caller */
+const isInvalidOption = (error: Error) => {
+  const issue = error instanceof JoseError ? error.findIssue('invalid_argument') : undefined
+  return issue !== undefined && !isSignatureIssue(issue)
+}
+
+/**
  * Maps a verification error onto an error code, without looking at its message: the code set where
- * the error was thrown wins, errors raised by `@owf/jose` are classified by their class, and a claim
- * failure by the code and path of its first issue. An error thrown by a verification callback is an
- * `UNKNOWN_ERROR`, unless it carries a code.
+ * the error was thrown wins, and errors raised by `@owf/jose` are classified by the code and path of
+ * their first issue. An error thrown by a verification callback is an `UNKNOWN_ERROR`, unless it
+ * carries a code.
  */
 const exceptionToCode = (error: Error): VerificationErrorCode => {
   const code = codeOf(error) ?? callbackErrorCode(error)
   if (code) return code
   if (error instanceof SdJwtError) return 'INVALID_SD_JWT'
+  if (!(error instanceof JoseError)) return 'UNKNOWN_ERROR'
 
-  // A claim or structure that does not validate is classified by its first error. A failed time check
-  // is a JwtTimeClaimError, which carries its code.
-  if (error instanceof JoseValidationError) {
-    const issue = error.issues.find((candidate) => candidate.severity === 'error')
-    const claim = issue?.path[0]
-    const expectedClaimCode = typeof claim === 'string' ? EXPECTED_CLAIM_ERROR_CODES[claim] : undefined
-    switch (issue?.code) {
-      case 'claim_value_mismatch':
-        return expectedClaimCode ?? 'UNKNOWN_ERROR'
-      case 'claim_missing':
-        return expectedClaimCode ?? 'MISSING_REQUIRED_CLAIMS'
-      // RFC 7515 Section 4.1.11: a JWS with a critical header parameter that is not understood is invalid
-      case 'invalid_crit':
-      case 'unsupported_crit':
-        return 'INVALID_JWT_SIGNATURE'
-      default:
-        return 'INVALID_JWT_FORMAT'
-    }
+  // A failed time check is a JwtTimeClaimError, which carries its code
+  const issue = error.issues.find((candidate) => candidate.severity === 'error')
+  if (!issue) return 'UNKNOWN_ERROR'
+  if (isSignatureIssue(issue)) return 'INVALID_JWT_SIGNATURE'
+
+  const claim = issue.path[0]
+  const expectedClaimCode = typeof claim === 'string' ? EXPECTED_CLAIM_ERROR_CODES[claim] : undefined
+  switch (issue.code) {
+    case 'claim_value_mismatch':
+      return expectedClaimCode ?? 'UNKNOWN_ERROR'
+    case 'claim_missing':
+      return expectedClaimCode ?? 'MISSING_REQUIRED_CLAIMS'
+    // RFC 7515 Section 4.1.11: a JWS with a critical header parameter that is not understood is invalid
+    case 'invalid_crit':
+    case 'unsupported_crit':
+      return 'INVALID_JWT_SIGNATURE'
+    case 'invalid_argument':
+    case 'unsupported':
+      return 'UNKNOWN_ERROR'
+    default:
+      return 'INVALID_JWT_FORMAT'
   }
-
-  // Any other way the issuer-signed JWT does not verify: the signature, the algorithm or the signer
-  if (error instanceof JoseVerificationError) return 'INVALID_JWT_SIGNATURE'
-  if (error instanceof JoseParseError) return 'INVALID_JWT_FORMAT'
-
-  return 'UNKNOWN_ERROR'
 }
 
 /**
@@ -543,13 +554,12 @@ const decodeErrorToCode = (error: Error): VerificationErrorCode => {
   const code = codeOf(error)
   if (code) return code
 
-  if (error instanceof JoseValidationError) {
-    const issue = error.issues.find((candidate) => candidate.severity === 'error')
-    if (issue?.path[0] === 'kbJwt') return 'KEY_BINDING_SIGNATURE_INVALID'
-    if (issue?.code === 'invalid_crit') return 'INVALID_JWT_SIGNATURE'
-  }
+  if (!(error instanceof JoseError)) return 'INVALID_SD_JWT'
 
-  return error instanceof JoseError || error instanceof JoseValidationError ? 'INVALID_JWT_FORMAT' : 'INVALID_SD_JWT'
+  const issue = error.issues.find((candidate) => candidate.severity === 'error')
+  if (issue?.path[0] === 'kbJwt') return 'KEY_BINDING_SIGNATURE_INVALID'
+  if (issue?.code === 'invalid_crit') return 'INVALID_JWT_SIGNATURE'
+  return 'INVALID_JWT_FORMAT'
 }
 
 /**
@@ -608,9 +618,9 @@ export class SdJwtInstance<
     code?: VerificationErrorCode
   ): z.infer<DecodedPayloadSchema> {
     try {
-      return parseWithErrorHandling(this.decodedPayloadSchema, claims, errorMessage, JoseValidationError)
+      return parseWithErrorHandling(this.decodedPayloadSchema, claims, errorMessage, JoseError)
     } catch (error) {
-      if (!(error instanceof JoseValidationError)) throw error
+      if (!(error instanceof JoseError)) throw error
       throw new SdJwtError(error.message, { details: error.issues, code, cause: error })
     }
   }
@@ -680,7 +690,7 @@ export class SdJwtInstance<
 
     // The claims are validated before they are packed, the same way they are once disclosed, so that an
     // SD-JWT this instance issues is one it would also accept. What is packed is the validated value.
-    parseWithErrorHandling(zJwtPayload, payload, 'Unable to issue the SD-JWT, invalid claims', JoseValidationError)
+    parseWithErrorHandling(zJwtPayload, payload, 'Unable to issue the SD-JWT, invalid claims', JoseError)
     const claims = this.parseClaims(payload, 'Unable to issue the SD-JWT, invalid claims') as Extensible
 
     // A schema may fill in a claim, but not drop one: a schema that strips the claims it does not
@@ -720,7 +730,7 @@ export class SdJwtInstance<
       this.validateIssuerSignedJwtHeader(header)
     }
     if ((this.headerSchema as BaseSchema) !== zSdJwtHeader) {
-      parseWithErrorHandling(zSdJwtHeader, header, 'Unable to issue the SD-JWT, invalid header', JoseValidationError)
+      parseWithErrorHandling(zSdJwtHeader, header, 'Unable to issue the SD-JWT, invalid header', JoseError)
     }
     const jwt = new Jwt<BaseSchema, BaseSchema>({
       header,
@@ -959,9 +969,7 @@ export class SdJwtInstance<
           // of NaN, are classified as they are for the credential. Any other failure is reported as an
           // invalid key binding.
           const code =
-            codeOf(error) ??
-            callbackErrorCode(error) ??
-            (error instanceof JoseInvalidArgumentError ? 'UNKNOWN_ERROR' : undefined)
+            codeOf(error) ?? callbackErrorCode(error) ?? (isInvalidOption(error) ? 'UNKNOWN_ERROR' : undefined)
           if (code === 'KEY_BINDING_SD_HASH_INVALID') {
             addError(code, error.message, (error as SdJwtError).details)
           } else {
@@ -1114,7 +1122,7 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
     this.validateReservedFields(payload)
     this.validateDisclosureFrame(disclosureFrame as DisclosureFrame<Extensible> | undefined)
     // Before they are packed, as `verify` validates the claims once disclosed
-    parseWithErrorHandling(zJwtPayload, payload, 'Unable to issue the SD-JWT, invalid claims', JoseValidationError)
+    parseWithErrorHandling(zJwtPayload, payload, 'Unable to issue the SD-JWT, invalid claims', JoseError)
 
     const hashAlg = this.userConfig.hashAlg ?? SdJwtInstance.defaultHashAlg
 
@@ -1135,18 +1143,21 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
       zSdJwtPayload,
       jwtPayload,
       'Unable to sign the JWT, invalid claims set',
-      JoseValidationError
+      JoseError
     )
     const [first, ...rest] = options.signatures.map(({ signer, header }) => {
       const protectedHeader = parseWithErrorHandling(
         zSdJwtHeader,
         { typ: this.type, ...jwsHeaderFromSigner(signer), ...header, alg: signer.alg },
         'Unable to sign the JWT, invalid header',
-        JoseValidationError
+        JoseError
       )
       // RFC 7519: the claims set of a JWT is base64url encoded
       if (protectedHeader.b64 === false) {
-        throw new JoseNotSupportedError(`Unable to sign the JWT, its header sets 'b64' to false.`)
+        throw new JoseError(`Unable to sign the JWT, its header sets 'b64' to false.`, {
+          code: 'unsupported',
+          path: ['b64'],
+        })
       }
       return { protectedHeader, signer }
     })

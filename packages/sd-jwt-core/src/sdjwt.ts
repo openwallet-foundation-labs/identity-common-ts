@@ -1,5 +1,5 @@
 import { type BaseSchema, parseWithErrorHandling, prefixIssuePaths } from '@owf/identity-common'
-import { JoseValidationError } from '@owf/jose'
+import { JoseError } from '@owf/jose'
 import type z from 'zod'
 import { createHashMapping, type DecodeJwtOptions, getSdAlgAndPayload, splitSdJwt, unpack } from './decode'
 import { createDecoy } from './decoy'
@@ -40,6 +40,20 @@ const addDisclosureDigest = (digest: string, seenDigests: Set<string>) => {
   }
   seenDigests.add(digest)
 }
+
+const JWS_PARTS: ReadonlyArray<string | number> = ['protected', 'payload', 'signature']
+
+/**
+ * Whether `@owf/jose` rejects a JWT as not well-formed, with an `invalid_format` issue at the token or one
+ * of its parts, or as using a feature it does not support, rather than for a header or payload that does
+ * not validate
+ */
+const isMalformedJwt = (error: JoseError) =>
+  error.issues.some(
+    ({ code, path }) =>
+      code === 'unsupported' ||
+      (code === 'invalid_format' && (path.length === 0 || (path.length === 1 && JWS_PARTS.includes(path[0]))))
+  )
 
 export type SdJwtData<HeaderSchema extends BaseSchema, PayloadSchema extends BaseSchema> = {
   jwt?: Jwt<HeaderSchema, PayloadSchema>
@@ -121,8 +135,9 @@ export class SdJwt<
     try {
       return KbJwt.fromKbEncode(encodedKbJwt)
     } catch (error) {
-      if (!(error instanceof JoseValidationError)) throw error
-      throw new JoseValidationError('Invalid Key Binding JWT', { issues: prefixIssuePaths('kbJwt', error.issues) })
+      // Only issues of a structure that does not validate get the path, a JWT that is not well-formed stays as it is
+      if (!(error instanceof JoseError) || isMalformedJwt(error)) throw error
+      throw new JoseError('Invalid Key Binding JWT', { issues: prefixIssuePaths('kbJwt', error.issues) })
     }
   }
 
@@ -141,10 +156,10 @@ export class SdJwt<
     })
 
     if (options?.headerSchema && (options.headerSchema as BaseSchema) !== zSdJwtHeader) {
-      parseWithErrorHandling(zSdJwtHeader, jwt.header, 'Invalid SD-JWT header', JoseValidationError)
+      parseWithErrorHandling(zSdJwtHeader, jwt.header, 'Invalid SD-JWT header', JoseError)
     }
     if (options?.payloadSchema && (options.payloadSchema as BaseSchema) !== zSdJwtPayload) {
-      parseWithErrorHandling(zSdJwtPayload, jwt.payload, 'Invalid SD-JWT payload', JoseValidationError)
+      parseWithErrorHandling(zSdJwtPayload, jwt.payload, 'Invalid SD-JWT payload', JoseError)
     }
 
     return jwt

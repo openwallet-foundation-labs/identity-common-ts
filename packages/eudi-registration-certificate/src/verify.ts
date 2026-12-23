@@ -7,7 +7,7 @@
 import { CwtClaimVerificationError, CwtPayload } from '@owf/cose'
 import { verifyJadesJwt } from '@owf/eudi-jades'
 import { secondsToDate } from '@owf/identity-common'
-import { JoseValidationError } from '@owf/jose'
+import { JoseError } from '@owf/jose'
 import { parseRegistrationCertificateCwt, verifyCwtSignature } from './cwt'
 import { REGISTRATION_CERTIFICATE_JWS_ALGORITHMS } from './schemas'
 import { decodeRegistrationCertificateJwt } from './signer'
@@ -126,6 +126,12 @@ export async function verifyRegistrationCertificate({
 function verificationError(error: unknown) {
   return asValidationError(error, 'Registration certificate does not verify', {
     code: 'invalid_signature',
-    path: error instanceof JoseValidationError || error instanceof CwtClaimVerificationError ? ['payload'] : [],
+    path: isJoseClaimError(error) || error instanceof CwtClaimVerificationError ? ['payload'] : [],
   })
 }
+
+const CLAIM_CODES: string[] = ['claim_missing', 'claim_value_mismatch', 'expired', 'not_yet_valid']
+
+// A claim issue of `@owf/jose` is about the payload
+const isJoseClaimError = (error: unknown) =>
+  error instanceof JoseError && error.issues.some((issue) => CLAIM_CODES.includes(issue.code))

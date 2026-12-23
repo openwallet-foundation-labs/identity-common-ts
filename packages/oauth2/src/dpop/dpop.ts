@@ -11,7 +11,7 @@ import {
   calculateJwkThumbprint,
   type DecodeJwtResult,
   decodeJwt,
-  JoseInvalidArgumentError,
+  JoseError,
   type JwsSignerJwk,
   signJwt,
   verifyJwt,
@@ -279,7 +279,7 @@ export async function verifyDpopJwt(options: VerifyDpopJwtOptions) {
     }
   } catch (error) {
     // A wrong option, such as a negative skew, is a mistake of the server, not of the proof
-    if (error instanceof IdentityError && !(error instanceof JoseInvalidArgumentError)) {
+    if (error instanceof IdentityError && !(error instanceof JoseError && error.findIssue('invalid_argument'))) {
       throw new Oauth2ServerErrorResponseError(
         {
           error: Oauth2ErrorCodes.InvalidDpopProof,

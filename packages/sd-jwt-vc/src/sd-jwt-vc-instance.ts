@@ -16,7 +16,7 @@ import {
   VALIDATION_CODES,
   validationErrorMessage,
 } from '@owf/identity-common'
-import { JoseValidationError } from '@owf/jose'
+import { JoseError } from '@owf/jose'
 import {
   type DecodeStatusListJwtResult,
   decodeStatusListJwt,
@@ -155,7 +155,7 @@ export class SdJwtVcInstance<
    */
   protected validateIssuerSignedJwtHeader(header: unknown): void {
     if ((this.headerSchema as z.ZodType) !== zSdJwtVcHeader) {
-      parseWithErrorHandling(zSdJwtVcHeader, header, 'Invalid SD-JWT VC header', JoseValidationError)
+      parseWithErrorHandling(zSdJwtVcHeader, header, 'Invalid SD-JWT VC header', JoseError)
     }
   }
 

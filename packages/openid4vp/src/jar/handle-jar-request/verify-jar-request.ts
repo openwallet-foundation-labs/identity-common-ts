@@ -12,8 +12,7 @@ import {
   type DecodeJwtResult,
   decodeJwt,
   decodeJwtHeader,
-  JoseValidationError,
-  JoseVerificationError,
+  JoseError,
   type Jwk,
   type JwsSigner,
   type JwsSignerWithJwk,
@@ -197,7 +196,7 @@ function withUnverifiedAuthorizationRequest(error: unknown, requestObject: strin
   const serverError =
     error instanceof Oauth2ServerErrorResponseError
       ? error
-      : error instanceof JoseVerificationError
+      : error instanceof JoseError && error.findIssue(['invalid_signature', 'key_not_found'])
         ? new Oauth2ServerErrorResponseError(
             {
               error: Oauth2ErrorCodes.InvalidRequestObject,
@@ -205,8 +204,8 @@ function withUnverifiedAuthorizationRequest(error: unknown, requestObject: strin
             },
             { cause: error, internalMessage: error.message }
           )
-        : // e.g. a request object that is expired or not yet valid
-          error instanceof JoseValidationError
+        : // e.g. a request object that is expired or not yet valid, not a mistake of the caller
+          error instanceof JoseError && !error.findIssue(['invalid_argument', 'unsupported'])
           ? new Oauth2ServerErrorResponseError(
               {
                 error: Oauth2ErrorCodes.InvalidRequestObject,

@@ -3,7 +3,7 @@ import { dateToSeconds, IdentityError, parseWithErrorHandling } from '@owf/ident
 import {
   calculateJwkThumbprint,
   decodeJwt,
-  JoseInvalidArgumentError,
+  JoseError,
   type JwsSigner,
   jwsHeaderFromSigner,
   signJwt,
@@ -311,7 +311,7 @@ export async function verifyClientAttestation({
   } catch (error) {
     // Covers Oauth2Error, the jose errors and a ValidationError for a malformed client attestation. A wrong
     // option, such as a negative skew, is a mistake of the server, not of the client.
-    if (error instanceof IdentityError && !(error instanceof JoseInvalidArgumentError)) {
+    if (error instanceof IdentityError && !(error instanceof JoseError && error.findIssue('invalid_argument'))) {
       throw new Oauth2ServerErrorResponseError(
         {
           error: Oauth2ErrorCodes.InvalidClient,

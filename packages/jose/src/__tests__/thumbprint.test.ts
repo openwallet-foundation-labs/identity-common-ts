@@ -1,7 +1,7 @@
 import { base64url, type HashAlgorithm, type Hasher, stringToBytes } from '@owf/identity-common'
 import * as referenceJose from 'jose'
 import { describe, expect, it } from 'vitest'
-import { JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import { isJwkInSet } from '../jwk/jwks'
 import { calculateJwkThumbprint, calculateJwkThumbprintUri } from '../jwk/thumbprint'
 import type { Jwk } from '../jwk/z-jwk'
@@ -92,22 +92,20 @@ describe('calculateJwkThumbprint', () => {
   it('rejects a key type for which no thumbprint members are defined', async () => {
     // An ML-DSA key, whose key type this package does not know
     await expect(thumbprint({ kty: 'AKP', alg: 'ML-DSA-44', pub: 'cHVibGlj' })).rejects.toThrow(
-      joseError(JoseValidationError, 'Unable to calculate the thumbprint of the jwk')
+      joseError(JoseError, 'Unable to calculate the thumbprint of the jwk')
     )
   })
 
   it('rejects an OKP key without x', async () => {
     await expect(thumbprint({ kty: 'OKP', crv: 'Ed25519' })).rejects.toThrow(
-      joseError(JoseValidationError, 'Unable to calculate the thumbprint of the jwk')
+      joseError(JoseError, 'Unable to calculate the thumbprint of the jwk')
     )
   })
 
   it('rejects an EC key whose x is not a string', async () => {
     const jwk = { kty: 'EC', crv: 'P-256', x: 1, y: ecY } as unknown as Jwk
 
-    await expect(thumbprint(jwk)).rejects.toThrow(
-      joseError(JoseValidationError, 'Unable to calculate the thumbprint of the jwk')
-    )
+    await expect(thumbprint(jwk)).rejects.toThrow(joseError(JoseError, 'Unable to calculate the thumbprint of the jwk'))
   })
 })
 
@@ -173,7 +171,7 @@ describe('isJwkInSet with a set that holds a key without a thumbprint', () => {
 
   it('rejects a key to look for whose key type has no thumbprint members, whatever the set holds', async () => {
     await expect(isJwkInSet({ jwk: mlDsaJwk, jwks: [mlDsaJwk], hashCallback })).rejects.toThrow(
-      joseError(JoseValidationError, 'Unable to calculate the thumbprint of the jwk')
+      joseError(JoseError, 'Unable to calculate the thumbprint of the jwk')
     )
   })
 })

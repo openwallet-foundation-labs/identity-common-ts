@@ -314,7 +314,7 @@ them. Callers that need the original logical length must preserve it separately.
 | `zReferencedTokenJwtPayload` / `zStatusClaim` / `zStatusListReference` | Schemas for a Referenced Token, its `status` claim and the `status_list` reference in it |
 | `JWT_STATUS_LIST_TYPE` | `"statuslist+jwt"` |
 | `JwtClaimNames` | Claim name constants |
-| `JoseError`, `JoseValidationError`, `JoseParseError`, … | The `@owf/jose` errors signing, decoding and verifying a Status List Token in JWT format raise. `JoseValidationError` is not a `JoseError`, so catch both |
+| `JoseError` | The error of `@owf/jose` that signing, decoding and verifying a Status List Token in JWT format raise. The code of its issue says what failed, e.g. `invalid_signature` for a signature that does not verify |
 
 ### CWT Transport
 
