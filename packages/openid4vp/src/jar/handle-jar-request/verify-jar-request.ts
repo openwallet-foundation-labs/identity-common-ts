@@ -325,7 +325,10 @@ async function verifyJarRequestObject(options: {
   } else {
     jwtSigner = jwsSignerFromHeader({
       header: jwt.header,
-      issuer: jwt.payload.iss,
+      // Not the `iss`, which the wallet must ignore (OpenID4VP 1.0 Section 5): a relative `kid` belongs to the DID of the
+      // client. That another DID did not sign the request is checked by `validateOpenid4vpClientId`.
+      issuer: clientIdPrefix === 'decentralized_identifier' ? clientIdIdentifier : undefined,
+      allowDidKidIssuerMismatch: true,
       allowedSignerMethods: clientIdToSignerMethod[clientIdPrefix],
     })
   }
