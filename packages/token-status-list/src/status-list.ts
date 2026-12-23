@@ -1,11 +1,6 @@
-import { concatBytes, ValidationIssues } from '@owf/identity-common'
+import { concatBytes } from '@owf/identity-common'
 import { deflate, Inflate, type ZStream } from 'pako'
-import {
-  STATUS_LIST_VALIDATION_CODES,
-  StatusListError,
-  type StatusListValidationCode,
-  type StatusListValidationContexts,
-} from './status-list-error'
+import { STATUS_LIST_VALIDATION_CODES, StatusListError } from './status-list-error'
 import { type BitsPerStatus, StatusType } from './types'
 
 /**
@@ -22,8 +17,6 @@ function assertStatusValue(value: number, bitsPerStatus: BitsPerStatus, index: n
   }
 }
 
-type StatusListIssues = ValidationIssues<StatusListValidationCode, StatusListValidationContexts>
-
 // Draft 16 § 8.3: an index outside the list must reject the Referenced Token, and NaN or a fraction would read undefined
 function isIndexOf(statusList: StatusList, index: number): boolean {
   return Number.isInteger(index) && index >= 0 && index < statusList.totalStatuses
@@ -35,26 +28,23 @@ function isIndexOf(statusList: StatusList, index: number): boolean {
  * @throws StatusListError with an `index_out_of_range` or `status_not_valid` issue.
  */
 export function verifyStatusValid(statusList: StatusList, idx: number): void {
-  const issues: StatusListIssues = new ValidationIssues()
   const { totalStatuses } = statusList
 
   if (!isIndexOf(statusList, idx)) {
-    issues.add({
+    throw new StatusListError('The Referenced Token is not in the status list', {
       code: STATUS_LIST_VALIDATION_CODES.INDEX_OUT_OF_RANGE,
       message: `Index out of bounds: ${idx} is not an index of a list of ${totalStatuses} statuses`,
       context: { idx, totalStatuses },
     })
-    throw new StatusListError('The Referenced Token is not in the status list', { issues: issues.issues })
   }
 
   const status = statusList.getStatus(idx)
   if (status !== StatusType.Valid) {
-    issues.add({
+    throw new StatusListError('The Referenced Token is not Valid', {
       code: STATUS_LIST_VALIDATION_CODES.STATUS_NOT_VALID,
       message: `Status for id '${idx}' is not Valid (${StatusType.Valid}), but is instead '${status}'`,
       context: { idx, status },
     })
-    throw new StatusListError('The Referenced Token is not Valid', { issues: issues.issues })
   }
 }
 
@@ -199,13 +189,11 @@ export class StatusList {
   private assertIndex(index: number): void {
     if (!isIndexOf(this, index)) {
       const { totalStatuses } = this
-      const issues: StatusListIssues = new ValidationIssues()
-      issues.add({
+      throw new StatusListError('The index is not in the status list', {
         code: STATUS_LIST_VALIDATION_CODES.INDEX_OUT_OF_RANGE,
         message: `Index out of bounds: ${index} is not an index of a list of ${totalStatuses} statuses`,
         context: { idx: index, totalStatuses },
       })
-      throw new StatusListError('The index is not in the status list', { issues: issues.issues })
     }
   }
 
@@ -242,12 +230,10 @@ export class StatusList {
       statusList.#totalStatuses = (byteArray.length * 8) / bitsPerStatus
       return statusList
     } catch (err: unknown) {
-      const issues: StatusListIssues = new ValidationIssues()
-      issues.add({
+      throw new StatusListError('The status list cannot be decompressed', {
         code: STATUS_LIST_VALIDATION_CODES.INVALID_STATUS_LIST,
         message: err instanceof Error ? err.message : String(err),
       })
-      throw new StatusListError('The status list cannot be decompressed', { issues: issues.issues })
     }
   }
 

@@ -78,7 +78,6 @@ import { type VerifyTrustedListOptions, verifyTrustedListSignature } from './ver
  * @throws TrustedListError with an `invalid_argument` issue when `trustAnchors` is missing or empty, or the issue of
  *   {@link verifyTrustedListSignature} when the signature is not valid.
  */
-
 export async function loadTrustedList(
   xml: string,
   options: Required<VerifyTrustedListOptions> & ParseTrustedListOptions

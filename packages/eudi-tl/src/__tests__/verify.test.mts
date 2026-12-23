@@ -187,6 +187,18 @@ describe('verifyTrustedListSignature', () => {
     await expect(verifyTrustedListSignature(UNSIGNED_TSL_XML)).rejects.toThrow(trustedListIssue('missing_value'))
   })
 
+  it.each([
+    ['an X509Certificate that is not a certificate', /(<ds:X509Certificate>)[^<]*/, '$1AAAA'],
+    ['a SignatureValue that is not base64', /(<ds:SignatureValue[^>]*>)[^<]*/, '$1***'],
+  ])('rejects a signature with %s as invalid_format', async (_, pattern, replacement) => {
+    const malformed = SIGNED_TSL_XML.replace(pattern, replacement)
+    expect(malformed).not.toBe(SIGNED_TSL_XML)
+
+    await expect(verifyTrustedListSignature(malformed, { trustAnchors })).rejects.toThrow(
+      trustedListIssue('invalid_format', { format: 'xmldsig' })
+    )
+  })
+
   it('verifies through a caller-installed ("bring your own crypto") engine', async () => {
     // A thin recording wrapper around the global engine: it must be the one
     // actually doing the work, not `globalThis.crypto`.

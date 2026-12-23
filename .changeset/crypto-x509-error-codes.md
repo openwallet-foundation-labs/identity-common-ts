@@ -16,5 +16,3 @@ Every error of `@owf/crypto` and `@owf/x509` has an issue with a specific code. 
 - Input that is not a certificate or CRL is `invalid_format` with the `format` `pem`, `base64`, `der`, `certificate` or `crl`, and the parse error as `cause`. An extension that does not decode is `invalid_format` at `['extensions', <name>]`, and a second instance of an extension is `not_allowed` at `['extensions', <oid>]`.
 - A template value that `prepareCertificate`, `prepareCrl` or `assembleCertificate` can't use is `invalid_argument` with the `argument`, such as `serialNumber`, `notAfter`, `subject`, `extensions`, `crlNumber`, `nextUpdate` or `signature`. An issuer certificate or SPKI that does not parse is `invalid_format` at `['issuerCertificate']` or `['subjectPublicKey']`.
 - A signature algorithm, key type or curve the package does not implement is `unsupported`.
-
-**Breaking:** an `X509Error` for input that does not parse has the parse error as `cause`, no longer as `details`.

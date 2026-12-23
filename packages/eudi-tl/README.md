@@ -239,12 +239,13 @@ All failures throw a `TrustedListError`. The code of its issues says what failed
 
 | Code | Failure |
 | --- | --- |
-| `invalid_format` | The XML is not well-formed, or not a TS 119 612 `TrustServiceStatusList` |
+| `invalid_format` | The XML is not well-formed or not a TS 119 612 `TrustServiceStatusList` (`format` `xml`), its `ds:Signature` is not well-formed (`xmldsig`), or the signature does not follow the profile of TS 119 612 (`ETSI TS 119 612`) |
 | A schema code or a code of `TRUSTED_LIST_VALIDATION_CODES` | The list does not conform to the schema or a profile |
 | `missing_value` | The list has no `ds:Signature` |
 | `invalid_signature` | The signature does not verify, or could not be verified |
 | `key_not_found` | The signature has no `X509Certificate` in its `KeyInfo` |
 | `untrusted_signer` | The signer is not among the `trustAnchors` |
+| `invalid_argument` | `trustAnchors` is missing or empty |
 
 Treat a signature failure as fail-closed. When a failure wraps an underlying error, such as a crypto error during verification, it is the `cause`.
 

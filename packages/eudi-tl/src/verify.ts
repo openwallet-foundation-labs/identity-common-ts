@@ -32,6 +32,10 @@ function elementsWithId(doc: XmlDocument, id: string): XmlElement[] {
   )
 }
 
+/** A signature that does not follow the profile of ETSI TS 119 612 */
+const profileError = (message: string) =>
+  new TrustedListError(message, { code: 'invalid_format', context: { format: 'ETSI TS 119 612' } })
+
 /**
  * Check the signature against the profile of ETSI TS 119 612 before xmldsigjs verifies it.
  *
@@ -47,10 +51,6 @@ function elementsWithId(doc: XmlDocument, id: string): XmlElement[] {
  * Signature Best Practices section 3.1). So one reference is `URI=""` or the `Id` of the root, which no other element
  * has, and at most one other reference is to the XAdES `SignedProperties` of the signature.
  */
-/** A signature that does not follow the profile of ETSI TS 119 612 */
-const profileError = (message: string) =>
-  new TrustedListError(message, { code: 'invalid_format', context: { format: 'ETSI TS 119 612' } })
-
 function assertSignatureProfile(doc: XmlDocument, signature: XmlElement): void {
   const root = doc.documentElement
   if (
@@ -221,9 +221,9 @@ class SignerCertificateSignedXml extends xadesjs.SignedXml {
 /**
  * Verify the enveloped XAdES/XMLDSig signature of an ETSI TS 119 612 Trusted
  * List. Throws a {@link TrustedListError} when the signature is missing
- * (`missing_value`), not the only `ds:Signature` of the list, uses a transform
- * other than the enveloped signature and canonicalization or does not reference
- * the list itself (`invalid_format`), is invalid (`invalid_signature`), has no
+ * (`missing_value`), not the only `ds:Signature` of the list, not well-formed,
+ * uses a transform other than the enveloped signature and canonicalization or
+ * does not reference the list itself (`invalid_format`), is invalid (`invalid_signature`), has no
  * signer certificate (`key_not_found`), when `trustAnchors` is empty
  * (`invalid_argument`), or (with `trustAnchors`) is not verified by the key of a
  * pinned scheme operator certificate (`untrusted_signer`).
@@ -269,7 +269,16 @@ export async function verifyTrustedListSignature(
   // xadesjs is typed against the lib.dom DOM; @xmldom implements the same
   // shape at runtime, so bridge the two nominal types at this boundary only.
   const signedXml = new SignerCertificateSignedXml(doc as unknown as Document)
-  signedXml.LoadXml(signatures[0] as unknown as Element)
+  try {
+    signedXml.LoadXml(signatures[0] as unknown as Element)
+  } catch (error) {
+    // LoadXml only reads the signature element, so anything it throws is a signature that is not well-formed
+    throw new TrustedListError('Unable to verify the trusted list signature', {
+      code: 'invalid_format',
+      context: { format: 'xmldsig' },
+      cause: error,
+    })
+  }
 
   const certificates = signedXml.keyInfoCertificates()
   if (certificates.length === 0) {

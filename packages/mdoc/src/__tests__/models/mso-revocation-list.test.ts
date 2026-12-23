@@ -154,12 +154,20 @@ suite('verifyStatusListToken with an entry that is not Valid', () => {
   const verify = async (
     {
       status,
-      expirationTime = new Date(Date.now() + 3_600_000),
+      expirationTime,
       maxDecompressedBytes,
       maxResponseBytes,
     }: { status: StatusType; expirationTime?: Date; maxDecompressedBytes?: number; maxResponseBytes?: number },
     statusListInfo = { uri, idx }
-  ) => {
+  ) => verifyToken(await sign({ status, expirationTime }), statusListInfo, { maxDecompressedBytes, maxResponseBytes })
+
+  const sign = ({
+    status,
+    expirationTime = new Date(Date.now() + 3_600_000),
+  }: {
+    status: StatusType
+    expirationTime?: Date
+  }) => {
     const statusListCwt = new StatusListCwt({
       payload: { statusList: new StatusList(new Array(10).fill(StatusType.Valid), 2), subject: uri, expirationTime },
       protectedHeaders: ProtectedHeaders.create({
@@ -170,12 +178,10 @@ suite('verifyStatusListToken with an entry that is not Valid', () => {
       }),
     })
     statusListCwt.updateStatusList(idx, status)
-    const token = await statusListCwt.signAndEncode(
+    return statusListCwt.signAndEncode(
       { signingKey: CoseKey.fromJwk(ISSUER_PRIVATE_KEY_JWK), algorithm: SignatureAlgorithm.ES256 },
       { sign: mdocContext.cose.sign1.sign }
     )
-
-    return verifyToken(token, statusListInfo, { maxDecompressedBytes, maxResponseBytes })
   }
 
   const verifyToken = (
@@ -276,6 +282,14 @@ suite('verifyStatusListToken with an entry that is not Valid', () => {
 
     await expect(verification).rejects.toThrow(InvalidRevocationListError)
     await expect(verification).rejects.toThrow('The status list could not be inflated')
+  })
+
+  test('Verify a status list with a signature that does not verify', async () => {
+    const token = await sign({ status: StatusType.Valid })
+    // The signature is the last item of the COSE_Sign1, so this changes its last byte
+    token[token.length - 1] ^= 0xff
+
+    await expect(verifyToken(token)).rejects.toThrow(InvalidSignatureError)
   })
 })
 
