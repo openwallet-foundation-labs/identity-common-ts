@@ -1,4 +1,4 @@
-import { compareBytes } from '@owf/identity-common'
+import { compareBytes, errorMessageValue } from '@owf/identity-common'
 import type { AnyTypedMap } from '../../utils/typed-map.js'
 import { CoseError } from '../error.js'
 import { type DigestAlgorithm, HashAlgorithm, RegisteredCwtHeaderClaimKey } from './defaults.js'
@@ -75,7 +75,7 @@ export async function verifyX5t(
   const [hashAlgorithm, expectedHash] = x5t as [unknown, Uint8Array]
   if (hashAlgorithm !== HashAlgorithm.SHA256) {
     throw new CoseError(
-      `The x5t of the protected header uses hash algorithm '${String(hashAlgorithm)}', only SHA-256 (-16) is supported`,
+      `The x5t of the protected header uses hash algorithm '${errorMessageValue(String(hashAlgorithm))}', only SHA-256 (-16) is supported`,
       { code: 'unsupported', path: x5tPath }
     )
   }

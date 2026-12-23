@@ -159,6 +159,20 @@ describe('sign1 errors', () => {
     expect(() => sign1.algorithm).toThrow(coseIssue(algorithmPath, 'unsupported'))
   })
 
+  test('does not support the name of a signature algorithm as the algorithm in the header', () => {
+    const sign1 = Sign1.create({ protectedHeaders: new Map([[1, 'ESP256']]), payload: new Uint8Array([1]) })
+
+    expect(() => sign1.algorithm).toThrow(
+      coseIssue(algorithmPath, 'unsupported', { supported: expect.not.arrayContaining(['ESP256']) })
+    )
+  })
+
+  test('escapes the algorithm in the header in the message', () => {
+    const sign1 = Sign1.create({ protectedHeaders: new Map([[1, 'a\nb']]), payload: new Uint8Array([1]) })
+
+    expect(() => sign1.algorithm).toThrow('The algorithm a\\nb of the Sign1 is not a signature algorithm')
+  })
+
   test('rejects signing without a signature algorithm', async () => {
     const sign1 = Sign1.create({ payload: new Uint8Array([1]) })
 

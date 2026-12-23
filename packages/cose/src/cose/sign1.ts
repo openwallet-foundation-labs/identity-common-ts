@@ -1,3 +1,4 @@
+import { errorMessageValue } from '@owf/identity-common'
 import z from 'zod'
 import {
   type AnyCborStructure,
@@ -42,6 +43,11 @@ export const zSign1Decoded = z.object({
 
 export type Sign1EncodedStructure = z.infer<typeof zSign1Encoded>
 export type Sign1DecodedStructure = z.infer<typeof zSign1Decoded>
+
+// Only the numbers, as `Object.values` of a numeric enum also returns its names
+const signatureAlgorithms = Object.values(SignatureAlgorithm).filter(
+  (value): value is SignatureAlgorithm => typeof value === 'number'
+)
 
 const ecdsaCurves = [
   Curve['P-256'],
@@ -297,11 +303,11 @@ export class Sign1 extends CborStructure<Sign1EncodedStructure, Sign1DecodedStru
     const algorithm = this.protectedHeaders.headers?.get(RegisteredCwtHeaderClaimKey.Algorithm) as
       | SignatureAlgorithm
       | undefined
-    if (algorithm && !Object.values(SignatureAlgorithm).includes(algorithm)) {
-      throw new CoseError(`The algorithm ${String(algorithm)} of the Sign1 is not a signature algorithm`, {
+    if (algorithm && !signatureAlgorithms.includes(algorithm)) {
+      throw new CoseError(`The algorithm ${errorMessageValue(algorithm)} of the Sign1 is not a signature algorithm`, {
         code: 'unsupported',
         path: ['protectedHeaders', RegisteredCwtHeaderClaimKey.Algorithm],
-        context: { supported: Object.values(SignatureAlgorithm) },
+        context: { supported: signatureAlgorithms },
       })
     }
 
@@ -414,7 +420,7 @@ export class Sign1 extends CborStructure<Sign1EncodedStructure, Sign1DecodedStru
       )
     }
 
-    if (!Object.values(SignatureAlgorithm).includes(signatureAlgorithm as SignatureAlgorithm)) {
+    if (!signatureAlgorithms.includes(signatureAlgorithm as SignatureAlgorithm)) {
       throw new CoseError('algorithm provided in the options or key is not a valid signing algorithm', {
         code: 'invalid_argument',
         context: { argument: 'algorithm' },

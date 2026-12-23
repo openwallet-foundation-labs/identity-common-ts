@@ -1,3 +1,4 @@
+import { errorMessageValue } from '@owf/identity-common'
 import { z } from 'zod'
 import {
   type AnyCborStructure,
@@ -35,6 +36,9 @@ export const zMac0Decoded = z.object({
 
 export type Mac0EncodedStructure = z.infer<typeof zMac0Encoded>
 export type Mac0DecodedStructure = z.infer<typeof zMac0Decoded>
+
+// Only the numbers, as `Object.values` of a numeric enum also returns its names
+const macAlgorithms = Object.values(MacAlgorithm).filter((value): value is MacAlgorithm => typeof value === 'number')
 
 export type Mac0Context = {
   authenticate: (options: {
@@ -203,11 +207,11 @@ export class Mac0 extends CborStructure<Mac0EncodedStructure, Mac0DecodedStructu
     const algorithm = this.protectedHeaders.headers?.get(RegisteredCwtHeaderClaimKey.Algorithm) as
       | MacAlgorithm
       | undefined
-    if (algorithm && !Object.values(MacAlgorithm).includes(algorithm)) {
-      throw new CoseError(`The algorithm ${String(algorithm)} of the Mac0 is not a MAC algorithm`, {
+    if (algorithm && !macAlgorithms.includes(algorithm)) {
+      throw new CoseError(`The algorithm ${errorMessageValue(algorithm)} of the Mac0 is not a MAC algorithm`, {
         code: 'unsupported',
         path: ['protectedHeaders', RegisteredCwtHeaderClaimKey.Algorithm],
-        context: { supported: Object.values(MacAlgorithm) },
+        context: { supported: macAlgorithms },
       })
     }
 
@@ -279,11 +283,14 @@ export class Mac0 extends CborStructure<Mac0EncodedStructure, Mac0DecodedStructu
       )
     }
 
-    if (!Object.values(MacAlgorithm).includes(macAlgorithm as MacAlgorithm)) {
-      throw new CoseError(`The algorithm ${String(macAlgorithm)} in the options or key is not a MAC algorithm`, {
-        code: 'invalid_argument',
-        context: { argument: 'algorithm' },
-      })
+    if (!macAlgorithms.includes(macAlgorithm as MacAlgorithm)) {
+      throw new CoseError(
+        `The algorithm ${errorMessageValue(macAlgorithm)} in the options or key is not a MAC algorithm`,
+        {
+          code: 'invalid_argument',
+          context: { argument: 'algorithm' },
+        }
+      )
     }
 
     this.structure.tag = await ctx.authenticate({

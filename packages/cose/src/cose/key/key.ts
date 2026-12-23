@@ -1,4 +1,4 @@
-import { addValidationIssue, bytesToString, concatBytes, stringToBytes } from '@owf/identity-common'
+import { addValidationIssue, bytesToString, concatBytes, errorMessageValue, stringToBytes } from '@owf/identity-common'
 import { z } from 'zod'
 import { CborStructure } from '../../cbor'
 import { type AnyTypedMap, extendTypedMapEntries, keyLabel, TypedMap, typedMap } from '../../utils/typed-map'
@@ -134,7 +134,7 @@ const missingParameter = (parameter: number, keyLabels: Record<string | number, 
 
 /** The key type does not support what the key is used for */
 const keyTypeNotSupported = (keyType: unknown, usage: string) =>
-  new CoseError(`Key type ${String(keyType)} is not supported for ${usage}`, {
+  new CoseError(`Key type ${errorMessageValue(String(keyType))} is not supported for ${usage}`, {
     code: 'unsupported',
     path: [CoseKeyParameter.KeyType],
     pathLabels: [keyLabel(CoseKeyParameter.KeyType, CoseKeyParameter)],

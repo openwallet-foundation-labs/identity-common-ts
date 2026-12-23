@@ -2,6 +2,7 @@
 '@owf/cose': minor
 '@owf/token-status-list': minor
 '@owf/mdoc': minor
+'@owf/eudi-registration-certificate': minor
 ---
 
 **Breaking:** `CoseValidationError`, the subclasses of `CoseError` and the CBOR errors are removed. Every error of `@owf/cose` is a `CoseError`, for COSE and CBOR alike, and the code of its issue says what failed. A `CoseError` no longer defaults its message to the name of its class.
@@ -32,3 +33,5 @@ A `detachedPayload` next to an embedded payload, a Sign1 or Mac0 encoded without
 `@owf/token-status-list`: `StatusListCwt.verify` throws a `CoseError` with an `invalid_signature` issue for a signature or tag that does not verify.
 
 `@owf/mdoc`: the `mobileSecurityObject` of an `IssuerAuth` without payload throws `MdlParseError`.
+
+`@owf/eudi-registration-certificate`: `decodeRegistrationCertificateCwt` and `verifyRegistrationCertificate` no longer report every CWT that does not decode as `invalid_format` with the `format` `CWT`. They report the issues of the `CoseError`: `invalid_format` with the `format` `cbor` or `COSE_Sign1 or COSE_Mac0`, `unsupported` at `['payload']` for a detached payload, and the issues of a payload that does not validate below `payload`.
