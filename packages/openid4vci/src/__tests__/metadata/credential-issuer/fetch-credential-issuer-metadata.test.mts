@@ -29,4 +29,24 @@ describe('fetchCredentialIssuerMetadata', () => {
 
     expect(result?.credentialIssuerMetadata.credential_issuer).toEqual(credentialIssuer)
   })
+
+  test('tries the legacy well-known url when the request to the first one times out', async () => {
+    server.resetHandlers(
+      http.get('https://issuer.example/tenant/.well-known/openid-credential-issuer', () =>
+        HttpResponse.json(credentialIssuerMetadata)
+      )
+    )
+    const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+
+    const result = await fetchCredentialIssuerMetadata(credentialIssuer, {
+      callbacks: {
+        fetch: (input, init) =>
+          input === 'https://issuer.example/.well-known/openid-credential-issuer/tenant'
+            ? Promise.reject(timeout)
+            : fetch(input, init),
+      },
+    })
+
+    expect(result?.credentialIssuerMetadata.credential_issuer).toEqual(credentialIssuer)
+  })
 })

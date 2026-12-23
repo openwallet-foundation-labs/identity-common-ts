@@ -156,4 +156,24 @@ describe('fetchAuthorizationServerMetadata', () => {
 
     await expect(fetchAuthorizationServerMetadata(issuerWithPath, { fetch })).resolves.toEqual(metadata)
   })
+
+  test('tries the legacy well-known url when the request to the first one times out', async () => {
+    const issuerWithPath = 'https://authorization-server.com/tenant'
+    const metadata = { ...authorizationServerMetadata, issuer: issuerWithPath }
+    server.resetHandlers(
+      http.get('https://authorization-server.com/tenant/.well-known/oauth-authorization-server', () =>
+        HttpResponse.json(metadata)
+      )
+    )
+    const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+
+    await expect(
+      fetchAuthorizationServerMetadata(issuerWithPath, {
+        fetch: (input, init) =>
+          input === 'https://authorization-server.com/.well-known/oauth-authorization-server/tenant'
+            ? Promise.reject(timeout)
+            : fetch(input, init),
+      })
+    ).resolves.toEqual(metadata)
+  })
 })

@@ -5,6 +5,7 @@ import {
   fetchAndParse,
   fetchWithLimits,
   IdentityCommonError,
+  isFetchFailedError,
   isFetchFailedRequestError,
 } from '../../src'
 
@@ -227,6 +228,7 @@ describe('fetchWithLimits', () => {
       issues: [{ code: 'fetch_failed', message: 'The request timed out', context: { failure: 'timeout' } }],
     })
     expect(isFetchFailedRequestError(thrown)).toBe(false)
+    expect(isFetchFailedError(thrown, ['request', 'timeout'])).toBe(true)
   })
 
   it('throws a fetch_failed issue for a network error the fetch callback returns, and keeps the url out of the message', async () => {
