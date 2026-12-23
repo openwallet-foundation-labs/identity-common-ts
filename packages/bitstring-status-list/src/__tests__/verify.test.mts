@@ -275,7 +275,8 @@ describe('verifyBitstringStatusListEntry', () => {
       verifyBitstringStatusListEntry(optionsFor(undefined, { fetch, fetchLimits: { maxResponseBytes: -1 } }))
     ).rejects.toThrow(
       new IdentityCommonError(
-        'The maximum size of a statusListCredential response must be a number of 0 or more, but is -1'
+        'The maximum size of a statusListCredential response must be a number of 0 or more, but is -1',
+        { code: 'invalid_argument', context: { argument: 'fetchLimits' } }
       )
     )
     expect(fetch).not.toHaveBeenCalled()

@@ -170,7 +170,7 @@ npm install @owf/token-status-list
 
 [![@owf/bitstring-status-list version](https://img.shields.io/npm/v/@owf/bitstring-status-list)](https://npmjs.com/package/@owf/bitstring-status-list)
 
-W3C Bitstring Status List v1.0: create and read status lists, and validate the status of a credential with the Validate Algorithm of the specification. Securing, fetching and verifying the status list credential is up to the caller.
+W3C Bitstring Status List v1.0: create and read status lists, and verify the status of a credential with the Validate Algorithm of the specification. It fetches the status list credential, and a callback of the caller verifies it. Securing a status list credential is up to the caller.
 
 ```bash
 npm install @owf/bitstring-status-list
