@@ -7,7 +7,7 @@ import { parseWithErrorHandling, ValidationError } from '@owf/identity-common'
 import { decodeJwt } from '@owf/jose'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, assert, beforeAll, describe, expect, test } from 'vitest'
 import { callbacks, getSignJwsCallback, parseXwwwFormUrlEncoded } from '../../../oauth2/src/__tests__/util.mjs'
 import { zAuthorizationChallengeRequest } from '../../../oauth2/src/authorization-challenge/z-authorization-challenge.js'
 import { Openid4vciVersion } from '../index.js'
@@ -874,10 +874,13 @@ describe('Openid4vciClient', () => {
         presentationDuringIssuance.authorizationServerMetadata.pushed_authorization_request_endpoint,
         async ({ request }) => {
           requestStates.push(parseXwwwFormUrlEncoded(await request.text()).state)
-          return HttpResponse.json({
-            request_uri: 'urn:ietf:params:oauth:request_uri:request',
-            expires_in: 60,
-          })
+          return HttpResponse.json(
+            {
+              request_uri: 'urn:ietf:params:oauth:request_uri:request',
+              expires_in: 60,
+            },
+            { headers: { 'OAuth-Client-Attestation-Challenge': 'next-challenge' } }
+          )
         }
       )
     )
@@ -899,7 +902,8 @@ describe('Openid4vciClient', () => {
       credentialOffer,
       state,
     })
-    expect(authorization.authorizationFlow).toBe(AuthorizationFlow.Oauth2Redirect)
+    assert(authorization.authorizationFlow === AuthorizationFlow.Oauth2Redirect)
+    expect(authorization.attestationChallenge).toBe('next-challenge')
     // Authorization challenge, then PAR after the redirect_to_web response
     expect(requestStates).toEqual([state, state])
   })
