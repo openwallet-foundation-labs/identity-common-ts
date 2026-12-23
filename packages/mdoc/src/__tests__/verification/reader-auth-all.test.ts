@@ -12,7 +12,9 @@ import {
   IsoMdocDcApi,
   type IsoMdocDcApiReaderAuthOptions,
   ProtectedHeaders,
+  ReaderAuth,
   ReaderAuthAll,
+  ReaderAuthentication,
   RegisteredCwtHeaderClaimKey,
   SessionTranscript,
   SignatureAlgorithm,
@@ -416,6 +418,67 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
       await expect(verify(request, { trustedCertificates: [reader.readerCaCertificate] })).rejects.toThrow(
         VerificationError
       )
+    })
+
+    test('a doc request whose reader auth has no certificate is not trusted, although its readerAuthAll is valid', async () => {
+      const reader = await createReader()
+      const created = await createRequest({ readerAuthAll: [reader.signer], readerAuth: reader.signer })
+      const request = tamper(created, (deviceRequest) => {
+        const readerAuth = deviceRequest.get('docRequests')[0].get('readerAuth') as Array<unknown>
+        readerAuth[1] = new Map()
+      })
+
+      const result = await collect(request, { trustedCertificates: [reader.readerCaCertificate] })
+
+      expect(result.readerChecks.slice(2, 5)).toEqual([
+        `FAILED: ${signatureCheck}`,
+        `FAILED: ${x5tCheck}`,
+        `FAILED: ${chainCheck}`,
+      ])
+      expect(result.trusted).toEqual([undefined, reader.trustedChain])
+      expect(result.trustedAll).toEqual([undefined, reader.trustedChain])
+    })
+
+    test('a doc request whose reader auth only fails the x5t check is not trusted, although its readerAuthAll is valid', async () => {
+      const reader = await createReader()
+      const created = await createRequest({ readerAuthAll: [reader.signer], readerAuth: reader.signer })
+      const [{ itemsRequest }] = DeviceRequest.decode(base64url.decode(created.deviceRequest)).docRequests
+      const sessionTranscript = await SessionTranscript.forIsoMdocDcApi(
+        { encryptionInfoBase64Url: created.encryptionInfo, origin },
+        mdocContext
+      )
+      const unprotectedHeaders = UnprotectedHeaders.create({})
+      unprotectedHeaders.headers?.set(RegisteredCwtHeaderClaimKey.X5Chain, reader.readerCertificate)
+      const readerAuth = await ReaderAuth.create({
+        protectedHeaders: ProtectedHeaders.create({
+          protectedHeaders: new Map<number, unknown>([
+            [RegisteredCwtHeaderClaimKey.Algorithm, SignatureAlgorithm.ES256],
+            // SHA-256 (-16) of another certificate
+            [RegisteredCwtHeaderClaimKey.X5T, [-16, new Uint8Array(32)]],
+          ]),
+        }),
+        unprotectedHeaders,
+        payload: null,
+      }).sign(
+        {
+          signingKey: reader.signer.signingKey,
+          detachedPayload: new ReaderAuthentication({ itemsRequest, sessionTranscript }).encode({ asDataItem: true }),
+        },
+        mdocContext.cose.sign1
+      )
+      const request = tamper(created, (deviceRequest) => {
+        deviceRequest.get('docRequests')[0].set('readerAuth', readerAuth.encodedStructure)
+      })
+
+      const result = await collect(request, { trustedCertificates: [reader.readerCaCertificate] })
+
+      expect(result.readerChecks.slice(2, 5)).toEqual([
+        `PASSED: ${signatureCheck}`,
+        `FAILED: ${x5tCheck}`,
+        `FAILED: ${chainCheck}`,
+      ])
+      expect(result.trusted).toEqual([undefined, reader.trustedChain])
+      expect(result.trustedAll).toEqual([undefined, reader.trustedChain])
     })
   })
 

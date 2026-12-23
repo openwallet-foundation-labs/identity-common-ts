@@ -14,7 +14,7 @@ import type {
   ReaderAuthVerificationResult,
 } from '../mdoc/models/reader-auth'
 import type { ReaderAuthAll } from '../mdoc/models/reader-auth-all'
-import type { ReaderAuthentication } from '../mdoc/models/reader-authentication'
+import { ReaderAuthentication } from '../mdoc/models/reader-authentication'
 import { ReaderAuthenticationAll } from '../mdoc/models/reader-authentication-all'
 import type { SessionTranscript } from '../mdoc/models/session-transcript'
 
@@ -146,7 +146,7 @@ export const verifyDeviceRequestReaderAuth = async (
   const verificationCallback = options.verificationCallback ?? defaultVerificationCallback
   const onCheck = onCategoryCheck(verificationCallback, 'READER_AUTH')
 
-  let isReaderAuthAllValid = true
+  const readerAuthAllResults: Array<boolean> = []
   if (readerAuthAll) {
     const readerAuthentication = ReaderAuthenticationAll.create({
       sessionTranscript,
@@ -154,40 +154,44 @@ export const verifyDeviceRequestReaderAuth = async (
       deviceRequestInfo: deviceRequest.deviceRequestInfo,
     })
     for (const readerAuth of readerAuthAll) {
-      const isValid = await verifyReaderAuthSignature(
-        { readerAuth, readerAuthentication, name: 'reader auth all' },
-        onCheck,
-        ctx
+      readerAuthAllResults.push(
+        await verifyReaderAuthSignature({ readerAuth, readerAuthentication, name: 'reader auth all' }, onCheck, ctx)
       )
-      if (!isValid) isReaderAuthAllValid = false
     }
   }
 
   const results: Array<DocRequestReaderAuthVerificationResult> = []
   for (const [docRequestIndex, { itemsRequest, readerAuth }] of docRequests.entries()) {
-    // Its chain check depends on the reader auth all, so it is left to the check below when there is one.
-    let isReaderAuthValid = true
-    const readerAuthResult = await readerAuth?.verify(
-      {
-        readerAuthentication: { itemsRequest, sessionTranscript },
-        verificationCallback: (item) => {
-          if (item.status === 'FAILED') isReaderAuthValid = false
-          verificationCallback(item)
+    if (!readerAuthAll) {
+      const result = await readerAuth?.verify(
+        {
+          readerAuthentication: { itemsRequest, sessionTranscript },
+          verificationCallback,
+          trustedCertificates,
+          disableCertificateChainValidation,
+          now,
         },
-        trustedCertificates,
-        disableCertificateChainValidation: disableCertificateChainValidation || readerAuthAll !== undefined,
-        now,
-      },
-      ctx
-    )
+        ctx
+      )
+      results.push({ trustedReaderCertificateChain: result?.trustedReaderCertificateChain })
+      continue
+    }
 
-    if (!readerAuthAll || disableCertificateChainValidation) {
-      results.push({ trustedReaderCertificateChain: readerAuthResult?.trustedReaderCertificateChain })
+    const signatureResults = [...readerAuthAllResults]
+    if (readerAuth) {
+      const readerAuthentication = new ReaderAuthentication({ itemsRequest, sessionTranscript })
+      signatureResults.push(
+        await verifyReaderAuthSignature({ readerAuth, readerAuthentication, name: 'reader auth' }, onCheck, ctx)
+      )
+    }
+
+    if (disableCertificateChainValidation) {
+      results.push({})
       continue
     }
 
     // A trust lookup can fetch a trust list, so it only runs when every signature on the doc request verified.
-    if (!isReaderAuthAllValid || !isReaderAuthValid) {
+    if (!signatureResults.every(Boolean)) {
       onCheck({
         status: 'FAILED',
         check: readerCertificateChainCheck,
