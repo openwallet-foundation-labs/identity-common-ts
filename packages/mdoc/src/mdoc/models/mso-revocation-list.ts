@@ -55,7 +55,7 @@ async function asMdlRevocationListError<T>(
     }
     if (
       error instanceof CoseError &&
-      error.issues.some(({ path }) => path[0] === 'protectedHeaders' && path[1] === RegisteredCwtHeaderClaimKey.X5T)
+      error.findIssue(undefined, ['protectedHeaders', RegisteredCwtHeaderClaimKey.X5T])
     ) {
       throw new UnprotectedX5ChainNotBoundError(error.message)
     }
