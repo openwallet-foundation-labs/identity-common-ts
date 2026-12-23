@@ -1423,6 +1423,63 @@ describe('dcql-query', () => {
       escapedMetaResult.issues[0].message,
       `Expected vct or one of aka_vcts to be 'https://example.com/pid' but received 'https://example.com/national-pid', 'https://example.com/other\\n${'a'.repeat(174)}...'`
     )
+    assert.deepStrictEqual(metaResult({ ...pid, aka_vcts: [''] }), {
+      success: false,
+      issues: [
+        {
+          severity: 'error',
+          code: 'too_small',
+          path: ['aka_vcts', 0],
+          message: 'Expected a non-empty string',
+          context: { minimum: 1, inclusive: true, origin: 'string' },
+        },
+      ],
+    })
+
+    // The vct_mismatch is also listed next to an aborting issue of another field
+    const queryWithoutHolderBinding = DcqlQuery.parse({
+      credentials: [
+        {
+          id: 'pid',
+          format: 'dc+sd-jwt',
+          require_cryptographic_holder_binding: false,
+          meta: { vct_values: ['https://example.com/pid'] },
+        },
+      ],
+    })
+    const invalidHolderBinding = { ...pid, cryptographic_holder_binding: 'yes' as unknown as boolean }
+    const invalidMeta = DcqlQuery.query(queryWithoutHolderBinding, [invalidHolderBinding]).credential_matches.pid
+      .failed_credentials?.[0].meta
+    assert(invalidMeta?.success === false)
+    assert.deepStrictEqual(
+      invalidMeta.issues.map(({ code, path }) => ({ code, path })),
+      [
+        { code: 'invalid_type', path: ['cryptographic_holder_binding'] },
+        { code: 'vct_mismatch', path: ['vct'] },
+      ]
+    )
+  })
+
+  it('escapes the values of the credential in the messages of meta issues', (_t) => {
+    const query = DcqlQuery.parse({
+      credentials: [{ id: 'mdl', format: 'mso_mdoc', meta: { doctype_value: 'org.iso.18013.5.1.mDL' } }],
+    })
+    const meta = DcqlQuery.query(query, [
+      {
+        credential_format: 'mso_mdoc',
+        doctype: 'org.iso.18013.5.1.mDL\nforged',
+        namespaces: {},
+        cryptographic_holder_binding: 'yes\nforged' as unknown as boolean,
+      },
+    ]).credential_matches.mdl.failed_credentials?.[0].meta
+    assert(meta?.success === false)
+    assert.deepStrictEqual(
+      meta.issues.map(({ message }) => message),
+      [
+        "Expected cryptographic_holder_binding to be true (because credential query 'mdl' requires cryptographic holder binding), but received yes\\nforged",
+        "Expected doctype to be 'org.iso.18013.5.1.mDL' but received 'org.iso.18013.5.1.mDL\\nforged'",
+      ]
+    )
   })
 
   it('rejects empty claim values, which OpenID4VP 1.0 Section 6.3 does not allow', (_t) => {
