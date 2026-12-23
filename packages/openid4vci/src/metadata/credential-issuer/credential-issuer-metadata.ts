@@ -1,11 +1,6 @@
 import { type CallbackContext, fetchWellKnownMetadata, Oauth2Error } from '@openid4vc/oauth2'
 import { joinUriParts, URL } from '@openid4vc/utils'
-import {
-  CommonMediaTypes,
-  IdentityError,
-  isFetchFailedRequestError,
-  parseWithErrorHandling,
-} from '@owf/identity-common'
+import { CommonMediaTypes, IdentityError, isFetchFailedError, parseWithErrorHandling } from '@owf/identity-common'
 import { type DecodeJwtResult, decodeJwt, type JwsSignerWithJwk, verifyJwt, zCompactJwt } from '@owf/jose'
 import type { CredentialFormatIdentifier } from '../../formats/credential'
 import type { Openid4vciVersion } from '../../version'
@@ -134,9 +129,9 @@ export async function fetchCredentialIssuerMetadata(
       acceptedContentType,
     })
   } catch (error) {
-    // An error response or metadata that does not validate is thrown. A failed request, e.g. because a CORS-policy
-    // blocked it, is kept, and thrown if the legacy url fails too.
-    if (error instanceof IdentityError && !isFetchFailedRequestError(error)) throw error
+    // An error response or metadata that does not validate is thrown. A request that failed, e.g. because a
+    // CORS-policy blocked it, or timed out, is kept, and thrown if the legacy url fails too.
+    if (error instanceof IdentityError && !isFetchFailedError(error, ['request', 'timeout'])) throw error
     firstError = error
   }
 

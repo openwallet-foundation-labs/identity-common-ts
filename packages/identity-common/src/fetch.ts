@@ -78,10 +78,20 @@ export function fetchFailedIssue(
  * DNS, the connection or a CORS policy, rather than for the response it got
  */
 export function isFetchFailedRequestError(error: unknown): error is IdentityCommonError {
-  return (
-    error instanceof IdentityCommonError &&
-    error.findIssue(VALIDATION_CODES.FETCH_FAILED)?.context.failure === 'request'
-  )
+  return isFetchFailedError(error, ['request'])
+}
+
+/**
+ * Whether `error` is the error of {@link fetchWithLimits} or {@link fetchAndParse} for a fetch that failed with one of
+ * `failures`, e.g. `['request', 'timeout']`
+ */
+export function isFetchFailedError(
+  error: unknown,
+  failures: ReadonlyArray<FetchFailedIssue['context']['failure']>
+): error is IdentityCommonError {
+  if (!(error instanceof IdentityCommonError)) return false
+  const failure = error.findIssue(VALIDATION_CODES.FETCH_FAILED)?.context.failure
+  return failure !== undefined && failures.includes(failure)
 }
 
 /** The limit when neither the caller nor the library sets one, as the agent default of Credo. */

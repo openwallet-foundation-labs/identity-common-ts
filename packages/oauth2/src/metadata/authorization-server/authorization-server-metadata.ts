@@ -1,5 +1,5 @@
 import { type Fetch, joinUriParts, URL } from '@openid4vc/utils'
-import { IdentityError, isFetchFailedRequestError, parseWithErrorHandling } from '@owf/identity-common'
+import { IdentityError, isFetchFailedError, parseWithErrorHandling } from '@owf/identity-common'
 import type { CallbackContext } from '../../callbacks'
 import { Oauth2Error } from '../../error/Oauth2Error'
 import { fetchWellKnownMetadata } from '../fetch-well-known-metadata'
@@ -72,9 +72,9 @@ export async function fetchAuthorizationServerMetadata(
       fetchLimits,
     }
   ).catch((error) => {
-    // An error response or metadata that does not validate is thrown. A failed request, e.g. because a CORS-policy
-    // blocked it, is kept, and thrown if the other urls fail too.
-    if (error instanceof IdentityError && !isFetchFailedRequestError(error)) throw error
+    // An error response or metadata that does not validate is thrown. A request that failed, e.g. because a
+    // CORS-policy blocked it, or timed out, is kept, and thrown if the other urls fail too.
+    if (error instanceof IdentityError && !isFetchFailedError(error, ['request', 'timeout'])) throw error
     firstError = error
   })
 
@@ -93,7 +93,7 @@ export async function fetchAuthorizationServerMetadata(
     ).catch((error) => {
       // Similar to above, if there was a library error, we throw it.
       // However in other cases we swallow it, we only keep the first error
-      if (error instanceof IdentityError && !isFetchFailedRequestError(error)) throw error
+      if (error instanceof IdentityError && !isFetchFailedError(error, ['request', 'timeout'])) throw error
     })
   }
 
