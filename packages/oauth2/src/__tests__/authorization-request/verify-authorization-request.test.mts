@@ -110,3 +110,32 @@ describe('Verify redirect_uri of Authorization Request', () => {
     ).rejects.toThrow(`Missing required 'redirect_uri' in authorization request`)
   })
 })
+
+describe('Verify response_type of Authorization Request (RFC 6749 Section 3.1.1)', () => {
+  const verifyResponseType = (responseType: string | undefined, responseTypesSupported?: string[]) =>
+    verifyAuthorizationRequest({
+      authorizationServerMetadata: { ...authorizationServerMetadata, response_types_supported: responseTypesSupported },
+      authorizationRequest: { client_id: 'wallet', response_type: responseType },
+      request: { headers: new Headers(), method: 'POST', url: 'https://server.com/par' },
+      callbacks,
+    })
+
+  test.each([
+    ['a supported response type', 'code', ['code']],
+    ['a supported response type with the values in another order', 'id_token code', ['code', 'code id_token']],
+    ['a request without a response type', undefined, ['code']],
+    ['any response type if the metadata does not say which are supported', 'token', undefined],
+  ])('accepts %s', async (_, responseType, responseTypesSupported) => {
+    await expect(verifyResponseType(responseType, responseTypesSupported)).resolves.toBeDefined()
+  })
+
+  test.each(['token', 'code id_token', 'CODE'])(
+    'rejects response type %s that is not supported',
+    async (responseType) => {
+      await expect(verifyResponseType(responseType, ['code'])).rejects.toMatchObject({
+        status: 400,
+        errorResponse: { error: 'unsupported_response_type' },
+      })
+    }
+  )
+})
