@@ -4,7 +4,8 @@ import { Curve } from '../../src/cose/key/curve'
 import { KeyOps } from '../../src/cose/key/key-operation'
 import { KeyType } from '../../src/cose/key/key-type'
 import { cborEncode } from '../cbor'
-import { CoseKey, type CoseKeyOptions, SignatureAlgorithm } from '../cose'
+import { CoseKey, type CoseKeyOptions, CoseKeyParameter, EcKeyParameter, SignatureAlgorithm } from '../cose'
+import { coseIssue } from './context'
 
 describe('cose key', () => {
   test('create ec key instance', () => {
@@ -16,7 +17,14 @@ describe('cose key', () => {
     expect(key.x).toBeUndefined()
     expect(key.y).toBeUndefined()
     expect(key.d).toBeUndefined()
-    expect(() => key.publicKey).toThrow()
+    expect(() => key.publicKey).toThrow(coseIssue([EcKeyParameter.X], 'missing_value'))
+  })
+
+  test('does not support a raw or private key for a key type without one', () => {
+    const key = CoseKey.create({ keyType: 'unknown' })
+
+    expect(() => key.publicKey).toThrow(coseIssue([CoseKeyParameter.KeyType], 'unsupported'))
+    expect(() => CoseKey.fromJwk({ crv: 'P-256' })).toThrow(coseIssue(['kty'], 'missing_value'))
   })
 
   test('throws validation error if invalid values provided', () => {

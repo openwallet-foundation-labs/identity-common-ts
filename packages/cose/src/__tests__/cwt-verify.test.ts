@@ -1,17 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import {
-  CoseInvalidSignatureError,
-  CoseKey,
-  Cwt,
-  CwtClaimVerificationError,
-  CwtMissingVerifyContextError,
-  CwtNotSignedError,
-  CwtPayload,
-  MacAlgorithm,
-  RegisteredCwtClaimKey,
-  SignatureAlgorithm,
-} from '../cose'
-import { mac0Context, macKey, sign1Context, signKey } from './context'
+import { CoseError, CoseKey, Cwt, CwtPayload, MacAlgorithm, RegisteredCwtClaimKey, SignatureAlgorithm } from '../cose'
+import { coseIssue, mac0Context, macKey, sign1Context, signKey } from './context'
 
 // A second key pair, to check that a token does not verify against a key that did not sign it.
 const otherSignKey = CoseKey.fromJwk({
@@ -95,7 +84,7 @@ describe('CwtPayload.verifyClaims', () => {
     ['sub', { expectedSubject: [] }],
     ['aud', { expectedAudience: [] }],
   ])('rejects a token that carries an %s when the list of expected values is empty', (_, options) => {
-    expect(() => payload().verifyClaims({ now, ...options })).toThrow(CwtClaimVerificationError)
+    expect(() => payload().verifyClaims({ now, ...options })).toThrow(CoseError)
   })
 
   test.each([
@@ -103,13 +92,37 @@ describe('CwtPayload.verifyClaims', () => {
     ['sub', { expectedSubject: [] }],
     ['aud', { expectedAudience: [] }],
   ])('rejects a token without an %s when the list of expected values is empty', (_, options) => {
-    expect(() => CwtPayload.create().verifyClaims({ now, ...options })).toThrow(CwtClaimVerificationError)
+    expect(() => CwtPayload.create().verifyClaims({ now, ...options })).toThrow(CoseError)
+  })
+
+  test('reports each claim that does not verify as an issue with its code', () => {
+    const verification = () =>
+      payload({ subject: 'https://other.example', expirationTime: minutes(-5) }).verifyClaims({
+        now,
+        expectedSubject: 'https://subject.example',
+        requiredClaims: [ExampleClaimKey.Nickname, RegisteredCwtClaimKey.CwtId],
+        keyLabels: ExampleClaimKey,
+      })
+
+    expect(verification).toThrow(
+      expect.objectContaining({
+        issues: [
+          expect.objectContaining({ code: 'claim_missing', path: [7], pathLabels: ['CwtId (7)'] }),
+          expect.objectContaining({
+            code: 'claim_value_mismatch',
+            path: [2],
+            context: { expected: ['https://subject.example'], actual: 'https://other.example' },
+          }),
+          expect.objectContaining({ code: 'expired', path: [4], context: { expiredAt: minutes(-5) } }),
+        ],
+      })
+    )
   })
 
   test('rejects a required claim that is absent, naming it', () => {
     const options = { now, requiredClaims: [RegisteredCwtClaimKey.ExpirationTime] }
 
-    expect(() => CwtPayload.create().verifyClaims(options)).toThrow(CwtClaimVerificationError)
+    expect(() => CwtPayload.create().verifyClaims(options)).toThrow(CoseError)
     expect(() => CwtPayload.create().verifyClaims(options)).toThrow(
       "The token has no 'ExpirationTime (4)' claim, which is required"
     )
@@ -150,7 +163,7 @@ describe('CwtPayload.verifyClaims', () => {
           expectedSubject: 'https://other.example',
         })
       } catch (error) {
-        return error as CwtClaimVerificationError
+        return error as CoseError
       }
     })()
 
@@ -262,11 +275,11 @@ describe('Cwt.verify', () => {
 
     // The context carries both, so a caller does not have to know which structure a token turned
     // out to be; one that only carries the other is a mismatch the CWT reports rather than uses.
-    await expect(signed.verify({ key: signKey, now }, { mac0: mac0Context })).rejects.toThrow(
-      CwtMissingVerifyContextError
+    await expect(signed.verify({ key: signKey, now }, { mac0: mac0Context })).rejects.toEqual(
+      coseIssue([], 'invalid_argument', { argument: 'ctx.sign1' })
     )
-    await expect(maced.verify({ key: macKey, now }, { sign1: sign1Context })).rejects.toThrow(
-      CwtMissingVerifyContextError
+    await expect(maced.verify({ key: macKey, now }, { sign1: sign1Context })).rejects.toEqual(
+      coseIssue([], 'invalid_argument', { argument: 'ctx.mac0' })
     )
     await expect(
       signed.verify({ key: signKey, now }, { sign1: sign1Context, mac0: mac0Context })
@@ -279,8 +292,8 @@ describe('Cwt.verify', () => {
   test('rejects a token that does not verify with the given key', async () => {
     const cwt = Cwt.fromToken(await signedToken(), { payload: CwtPayload })
 
-    await expect(cwt.verify({ key: otherSignKey, now }, { sign1: sign1Context })).rejects.toThrow(
-      CoseInvalidSignatureError
+    await expect(cwt.verify({ key: otherSignKey, now }, { sign1: sign1Context })).rejects.toEqual(
+      coseIssue(['signature'], 'invalid_signature')
     )
   })
 
@@ -288,11 +301,11 @@ describe('Cwt.verify', () => {
     const cwt = Cwt.fromToken(await signedToken(), { payload: CwtPayload })
 
     // A token whose signature does not verify is rejected for that, not for its claims
-    await expect(cwt.verify({ key: otherSignKey, now: minutes(60) }, { sign1: sign1Context })).rejects.toThrow(
-      CoseInvalidSignatureError
+    await expect(cwt.verify({ key: otherSignKey, now: minutes(60) }, { sign1: sign1Context })).rejects.toEqual(
+      coseIssue(['signature'], 'invalid_signature')
     )
-    await expect(cwt.verify({ key: signKey, now: minutes(60) }, { sign1: sign1Context })).rejects.toThrow(
-      CwtClaimVerificationError
+    await expect(cwt.verify({ key: signKey, now: minutes(60) }, { sign1: sign1Context })).rejects.toEqual(
+      coseIssue([RegisteredCwtClaimKey.ExpirationTime], 'expired')
     )
   })
 })
@@ -310,7 +323,9 @@ describe('Cwt with an external aad', () => {
     // Regression: the aad used to live on the structure, and `signAndEncode` did not pass it into
     // signing, so a CWT signed with an aad did not verify against that same aad.
     await expect(cwt.verify({ key: signKey, now, externalAad }, { sign1: sign1Context })).resolves.toBeUndefined()
-    await expect(cwt.verify({ key: signKey, now }, { sign1: sign1Context })).rejects.toThrow(CoseInvalidSignatureError)
+    await expect(cwt.verify({ key: signKey, now }, { sign1: sign1Context })).rejects.toEqual(
+      coseIssue(['signature'], 'invalid_signature')
+    )
   })
 
   test('round-trips the aad for a maced cwt', async () => {
@@ -320,7 +335,9 @@ describe('Cwt with an external aad', () => {
     const decoded = Cwt.fromToken(token, { payload: CwtPayload })
 
     await expect(decoded.verify({ key: macKey, now, externalAad }, { mac0: mac0Context })).resolves.toBeUndefined()
-    await expect(decoded.verify({ key: macKey, now }, { mac0: mac0Context })).rejects.toThrow(CoseInvalidSignatureError)
+    await expect(decoded.verify({ key: macKey, now }, { mac0: mac0Context })).rejects.toEqual(
+      coseIssue(['tag'], 'invalid_signature')
+    )
   })
 })
 
@@ -330,12 +347,14 @@ describe('Cwt.verify without a signature or tag', () => {
 
     expect(cwt.signature).toBeUndefined()
     expect(cwt.tag).toBeUndefined()
-    await expect(cwt.verify({ key: signKey, now }, { sign1: sign1Context })).rejects.toThrow(CwtNotSignedError)
+    await expect(cwt.verify({ key: signKey, now }, { sign1: sign1Context })).rejects.toEqual(
+      coseIssue([], 'missing_value')
+    )
   })
 
   test('rejects a cwt built with both a signature and a tag', () => {
     expect(() => new Cwt({ payload: payload(), signature: new Uint8Array([1]), tag: new Uint8Array([2]) })).toThrow(
-      'not both'
+      coseIssue([], 'invalid_argument', { argument: 'tag' })
     )
   })
 })

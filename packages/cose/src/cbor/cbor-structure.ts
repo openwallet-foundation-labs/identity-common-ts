@@ -1,6 +1,7 @@
 // biome-ignore-all lint: @biomejs/biome seems to change the `new this(...)` calls into `new CborStructure(...)` which seems to cause a bug for this specific use case. We cannot alias to `thiz` or disable a specific rule
 
 import { z } from 'zod'
+import { CoseError } from '../cose/error'
 import {
   decodeStructureWithErrorHandling,
   encodeStructureWithErrorHandling,
@@ -54,7 +55,9 @@ export class CborStructure<EncodedStructure = unknown, DecodedStructure = Encode
   public get encodedStructure(): EncodedStructure {
     const encodingSchema = (this.constructor as typeof CborStructure).encodingSchema
     if (!encodingSchema) {
-      throw new Error('encodedStructure must be implemented when encodingSchema is not provided')
+      throw new CoseError('encodedStructure must be implemented when encodingSchema is not provided', {
+        code: 'invalid_argument',
+      })
     }
 
     return encodeStructureWithErrorHandling(this.constructor.name, encodingSchema, this.structure) as EncodedStructure
@@ -92,7 +95,9 @@ export class CborStructure<EncodedStructure = unknown, DecodedStructure = Encode
     encodedStructure: EncodedStructureType<T>
   ): T {
     if (!this.encodingSchema) {
-      throw new Error('fromEncodedStructure must be implemented when encodingSchema is not provided')
+      throw new CoseError('fromEncodedStructure must be implemented when encodingSchema is not provided', {
+        code: 'invalid_argument',
+      })
     }
 
     return new this(decodeStructureWithErrorHandling(this.name, this.encodingSchema, encodedStructure))
@@ -124,7 +129,9 @@ export class CborStructure<EncodedStructure = unknown, DecodedStructure = Encode
   ): T {
     const encodingSchema = this.encodingSchema
     if (!encodingSchema) {
-      throw new Error('fromDecodedStructure must be implemented when encodingSchema is not provided')
+      throw new CoseError('fromDecodedStructure must be implemented when encodingSchema is not provided', {
+        code: 'invalid_argument',
+      })
     }
 
     // When the schema is a codec, we need to validate it against the output schema, not the input schema

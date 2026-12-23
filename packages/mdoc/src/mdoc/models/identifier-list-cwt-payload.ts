@@ -1,6 +1,6 @@
 import {
+  CoseError,
   type CreateCwtPayloadOptions,
-  CwtClaimVerificationError,
   CwtPayload,
   cwtPayloadClaimsFromOptions,
   extendCwtPayloadClaims,
@@ -154,7 +154,7 @@ export class IdentifierListCwtPayload extends CwtPayload<IdentifierListCwtPayloa
         keyLabels: IdentifierListCwtClaimKey,
       })
     } catch (error) {
-      if (error instanceof CwtClaimVerificationError) {
+      if (error instanceof CoseError) {
         throw new InvalidRevocationListError(`Identifier list token claim verification failed. ${error.message}`)
       }
 

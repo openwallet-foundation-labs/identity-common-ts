@@ -11,7 +11,7 @@ import {
   typedMap,
 } from '../../utils/typed-map.js'
 import { zUint8Array } from '../../utils/zod.js'
-import { CwtClaimVerificationError } from '../error.js'
+import { CoseError } from '../error.js'
 import { RegisteredCwtClaimKey } from './default.js'
 
 /**
@@ -346,8 +346,9 @@ export class CwtPayload<Structure extends AnyTypedMap = CwtPayloadDecodedStructu
    * This checks the claims only. The signature or authentication tag over them is verified
    * separately — `Cwt.verify` does both.
    *
-   * @throws CwtClaimVerificationError if a required claim is missing, a claim does not match what
-   *   was expected, or the token is outside its validity window.
+   * @throws CoseError with an issue for each claim that does not verify: `claim_missing` for a
+   *   required claim that is absent, `claim_value_mismatch` for one that is not the expected value, and
+   *   `expired` or `not_yet_valid` for a token outside its validity window.
    *
    * @see https://www.rfc-editor.org/rfc/rfc8392#section-3.1
    */
@@ -401,7 +402,7 @@ export class CwtPayload<Structure extends AnyTypedMap = CwtPayloadDecodedStructu
       verifyClaimNotInFuture(issues, at, RegisteredCwtClaimKey.IssuedAt, this.issuedAt, now, skewMs, keyLabels)
     }
 
-    if (issues.issues.length) throw new CwtClaimVerificationError('Invalid CWT claims', { issues: issues.issues })
+    if (issues.issues.length) throw new CoseError('Invalid CWT claims', { issues: issues.issues })
   }
 
   public static create(options: CreateCwtPayloadOptions = {}) {

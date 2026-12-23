@@ -4,10 +4,11 @@ import { p256, p384, p521 } from '@noble/curves/nist.js'
 import { stringToBytes } from '@owf/identity-common'
 import { describe, expect, test, vi } from 'vitest'
 import {
-  CoseInvalidAlgorithmError,
   CoseKey,
+  CoseKeyParameter,
   Curve,
   coseKeyToJwkClaim,
+  EcKeyParameter,
   jwkToCoseKey,
   KeyType,
   RegisteredCwtHeaderClaimKey,
@@ -15,6 +16,7 @@ import {
   type Sign1Context,
   SignatureAlgorithm,
 } from '../cose'
+import { coseIssue } from './context'
 
 type SignatureScheme = {
   utils: { randomSecretKey: () => Uint8Array }
@@ -115,30 +117,35 @@ describe('signature algorithms and the key they are used with', () => {
     expect(verify).toHaveBeenCalledWith(expect.objectContaining({ algorithm: SignatureAlgorithm.ESP256 }))
   })
 
+  const { KeyType: kty } = CoseKeyParameter
+  const crv = EcKeyParameter.Curve
   test.each([
-    { algorithm: SignatureAlgorithm.ESP256, curve: Curve['P-384'] },
-    { algorithm: SignatureAlgorithm.ESP384, curve: Curve['P-256'] },
-    { algorithm: SignatureAlgorithm.ESP512, curve: Curve['P-384'] },
-    { algorithm: SignatureAlgorithm.ESP256, curve: Curve.Ed25519 },
-    { algorithm: SignatureAlgorithm.Ed25519, curve: Curve.Ed448 },
-    { algorithm: SignatureAlgorithm.Ed448, curve: Curve.Ed25519 },
-    { algorithm: SignatureAlgorithm.Ed25519, curve: Curve['P-256'] },
+    { algorithm: SignatureAlgorithm.ESP256, curve: Curve['P-384'], parameter: crv },
+    { algorithm: SignatureAlgorithm.ESP384, curve: Curve['P-256'], parameter: crv },
+    { algorithm: SignatureAlgorithm.ESP512, curve: Curve['P-384'], parameter: crv },
+    { algorithm: SignatureAlgorithm.ESP256, curve: Curve.Ed25519, parameter: kty },
+    { algorithm: SignatureAlgorithm.Ed25519, curve: Curve.Ed448, parameter: crv },
+    { algorithm: SignatureAlgorithm.Ed448, curve: Curve.Ed25519, parameter: crv },
+    { algorithm: SignatureAlgorithm.Ed25519, curve: Curve['P-256'], parameter: kty },
     // RFC 9053 § 2.1: ECDSA requires an EC2 key on P-256, P-384 or P-521.
-    { algorithm: SignatureAlgorithm.ES256, curve: Curve.Ed25519 },
+    { algorithm: SignatureAlgorithm.ES256, curve: Curve.Ed25519, parameter: kty },
     // RFC 9053 § 2.2: EdDSA requires an OKP key on an EdDSA curve.
-    { algorithm: SignatureAlgorithm.EdDSA, curve: Curve['P-256'] },
-  ] as const)('rejects verifying alg $algorithm with a key on curve $curve', async ({ algorithm, curve }) => {
-    const key = createKey(curve)
-    // A signature that is valid for the key, so only the key check can reject it.
-    const unsigned = createSign1(algorithm)
-    const signature = await multiCurveContext.sign({ toBeSigned: unsigned.toBeSigned(), key, algorithm })
-    const verify = vi.fn(multiCurveContext.verify)
+    { algorithm: SignatureAlgorithm.EdDSA, curve: Curve['P-256'], parameter: kty },
+  ] as const)(
+    'rejects verifying alg $algorithm with a key on curve $curve',
+    async ({ algorithm, curve, parameter }) => {
+      const key = createKey(curve)
+      // A signature that is valid for the key, so only the key check can reject it.
+      const unsigned = createSign1(algorithm)
+      const signature = await multiCurveContext.sign({ toBeSigned: unsigned.toBeSigned(), key, algorithm })
+      const verify = vi.fn(multiCurveContext.verify)
 
-    await expect(createSign1(algorithm, signature).verifySignature({ key }, { verify })).rejects.toThrow(
-      CoseInvalidAlgorithmError
-    )
-    expect(verify).not.toHaveBeenCalled()
-  })
+      await expect(createSign1(algorithm, signature).verifySignature({ key }, { verify })).rejects.toEqual(
+        coseIssue(['key', parameter], 'invalid_value')
+      )
+      expect(verify).not.toHaveBeenCalled()
+    }
+  )
 
   test.each([
     { algorithm: SignatureAlgorithm.ESP256, curve: Curve['P-384'], message: 'requires an EC2 key on curve P-256' },
@@ -163,7 +170,19 @@ describe('signature algorithms and the key they are used with', () => {
 
     await expect(
       createSign1(SignatureAlgorithm.ES256, new Uint8Array(64)).verifySignature({ key }, multiCurveContext)
-    ).rejects.toThrow(CoseInvalidAlgorithmError)
+    ).rejects.toEqual(
+      coseIssue(['key', EcKeyParameter.Curve], 'invalid_value', {
+        allowed: [
+          Curve['P-256'],
+          Curve['P-384'],
+          Curve['P-521'],
+          Curve.BrainpoolP256r1,
+          Curve.BrainpoolP320r1,
+          Curve.BrainpoolP384r1,
+          Curve.BrainpoolP512r1,
+        ],
+      })
+    )
   })
 
   // RFC 9053 § 2.1 only suggests pairing the hash of ES256, ES384 and ES512 with a curve.

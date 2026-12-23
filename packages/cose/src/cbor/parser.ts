@@ -1,6 +1,6 @@
+import { CoseError } from '../cose/error'
 import { Encoder, type Options } from './cbor-x'
 import { DataItem } from './data-item'
-import { CborDecodeError, CborEncodeError } from './error'
 
 export type CborOptions = Options & {
   unwrapTopLevelDataItem?: boolean
@@ -22,12 +22,15 @@ export const cborDecode = <T>(input: Uint8Array, options: CborOptions = encoderD
   try {
     decoded = enc.decode(input)
   } catch (error) {
+    // A structure an extension decodes, such as a tagged Sign1, already says what is wrong with it
+    if (error instanceof CoseError) throw error
+
     // cbor-x errors ('Data read, but end of buffer not reached', 'Unexpected end of CBOR data',
     // ...) give no indication of what was being decoded. Wrap them so callers can tell a
     // malformed input apart from a structurally valid one that failed validation later on.
-    throw new CborDecodeError(
+    throw new CoseError(
       `Unable to decode ${input.length} bytes as CBOR: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error }
+      { code: 'invalid_format', context: { format: 'cbor' }, cause: error }
     )
   }
 
@@ -43,11 +46,9 @@ export const cborEncode = (obj: unknown, options: Options = encoderDefaults): Ui
   try {
     return Uint8Array.from(enc.encode(obj))
   } catch (error) {
-    throw new CborEncodeError(
-      `Unable to encode value as CBOR: ${error instanceof Error ? error.message : String(error)}`,
-      {
-        cause: error,
-      }
-    )
+    throw new CoseError(`Unable to encode value as CBOR: ${error instanceof Error ? error.message : String(error)}`, {
+      code: 'invalid_argument',
+      cause: error,
+    })
   }
 }
