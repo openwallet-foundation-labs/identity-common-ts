@@ -1,6 +1,6 @@
-import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
+import type { BaseSchema } from '@owf/identity-common'
 import { decodeJwt as decodeJoseJwt, type zJwtHeader, type zJwtPayload } from '@owf/jose'
-import z from 'zod'
+import type z from 'zod'
 import {
   DEFAULT_SECURE_HASH_ALGORITHMS,
   encodePathSegment,
@@ -14,6 +14,7 @@ import {
 } from '../types'
 import { Disclosure, SdJwtError } from '../utils'
 import { decodeDisclosures, toSdJwtError } from '../utils/error-mapping'
+import { zSdJwtPayload } from '../z-sd-jwt'
 
 export interface DecodeJwtOptions<
   HeaderSchema extends BaseSchema = typeof zJwtHeader,
@@ -113,7 +114,7 @@ export const decodeSdJwt = async (
   { hasher, allowedHashAlgorithms }: SdJwtHashOptions
 ): Promise<DecodedSdJwt> => {
   const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
-  const jwt = decodeJwt(encodedJwt)
+  const jwt = decodeJwt(encodedJwt, { payloadSchema: zSdJwtPayload })
   const kbJwt = encodedKeyBindingJwt ? decodeKeyBindingJwt(encodedKeyBindingJwt) : undefined
 
   const { _sd_alg } = getSdAlgAndPayload(jwt.payload, { allowedHashAlgorithms })
@@ -132,7 +133,7 @@ export const decodeSdJwtSync = (
   { hasher, allowedHashAlgorithms }: SdJwtHashSyncOptions
 ): DecodedSdJwt => {
   const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
-  const jwt = decodeJwt(encodedJwt)
+  const jwt = decodeJwt(encodedJwt, { payloadSchema: zSdJwtPayload })
   const kbJwt = encodedKeyBindingJwt ? decodeKeyBindingJwt(encodedKeyBindingJwt) : undefined
 
   const { _sd_alg } = getSdAlgAndPayload(jwt.payload, { allowedHashAlgorithms })
@@ -429,14 +430,25 @@ export const createHashMappingSync = (disclosures: Array<Disclosure>, hash: Hash
   return map
 }
 
-// Extract _sd_alg. If it is not present, it is assumed to be sha-256
+/**
+ * The `_sd_alg` of a payload, or `sha-256` without one (RFC 9901 Section 4.1.1), and the payload without it. The
+ * payload is validated with `zSdJwtPayload`, so `_sd_alg` is understood. This checks that it is allowed.
+ */
 export const getSdAlgAndPayload = (
-  sdJwtPayload: Record<string, unknown>,
+  { _sd_alg, ...payload }: Record<string, unknown>,
   { allowedHashAlgorithms = DEFAULT_SECURE_HASH_ALGORITHMS }: Pick<SdJwtHashOptions, 'allowedHashAlgorithms'> = {}
 ) => {
-  const zPayload = z.object({ _sd_alg: z.enum(allowedHashAlgorithms).default('sha-256') }).loose()
-  const { _sd_alg, ...payload } = parseWithErrorHandling(zPayload, sdJwtPayload, 'Invalid _sd_alg', SdJwtError)
-  return { _sd_alg, payload }
+  if (_sd_alg === undefined) return { _sd_alg: 'sha-256', payload }
+
+  const allowed = allowedHashAlgorithms.find((alg) => alg === _sd_alg)
+  if (!allowed) {
+    throw new SdJwtError('The _sd_alg is not an allowed hash algorithm', {
+      code: 'invalid_value',
+      path: ['_sd_alg'],
+      context: { allowed: [...allowedHashAlgorithms] },
+    })
+  }
+  return { _sd_alg: allowed, payload }
 }
 
 // Match the digests of the disclosures with the claims and extract the claims

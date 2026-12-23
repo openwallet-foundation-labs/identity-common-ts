@@ -127,10 +127,10 @@ export interface ValidationIssueContexts {
     type: string
     url: string
     /**
-     * How the fetch failed: the request itself (e.g. DNS, connection or timeout), an error `status`, a response
+     * How the fetch failed: the request itself (e.g. DNS or connection), a `timeout`, an error `status`, a response
      * larger than its limit, or one that is not of the expected content type
      */
-    failure: 'request' | 'status' | 'too_large' | 'content_type'
+    failure: 'request' | 'timeout' | 'status' | 'too_large' | 'content_type'
     /** The HTTP status of the response, for the failure `status` */
     status?: number
   }

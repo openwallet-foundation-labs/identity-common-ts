@@ -373,7 +373,7 @@ describe('App', () => {
 
     // A check that could not get the type metadata, which says nothing about the credential
     await expect(sdjwt.verify(encodedSdjwt)).rejects.toEqual(
-      sdJwtIssue(['typeMetadata'], 'fetch_failed', { type: 'typeMetadata', url: vct, failure: 'request' })
+      sdJwtIssue(['typeMetadata'], 'fetch_failed', { type: 'typeMetadata', url: vct, failure: 'timeout' })
     )
     await expect(sdjwt.verify(encodedSdjwt)).rejects.toThrow('The request timed out')
   })

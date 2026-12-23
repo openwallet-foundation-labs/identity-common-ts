@@ -187,9 +187,10 @@ async function fetchBody<Type extends string>(
     fetched = await fetch(url, { ...init, headers }, { type })
     body = await readResponseBodyAtMost(fetched, maxResponseBytes)
   } catch (error) {
-    // A fetch aborted by `AbortSignal.timeout`
-    const timedOut = error instanceof Error && error.name === 'TimeoutError'
-    throw fetchFailed('request', timedOut ? 'The request timed out' : errorMessageWithCause(error), error)
+    // A fetch aborted by `AbortSignal.timeout`, also while its body is read
+    if (error instanceof Error && error.name === 'TimeoutError')
+      throw fetchFailed('timeout', 'The request timed out', error)
+    throw fetchFailed('request', errorMessageWithCause(error), error)
   }
   // A network error, e.g. `Response.error()`, has status 0, which no response can be built with
   if (fetched.status === 0) {

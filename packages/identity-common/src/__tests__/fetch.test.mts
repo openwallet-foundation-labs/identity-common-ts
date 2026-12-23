@@ -211,7 +211,7 @@ describe('fetchWithLimits', () => {
     expect(isFetchFailedRequestError(thrown)).toBe(true)
   })
 
-  it('throws a fetch_failed issue for a request that timed out', async () => {
+  it('throws a fetch_failed issue with the failure timeout for a fetch that timed out', async () => {
     const error = new DOMException('The operation was aborted due to timeout', 'TimeoutError')
     const thrown = await fetchWithLimits(
       {
@@ -224,8 +224,9 @@ describe('fetchWithLimits', () => {
 
     expect(thrown).toMatchObject({
       cause: error,
-      issues: [{ code: 'fetch_failed', message: 'The request timed out', context: { failure: 'request' } }],
+      issues: [{ code: 'fetch_failed', message: 'The request timed out', context: { failure: 'timeout' } }],
     })
+    expect(isFetchFailedRequestError(thrown)).toBe(false)
   })
 
   it('throws a fetch_failed issue for a network error the fetch callback returns, and keeps the url out of the message', async () => {

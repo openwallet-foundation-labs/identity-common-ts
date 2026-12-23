@@ -1,7 +1,7 @@
-import { isJwtTyp, zNonEmptyString } from '@owf/identity-common'
+import { addValidationIssue, isJwtTyp, zNonEmptyString } from '@owf/identity-common'
 import { zJwtHeader, zJwtPayload } from '@owf/jose'
 import z from 'zod'
-import { KB_JWT_TYP, type OmitKeys } from './types'
+import { IANA_HASH_ALGORITHMS, KB_JWT_TYP, type OmitKeys } from './types'
 
 /**
  * The header of an issuer-signed JWT. It needs no `typ`, but must not have the `typ` of a key binding JWT
@@ -27,8 +27,21 @@ export const zSdJwtPayload = z
   .object({
     ...zJwtPayload.shape,
 
-    /** Checked against `allowedDisclosureHashAlgorithms` when the disclosures are processed. */
-    _sd_alg: zNonEmptyString.optional(),
+    /**
+     * The hash algorithm of the digests, which must be understood (RFC 9901 Section 7.1, step 2.d): one of
+     * `IANA_HASH_ALGORITHMS`. Checked against `allowedDisclosureHashAlgorithms` when the disclosures are processed.
+     */
+    _sd_alg: zNonEmptyString
+      .superRefine((alg, ctx) => {
+        if (!IANA_HASH_ALGORITHMS.some((supported) => supported === alg)) {
+          addValidationIssue(ctx, {
+            code: 'unsupported',
+            message: 'The hash algorithm is not supported',
+            context: { supported: [...IANA_HASH_ALGORITHMS] },
+          })
+        }
+      })
+      .optional(),
 
     /** The digests of the selectively disclosable claims at the top level. */
     _sd: z.array(zNonEmptyString).optional(),

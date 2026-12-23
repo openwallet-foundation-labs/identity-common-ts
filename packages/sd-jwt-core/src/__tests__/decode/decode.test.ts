@@ -175,6 +175,23 @@ describe('decode tests', () => {
     expect(_sd_alg).toBe('sha-256')
   })
 
+  test('rejects an _sd_alg that is not allowed', () => {
+    // A truncated hash of the IANA registry, which DEFAULT_SECURE_HASH_ALGORITHMS leaves out
+    expect(() => getSdAlgAndPayload({ _sd_alg: 'sha-256-32' })).toThrow(validationIssue(['_sd_alg'], 'invalid_value'))
+  })
+
+  test.each([
+    ['decodeSdJwt', decodeSdJwt],
+    ['decodeSdJwtSync', decodeSdJwtSync],
+  ])('%s rejects an _sd_alg that is not understood when the payload is parsed', async (_, decode) => {
+    // RFC 9901 Section 7.1, step 2.d
+    const header = base64urlEncode(JSON.stringify({ alg: 'EdDSA' }))
+    const payload = base64urlEncode(JSON.stringify({ _sd_alg: 'SHA-256' }))
+    await expect(async () => decode(`${header}.${payload}.sig~`, { hasher: digest })).rejects.toEqual(
+      validationIssue(['_sd_alg'], 'unsupported')
+    )
+  })
+
   test('unpackObj clone', async () => {
     const sdjwt =
       'eyJ0eXAiOiJzZC1qd3QiLCJhbGciOiJFZERTQSJ9.eyJ0ZXN0Ijp7Il9zZCI6WyJqVEszMHNleDZhYV9kUk1KSWZDR056Q0FwbVB5MzRRNjNBa3QzS3hhSktzIl19LCJfc2QiOlsiME9nMi1ReG95eW1UOGNnVzZZUjVSSFpQLUJuR2tHUi1NM2otLV92RWlzSSIsIkcwZ3lHNnExVFMyUlQxMkZ3X2RRRDVVcjlZc1AwZlVWOXVtQWdGMC1jQ1EiXSwiX3NkX2FsZyI6InNoYS0yNTYifQ.ggEyE4SeDO2Hu3tol3VLmi7NQj56yKzKQDaafocgkLrUBdivghohtzrfcbrMN7CRufJ_Cnh0EL54kymXLGTdDQ~WyIwNGU0MjAzOWU4ZWFiOWRjIiwiYSIsIjEiXQ~WyIwOGE1Yjc5MjMyYjAzYzBhIiwiMSJd~WyJiNWE2YjUzZGQwYTFmMGIwIiwienp6IiwieHh4Il0~WyIxYzdmOTE4ZTE0MjA2NzZiIiwiZm9vIiwiYmFyIl0~WyJmZjYxYzQ5ZGU2NjFiYzMxIiwiYXJyIixbeyIuLi4iOiJTSG96VW5KNUpkd0ZtTjVCbXB5dXZCWGZfZWRjckVvcExPYThTVlBFUmg0In0sIjIiLHsiX3NkIjpbIkpuODNhZkp0OGx4NG1FMzZpRkZyS2U2R2VnN0dlVUQ4Z3UwdVo3NnRZcW8iXX1dXQ~'

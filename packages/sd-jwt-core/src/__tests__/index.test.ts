@@ -454,7 +454,7 @@ describe('index', () => {
     payload._sd_alg = 'SHA-256'
     parts[1] = Buffer.from(JSON.stringify(payload)).toString('base64url')
 
-    await expect(sdjwt.decode(parts.join('.'))).rejects.toEqual(validationIssue(['_sd_alg'], 'invalid_value'))
+    await expect(sdjwt.decode(parts.join('.'))).rejects.toEqual(validationIssue(['_sd_alg'], 'unsupported'))
   })
 
   test('SaltGenerator not found', async () => {
