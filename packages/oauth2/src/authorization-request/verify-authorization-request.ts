@@ -105,6 +105,11 @@ export interface VerifyAuthorizationRequestOptions {
   authorizationRequest: {
     client_id?: string
     redirect_uri?: string
+
+    /**
+     * Must be one of the `response_types_supported` of the authorization server metadata, if both are provided.
+     */
+    response_type?: string
   }
   request: RequestLike
 
@@ -137,6 +142,11 @@ export async function verifyAuthorizationRequest(
   if (options.allowedRedirectUris) {
     verifyAuthorizationRequestRedirectUri(options.authorizationRequest.redirect_uri, options.allowedRedirectUris)
   }
+
+  verifyAuthorizationRequestResponseType(
+    options.authorizationRequest.response_type,
+    options.authorizationServerMetadata.response_types_supported
+  )
 
   const dpopResult = options.dpop
     ? await verifyAuthorizationRequestDpop(
@@ -185,6 +195,19 @@ function verifyAuthorizationRequestRedirectUri(redirectUri: string | undefined, 
     throw new Oauth2ServerErrorResponseError({
       error: Oauth2ErrorCodes.InvalidRequest,
       error_description: `The 'redirect_uri' is not registered for the client`,
+    })
+  }
+}
+
+function verifyAuthorizationRequestResponseType(responseType?: string, responseTypesSupported?: string[]) {
+  if (responseType === undefined || !responseTypesSupported) return
+
+  // RFC 6749 §3.1.1: the order of the space-delimited values does not matter
+  const normalize = (value: string) => value.split(' ').sort().join(' ')
+  if (!responseTypesSupported.map(normalize).includes(normalize(responseType))) {
+    throw new Oauth2ServerErrorResponseError({
+      error: Oauth2ErrorCodes.UnsupportedResponseType,
+      error_description: `The 'response_type' is not supported. Supported response types are: ${responseTypesSupported.join(', ')}`,
     })
   }
 }
