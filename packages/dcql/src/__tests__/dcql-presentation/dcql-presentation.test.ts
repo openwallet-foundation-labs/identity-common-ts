@@ -1656,3 +1656,69 @@ describe('DCQL presentation with a claims path that selects an array element by 
     ).toBe(false)
   })
 })
+
+describe('DCQL presentation for a credential query with a format that is not supported', () => {
+  const dcqlQuery = DcqlQuery.parse({
+    credentials: [
+      { id: 'zk', format: 'mso_mdoc_zk' },
+      { id: 'mdl', format: 'mso_mdoc' },
+    ],
+    credential_sets: [{ options: [['zk'], ['mdl']] }],
+  })
+  const mdl = {
+    credential_format: 'mso_mdoc' as const,
+    doctype: 'org.iso.18013.5.1.mDL',
+    namespaces: {},
+    cryptographic_holder_binding: true,
+  }
+  const unsupportedIssue = (path: (string | number)[]) => ({
+    severity: 'error',
+    code: 'unsupported',
+    path,
+    message:
+      "Format 'mso_mdoc_zk' is not supported, expected one of 'mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc'",
+    context: { supported: ['mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc'] },
+  })
+
+  test.each([
+    ['a string', 'presentation'],
+    ['an object', {}],
+  ] as const)('parse rejects %s, also next to a presentation that satisfies the query', (_, presentation) => {
+    const vpTokens: DcqlPresentation.Input[] = [
+      { zk: [presentation] },
+      { zk: [presentation], mdl: ['mdl-presentation'] },
+    ]
+    for (const vpToken of vpTokens) {
+      expect(() => DcqlPresentation.parse(vpToken, { dcqlQuery })).toThrow(
+        expect.objectContaining({ issues: [unsupportedIssue(['zk'])] })
+      )
+    }
+  })
+
+  test('fromDcqlPresentation does not match it, also next to a presentation that satisfies the query', () => {
+    const zk = { ...mdl, credential_format: 'mso_mdoc_zk' } as never
+
+    const allPresentations: Parameters<typeof DcqlPresentationResult.fromDcqlPresentation>[0][] = [
+      { zk },
+      { zk: [zk] },
+      { zk: mdl },
+      { zk, mdl },
+    ]
+    for (const presentations of allPresentations) {
+      const result = DcqlPresentationResult.fromDcqlPresentation(presentations, { dcqlQuery })
+      expect(result.can_be_satisfied).toBe(false)
+      expect(result.credential_matches.zk.success).toBe(false)
+      expect(() => DcqlPresentationResult.validate(result, { dcqlQuery })).toThrow(DcqlValidationError)
+    }
+
+    const result = DcqlPresentationResult.fromDcqlPresentation({ zk, mdl }, { dcqlQuery })
+    expect(() => DcqlPresentationResult.validate(result, { dcqlQuery })).toThrow(
+      expect.objectContaining({ issues: [unsupportedIssue(['zk', 0, 'credential_format'])] })
+    )
+  })
+
+  test('a presentation for the other option of the credential set is valid', () => {
+    expect(DcqlPresentation.parse({ mdl: ['mdl-presentation'] }, { dcqlQuery })).toEqual({ mdl: ['mdl-presentation'] })
+    expect(DcqlPresentationResult.fromDcqlPresentation({ mdl }, { dcqlQuery }).can_be_satisfied).toBe(true)
+  })
+})

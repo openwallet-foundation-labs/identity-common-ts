@@ -1,7 +1,6 @@
 import { errorMessageValue } from '@owf/identity-common'
 import { z } from 'zod'
-import { DcqlValidationError } from '../dcql-error/e-dcql.js'
-import { type DcqlCredentialQuery, unsupportedFormatIssue } from '../dcql-query/m-dcql-credential-query.js'
+import { DcqlCredentialQuery, unsupportedFormatIssue } from '../dcql-query/m-dcql-credential-query.js'
 import type { DcqlMetaResult } from '../dcql-query-result/m-meta-result.js'
 import { addDcqlIssue, DCQL_VALIDATION_CODES, parseDcql, zMatch, zNonEmptyArray } from '../u-dcql.js'
 import type { DcqlCredential } from '../u-dcql-credential.js'
@@ -102,7 +101,7 @@ const getW3cVcMetaParser = (credentialQuery: DcqlCredentialQuery.W3cVc) => {
   })
 }
 
-export const getMetaParser = (credentialQuery: DcqlCredentialQuery) => {
+export const getMetaParser = (credentialQuery: DcqlCredentialQuery.SupportedFormat) => {
   if (credentialQuery.format === 'mso_mdoc') {
     return getMdocMetaParser(credentialQuery)
   }
@@ -119,16 +118,18 @@ export const getMetaParser = (credentialQuery: DcqlCredentialQuery) => {
     return getSdJwtVcMetaParser(credentialQuery as DcqlCredentialQuery.SdJwtVc)
   }
 
-  if (credentialQuery.format === 'ldp_vc' || credentialQuery.format === 'jwt_vc_json') {
-    return getW3cVcMetaParser(credentialQuery)
-  }
-
-  throw new DcqlValidationError(`Invalid DCQL credential query '${credentialQuery.id}'`, {
-    issues: [{ severity: 'error', ...unsupportedFormatIssue((credentialQuery as { format: unknown }).format) }],
-  })
+  return getW3cVcMetaParser(credentialQuery)
 }
 
 export const runMetaQuery = (credentialQuery: DcqlCredentialQuery, credential: DcqlCredential): DcqlMetaResult => {
+  // The query can't be evaluated, so no credential matches it, also not one with the same format
+  if (!DcqlCredentialQuery.isSupportedFormat(credentialQuery)) {
+    return {
+      success: false,
+      issues: [{ severity: 'error', ...unsupportedFormatIssue(credentialQuery.format), path: ['credential_format'] }],
+    }
+  }
+
   const metaParser = getMetaParser(credentialQuery)
   const parseResult = parseDcql(metaParser, credential)
 

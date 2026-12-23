@@ -1,3 +1,4 @@
+import { zNonEmptyString } from '@owf/identity-common'
 import { z } from 'zod'
 import {
   addDcqlIssue,
@@ -15,9 +16,8 @@ const supportedFormats = ['mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', '
 const supportedFormatList = supportedFormats.map((format) => `'${format}'`).join(', ')
 
 /** The issue of a credential query `format` this library does not implement */
-export const unsupportedFormatIssue = (format: unknown) => ({
+export const unsupportedFormatIssue = (format: string) => ({
   code: DCQL_VALIDATION_CODES.UNSUPPORTED,
-  path: ['format'],
   message: `Format '${format}' is not supported, expected one of ${supportedFormatList}`,
   context: { supported: supportedFormats },
 })
@@ -147,39 +147,51 @@ export namespace DcqlCredentialQuery {
   })
   export type W3cVc = z.output<typeof zW3cVc>
 
-  const zSupportedFormats = z
-    .discriminatedUnion(
-      'format',
-      [
-        zMdoc,
-        zW3cVc.extend({ format: z.enum(['jwt_vc_json', 'ldp_vc']).describe(formatDescription) }),
-        zSdJwtVc.extend({ format: z.literal('dc+sd-jwt').describe(formatDescription) }),
-        // vc+sd-jwt is a W3C VC format and the SD-JWT VC format before dc+sd-jwt. The two queries differ in meta only.
-        zSdJwtVc.extend({
-          format: z.literal('vc+sd-jwt').describe(formatDescription),
-          meta: zEither(
-            (meta) => isObject(meta) && 'type_values' in meta,
-            zW3cVc.shape.meta,
-            zSdJwtVc.shape.meta
-          ).optional(),
-        }),
-      ],
-      { error: `Expected format to be one of ${supportedFormatList}` }
-    )
-    .superRefine(checkClaimIds)
+  const zSupportedFormats = z.discriminatedUnion(
+    'format',
+    [
+      zMdoc,
+      zW3cVc.extend({ format: z.enum(['jwt_vc_json', 'ldp_vc']).describe(formatDescription) }),
+      zSdJwtVc.extend({ format: z.literal('dc+sd-jwt').describe(formatDescription) }),
+      // vc+sd-jwt is a W3C VC format and the SD-JWT VC format before dc+sd-jwt. The two queries differ in meta only.
+      zSdJwtVc.extend({
+        format: z.literal('vc+sd-jwt').describe(formatDescription),
+        meta: zEither(
+          (meta) => isObject(meta) && 'type_values' in meta,
+          zW3cVc.shape.meta,
+          zSdJwtVc.shape.meta
+        ).optional(),
+      }),
+    ],
+    { error: `Expected format to be one of ${supportedFormatList}` }
+  )
 
-  // A format string outside the union may be valid, but this library does not implement it
-  export const zModel = z
-    .custom<z.input<typeof zSupportedFormats>>()
-    .superRefine((credentialQuery, ctx) => {
-      const format = isObject(credentialQuery) ? credentialQuery.format : undefined
-      if (typeof format === 'string' && !supportedFormats.includes(format)) {
-        addDcqlIssue(ctx, unsupportedFormatIssue(format))
-      }
-    })
-    .pipe(zSupportedFormats)
+  const zUnsupportedFormat = zBase.extend({
+    format: zNonEmptyString.describe(formatDescription),
+    // OpenID4VP 1.0 Section 6.3 defines the members of a claims query for all formats, a format can add its own
+    claims: zNonEmptyArray(DcqlClaimsQuery.zW3cSdJwtVc.loose()).optional().describe(claimsDescription),
+    meta: z.record(z.string(), z.unknown()).optional().describe(metaDescription),
+  })
+
+  // Only the format selects the schema, so an invalid query of a supported format is not accepted as an unsupported one
+  export const zModel = zEither(
+    (credentialQuery) =>
+      isObject(credentialQuery) &&
+      typeof credentialQuery.format === 'string' &&
+      !supportedFormats.includes(credentialQuery.format),
+    zUnsupportedFormat,
+    zSupportedFormats
+  ).superRefine(checkClaimIds)
   export type Input = z.input<typeof zModel>
   export type Output = z.output<typeof zModel>
+  export type SupportedFormat = z.output<typeof zSupportedFormats>
+
+  /**
+   * Whether this library implements the `format` of the credential query. If not, no credential or presentation matches
+   * it. It also narrows the type of the credential query, so that its `format` tells the type of its `claims` and `meta`.
+   */
+  export const isSupportedFormat = (credentialQuery: Output): credentialQuery is SupportedFormat =>
+    supportedFormats.includes(credentialQuery.format)
 
   /**
    * @deprecated `zModel` checks that the claim sets only refer to claims of the query.
