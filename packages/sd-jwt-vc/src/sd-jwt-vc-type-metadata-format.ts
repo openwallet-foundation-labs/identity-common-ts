@@ -3,7 +3,7 @@ import { z } from 'zod'
 export const zBackgroundImage = z.looseObject({
   /** REQUIRED. A URI pointing to the background image. */
   uri: z.string(),
-  /** OPTIONAL. An "integrity metadata" string as described in Section 7. */
+  /** OPTIONAL. An "integrity metadata" string as described in Section 6. */
   'uri#integrity': z.string().optional(),
 })
 export type BackgroundImage = z.infer<typeof zBackgroundImage>
@@ -14,7 +14,7 @@ export type BackgroundImage = z.infer<typeof zBackgroundImage>
 export const zLogo = z.looseObject({
   /** REQUIRED. A URI pointing to the logo image. */
   uri: z.string(),
-  /** OPTIONAL. An "integrity metadata" string as described in Section 7. */
+  /** OPTIONAL. An "integrity metadata" string as described in Section 6. */
   'uri#integrity': z.string().optional(),
   /** OPTIONAL. A string containing alternative text for the logo image. */
   alt_text: z.string().optional(),
@@ -67,7 +67,7 @@ export type SvgTemplateProperties = z.infer<typeof zSvgTemplateProperties>
 export const zSvgTemplateRendering = z.looseObject({
   /** REQUIRED. A URI pointing to the SVG template. */
   uri: z.string(),
-  /** OPTIONAL. An "integrity metadata" string as described in Section 7. */
+  /** OPTIONAL. An "integrity metadata" string as described in Section 6. */
   'uri#integrity': z.string().optional(),
   /** REQUIRED if more than one SVG template is present. */
   properties: zSvgTemplateProperties.optional(),
@@ -98,6 +98,15 @@ export const zRendering = z
 export type Rendering = z.infer<typeof zRendering>
 
 /**
+ * Base text direction of the human-readable strings in a display object (SD-JWT VC draft -28 Section 5.5). When it is
+ * absent, `auto` applies. An invalid value is dropped, since a display property must not make the processing of the
+ * claim metadata fail (Section 5.6).
+ */
+export const zTextDirection = z.enum(['ltr', 'rtl', 'auto']).optional().catch(undefined)
+
+export type TextDirection = NonNullable<z.infer<typeof zTextDirection>>
+
+/**
  * Display metadata associated with a credential type.
  */
 export const zDisplay = z
@@ -118,6 +127,8 @@ export const zDisplay = z
     name: z.string(),
     /** OPTIONAL. Description of the credential type for end users. */
     description: z.string().optional(),
+    /** OPTIONAL. Base text direction of the strings in this object and its nested objects. */
+    dir: zTextDirection,
     /** OPTIONAL. Rendering information (simple or SVG) for the credential. */
     rendering: zRendering.optional(),
   })
@@ -132,10 +143,11 @@ export const zDisplay = z
 export type Display = z.infer<typeof zDisplay>
 
 /**
- * Claim path within the credential's JSON structure.
+ * Claim path within the credential's JSON structure (SD-JWT VC draft -28 Section 5.6.1). A string selects a key of an
+ * object, a non-negative integer the element at that index of an array, and null all elements of an array.
  * Example: ["address", "street_address"]
  */
-export const zClaimPath = z.array(z.string().nullable())
+export const zClaimPath = z.array(z.union([z.string(), z.number().int().nonnegative(), z.null()])).nonempty()
 
 export type ClaimPath = z.infer<typeof zClaimPath>
 
@@ -167,6 +179,9 @@ export const zClaimDisplay = z
 
     /** OPTIONAL. Description of the claim for end users. */
     description: z.string().optional(),
+
+    /** OPTIONAL. Base text direction of the strings in this object. */
+    dir: zTextDirection,
   })
   .transform(({ lang, name, label, locale, ...rest }) => ({
     ...rest,
@@ -194,8 +209,7 @@ export type ClaimSelectiveDisclosure = z.infer<typeof zClaimSelectiveDisclosure>
  */
 export const zClaim = z.looseObject({
   /**
-   * REQUIRED. Array of one or more paths to the claim in the credential subject.
-   * Each path is an array of strings (or null for array elements).
+   * REQUIRED. The path to the claim or claims in the credential that are described.
    */
   path: zClaimPath,
   /** OPTIONAL. Display metadata in multiple languages. */
@@ -218,7 +232,7 @@ export type Claim = z.infer<typeof zClaim>
 
 /**
  * Type metadata for a specific Verifiable Credential (VC) type.
- * Reference: https://www.ietf.org/archive/id/draft-ietf-oauth-sd-jwt-vc-13.html#name-type-metadata-format
+ * Reference: https://www.ietf.org/archive/id/draft-ietf-oauth-sd-jwt-vc-28.html#name-type-metadata-format
  */
 export const zTypeMetadataFormat = z.looseObject({
   /** REQUIRED. A URI uniquely identifying the credential type. */
