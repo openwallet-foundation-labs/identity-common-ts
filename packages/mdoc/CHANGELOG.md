@@ -1,5 +1,24 @@
 # @owf/mdoc
 
+## 0.13.0
+
+### Patch Changes
+
+- 971993a: Logging a COSE or mdoc structure no longer prints its complete byte strings. `console.log` in Node.js and `JSON.stringify` show the fields of a `CborStructure`, such as `Sign1`, `CoseKey` or `IssuerSigned`, with a byte string as its length and first bytes: `Uint8Array(64) 41664cd7f055a945…`. The private key parameters `d`, `k` and `priv` of a `CoseKey` are shown as `[redacted]`. A `DataItem` and the byte strings of a `TypedMap` are shown as their length.
+  
+  The output of `JSON.stringify` is only for logging and can't be decoded again. Use `encode()` to store or send a structure.
+- 5524896: `ReaderAuth.verify` returns the validated certificate chain of the reader as `trustedReaderCertificateChain`, like `trustedIssuanceChain` for issuers. `Holder.verifyDeviceRequest` returns it for each doc request in `docRequests`, and each doc request `IsoMdocDcApi.parseRequest` returns has it, so a wallet can answer only the doc requests of a trusted reader (ISO/IEC 18013-5 9.1.4 gives each doc request its own reader auth). It is undefined when certificate chain validation is disabled, or when a check of the reader auth failed and the verification callback did not throw. A trusted chain is not returned for a reader auth whose signature or x5t check failed.
+- 5524896: `Holder.verifyDeviceRequest` and `ReaderAuth.verify` take a `GetTrustedReaderCertificatesCallback` as `trustedCertificates`, and `IsoMdocDcApi.parseRequest` as `trustedReaderCertificates`. It returns the trust anchors for one doc request from its items request and the certificate chain of its reader auth, for when trust depends on what the reader requests, e.g. the CAs of a RICAL (ISO/IEC 18013-5 second edition Annex F) for the requested docType. When the signature or x5t check of a reader auth fails, its chain check fails without calling it, and it is not called when certificate chain validation is disabled. Returning no certificates fails the chain check, and an error it throws rejects the verification instead of failing a check.
+- Updated dependencies [409fac7]
+- Updated dependencies [409fac7]
+- Updated dependencies [971993a]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+  - @owf/cose@0.13.0
+  - @owf/identity-common@0.13.0
+  - @owf/token-status-list@0.13.0
+  - @owf/x509@0.13.0
+
 ## 0.12.0
 
 ### Patch Changes

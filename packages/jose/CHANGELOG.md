@@ -1,5 +1,16 @@
 # @owf/jose
 
+## 0.13.0
+
+### Patch Changes
+
+- 303bed4: The new `didOfDidUrl` gives the DID of a DID URL: everything before its path, query or fragment.
+- 95a769e: Signing with a `did` signer accepts a header whose `kid` is a fragment, such as `#key-1`, when `iss` is the DID. Verification already resolves such a `kid` against `iss`, but signing rejected it as naming another key.
+- 95a769e: When `iss` is a DID, a `kid` that is a relative DID URL with a path or query, such as `/keys/1` or `?versionId=1#key-1`, is resolved against `iss` like a fragment `kid`. Verification rejected it before. Signing with a `did` signer accepts it the same way. A relative `kid` is only resolved against an `iss` that is a valid DID, not a DID URL.
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+  - @owf/identity-common@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes

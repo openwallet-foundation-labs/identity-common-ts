@@ -1,5 +1,13 @@
 # @sd-jwt/core
 
+## 0.25.3
+
+### Patch Changes
+
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+  - @owf/identity-common@0.13.0
+
 ## 0.25.2
 
 ### Patch Changes

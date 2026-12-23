@@ -1,5 +1,22 @@
 # @owf/eudi-sca
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [971993a]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [5524896]
+- Updated dependencies [5524896]
+- Updated dependencies [e68f29c]
+- Updated dependencies [5bb8dc6]
+  - @owf/mdoc@0.13.0
+  - @owf/identity-common@0.13.0
+  - @openid4vc/openid4vci@0.13.0
+  - @owf/crypto@0.13.0
+  - @sd-jwt/core@0.25.3
+
 ## 0.9.0
 
 ### Patch Changes

@@ -1,5 +1,16 @@
 # @sd-jwt/sd-jwt-vc
 
+## 0.25.3
+
+### Patch Changes
+
+- 2db1169: The new `SdJwtVcInstance.resolveTypeMetadata` resolves the type metadata of a `vct` (and optionally with its `vct#integrity)` and `extends` chain, as `getVct` does after it verified the SD-JWT VC. Callers that have only a `vct`, such as a verifier resolving the chain of a requested `vct`, can resolve its type metadata again. It fetches the `vct`, so pass only a `vct` from a source you trust. For the `vct` of an SD-JWT VC, use `getVct`.
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+  - @owf/identity-common@0.13.0
+  - @owf/token-status-list@0.13.0
+  - @sd-jwt/core@0.25.3
+
 ## 0.25.2
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @owf/eudi-tl
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+  - @owf/identity-common@0.13.0
+
 ## 0.9.0
 
 ### Minor Changes

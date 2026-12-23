@@ -1,5 +1,27 @@
 # @owf/cose
 
+## 0.13.0
+
+### Minor Changes
+
+- 409fac7: A `CoseKey` is validated against the parameters of its key type (RFC 9052 Section 7.1), which are in `EcKeyParameter`, `OkpKeyParameter`, `OctKeyParameter` and `AkpKeyParameter`. For a key type without its own parameters, such as a text `kty`, only the common parameters are validated.
+  
+  **Breaking:** `CoseKeyParameter` only has the common parameters. Use `EcKeyParameter.Curve`, `X`, `Y` and `D` instead of `CoseKeyParameter.CurveOrK`, `X`, `Y` and `D`, and `OctKeyParameter.K` for the `k` of a symmetric key. A key with a curve of another key type (RFC 9053 Section 7.1), or with a parameter of another type, throws a `CoseValidationError`. So does an EC2 key with an `x` or `y`, or an OKP key with an `x` or `d`, that is not as long as its curve requires (RFC 9053 Section 7.1.1, RFC 8032 Section 5, RFC 7748 Section 6). `CoseKey.fromJwk` throws a `CoseValidationError` for an `x`, `y`, `d` or `k` that is not a base64url string or is empty, where it dropped the parameter, or threw an `IdentityCommonError` for a string that is not base64url. `curve`, `x`, `y` and `d` are `undefined` for a key type that does not have them.
+
+### Patch Changes
+
+- 409fac7: Support AKP keys with ML-DSA (RFC 9964) and brainpool EC2 keys.
+  
+  - `KeyType.Akp`, and `SignatureAlgorithm['ML-DSA-44']`, `['ML-DSA-65']` and `['ML-DSA-87']`, which `Sign1` only accepts with an AKP key of the same `alg`. `CoseKey` has the parameters `pub` and `priv`, and `CoseKey.fromJwk` and `CoseKey.jwk` convert them. An AKP key without a supported `alg`, or with a missing or invalid `pub` or `priv`, throws a `CoseValidationError`; before, `CoseKey.fromJwk` returned a key without its `pub`.
+  - `Curve.BrainpoolP256r1`, `BrainpoolP320r1`, `BrainpoolP384r1` and `BrainpoolP512r1`, accepted with `ES256`, `ES384` and `ES512`, and `SignatureAlgorithm.ESB256`, `ESB320`, `ESB384` and `ESB512` (RFC 9864 Section 2.1), each only with its own curve. JOSE has no names for these curves, so `CoseKey.jwk` throws a `CoseError` for them.
+  - `CoseKey.fromJwk` and `CoseKey.jwk` convert the curve `X448` (RFC 8037).
+- 971993a: Logging a COSE or mdoc structure no longer prints its complete byte strings. `console.log` in Node.js and `JSON.stringify` show the fields of a `CborStructure`, such as `Sign1`, `CoseKey` or `IssuerSigned`, with a byte string as its length and first bytes: `Uint8Array(64) 41664cd7f055a945…`. The private key parameters `d`, `k` and `priv` of a `CoseKey` are shown as `[redacted]`. A `DataItem` and the byte strings of a `TypedMap` are shown as their length.
+  
+  The output of `JSON.stringify` is only for logging and can't be decoded again. Use `encode()` to store or send a structure.
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+  - @owf/identity-common@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes
