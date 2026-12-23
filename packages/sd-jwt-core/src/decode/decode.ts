@@ -1,13 +1,11 @@
-import type { BaseSchema } from '@owf/identity-common'
+import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
 import { decodeJwt as decodeJoseJwt, type zJwtHeader, type zJwtPayload } from '@owf/jose'
-import type z from 'zod'
+import z from 'zod'
 import {
   DEFAULT_SECURE_HASH_ALGORITHMS,
   encodePathSegment,
-  type HashAlgorithm,
   type HasherAndAlg,
   type HasherAndAlgSync,
-  IANA_HASH_ALGORITHMS,
   SD_DIGEST,
   SD_LIST_KEY,
   SD_SEPARATOR,
@@ -433,34 +431,11 @@ export const createHashMappingSync = (disclosures: Array<Disclosure>, hash: Hash
 
 // Extract _sd_alg. If it is not present, it is assumed to be sha-256
 export const getSdAlgAndPayload = (
-  SdJwtPayload: Record<string, unknown>,
+  sdJwtPayload: Record<string, unknown>,
   { allowedHashAlgorithms = DEFAULT_SECURE_HASH_ALGORITHMS }: Pick<SdJwtHashOptions, 'allowedHashAlgorithms'> = {}
 ) => {
-  const { _sd_alg, ...payload } = SdJwtPayload
-  if (_sd_alg === undefined) {
-    return { _sd_alg: 'sha-256', payload }
-  }
-  if (typeof _sd_alg !== 'string') {
-    throw new SdJwtError('Invalid _sd_alg: expected string', {
-      code: 'invalid_type',
-      path: ['_sd_alg'],
-      context: { expected: 'string' },
-    })
-  }
-  if (!IANA_HASH_ALGORITHMS.includes(_sd_alg as (typeof IANA_HASH_ALGORITHMS)[number])) {
-    throw new SdJwtError(`Invalid _sd_alg: ${_sd_alg}`, {
-      code: 'unsupported',
-      path: ['_sd_alg'],
-      context: { supported: [...IANA_HASH_ALGORITHMS] },
-    })
-  }
-  if (!allowedHashAlgorithms.includes(_sd_alg as HashAlgorithm)) {
-    throw new SdJwtError(`Disallowed _sd_alg: ${_sd_alg}`, {
-      code: 'invalid_value',
-      path: ['_sd_alg'],
-      context: { allowed: [...allowedHashAlgorithms] },
-    })
-  }
+  const zPayload = z.object({ _sd_alg: z.enum(allowedHashAlgorithms).default('sha-256') }).loose()
+  const { _sd_alg, ...payload } = parseWithErrorHandling(zPayload, sdJwtPayload, 'Invalid _sd_alg', SdJwtError)
   return { _sd_alg, payload }
 }
 

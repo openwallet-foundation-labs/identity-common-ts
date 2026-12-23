@@ -1,4 +1,4 @@
-import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
+import { type BaseSchema, parseWithErrorHandling, parseWithSchema, validationErrorMessage } from '@owf/identity-common'
 import {
   decodeJwtHeader,
   JoseError,
@@ -14,7 +14,7 @@ import {
   verifyJwtClaims,
   zJwtPayload,
 } from '@owf/jose'
-import type z from 'zod'
+import z from 'zod'
 import { getSdAlgAndPayload, getSdJwtWithoutKeyBinding, unpack } from './decode'
 import { FlattenJson } from './flattenJson'
 import { GeneralJson } from './generalJson'
@@ -24,6 +24,7 @@ import { type DecodeSdJwtOptions, listKeys, pack, SdJwt } from './sdjwt'
 import {
   DEFAULT_SECURE_HASH_ALGORITHMS,
   type DisclosureFrame,
+  decodePath,
   type Extensible,
   type Hasher,
   IANA_HASH_ALGORITHMS,
@@ -168,6 +169,25 @@ const mergeConfig = (config: SdJwtConfig, newConfig: SdJwtConfig): SdJwtConfig =
 /** The issue of an option or callback of the configuration that is missing or can't be used */
 const invalidArgument = (argument: string, path: Array<string | number> = []) =>
   ({ code: 'invalid_argument', path, context: { argument } }) as const
+
+/** A disclosure frame: `_sd` lists the claims to make selectively disclosable, and any other key is the frame of a claim */
+const zDisclosureFrame: z.ZodType = z.lazy(() =>
+  z
+    .object({
+      [SD_DIGEST]: z.array(z.union([z.string(), z.number()])).optional(),
+      [SD_DECOY]: z.number().int().nonnegative().optional(),
+    })
+    .catchall(zDisclosureFrame.optional())
+)
+
+/** Rejects a disclosure frame that is not one, e.g. with an `_sd` that is not an array. */
+function assertDisclosureFrame(disclosureFrame: unknown) {
+  const result = parseWithSchema(zDisclosureFrame.optional(), disclosureFrame)
+  if (!result.success) {
+    const message = validationErrorMessage('Invalid disclosure frame', result.issues)
+    throw new SdJwtError(message, invalidArgument('disclosureFrame'))
+  }
+}
 
 /** Validates the hash algorithm configuration, which both instance classes share. */
 function validateHashAlgorithmConfig(userConfig: SdJwtConfig): void {
@@ -481,8 +501,7 @@ function assertRequiredClaimKeys(claims: Record<string, unknown>, requiredClaimK
     issues: missingKeys.map((key) => ({
       severity: 'error',
       code: 'claim_missing',
-      // The segments of the path, see `encodePathSegment`
-      path: key.split('.').map((segment) => segment.replace(/~1/g, '.').replace(/~0/g, '~')),
+      path: decodePath(key),
       message: `The claim '${key}' is required`,
     })),
   })
@@ -622,6 +641,7 @@ export class SdJwtInstance<
     const frame = disclosureFrame as DisclosureFrame<Extensible> | undefined
 
     this.validateReservedFields(payload)
+    assertDisclosureFrame(frame)
     this.validateDisclosureFrame(frame)
 
     // The claims are validated before they are packed, the same way they are once disclosed, so that an
@@ -1039,9 +1059,10 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
     }
 
     this.validateReservedFields(payload)
+    assertDisclosureFrame(disclosureFrame)
     this.validateDisclosureFrame(disclosureFrame as DisclosureFrame<Extensible> | undefined)
     // Before they are packed, as `verify` validates the claims once disclosed
-    parseWithErrorHandling(zJwtPayload, payload, 'Unable to issue the SD-JWT, invalid claims', JoseError)
+    parseWithErrorHandling(zJwtPayload, payload, 'Unable to issue the SD-JWT, invalid claims', SdJwtError)
 
     const hashAlg = this.userConfig.hashAlg ?? SdJwtInstance.defaultHashAlg
 

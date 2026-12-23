@@ -102,14 +102,21 @@ const notSelectivelyDisclosable = (claim: string, what: string): SdJwtValidation
   message: `The protected claim '${claim}' ${what}`,
 })
 
+/** An SD-JWT without the payload of its issuer-signed JWT */
+const missingIssuerSignedJwt = () =>
+  new SdJwtError('Invalid SD JWT: missing payload', {
+    code: 'missing_value',
+    context: { expected: 'an issuer-signed JWT' },
+  })
+
 /** Type metadata that could not be resolved, e.g. as the resolver returned none */
 const typeMetadataUnavailable = (uri: string, message: string) =>
   new SdJwtError(message, { code: 'unavailable', path: ['typeMetadata'], context: { uri } })
 
 /** Type metadata that could not be fetched, with how the fetch failed below `typeMetadata` */
-const typeMetadataFetchFailed = (issue: FetchFailedIssue, cause?: unknown) =>
+const typeMetadataFetchFailed = (issues: ReadonlyArray<SdJwtValidationIssue>, cause?: unknown) =>
   new SdJwtError('The type metadata could not be fetched', {
-    issues: prefixIssuePaths('typeMetadata', [issue]),
+    issues: prefixIssuePaths('typeMetadata', issues),
     cause,
   })
 
@@ -188,13 +195,10 @@ export class SdJwtVcInstance<
    * @param disclosureFrame
    */
   protected validateDisclosureFrame(disclosureFrame?: DisclosureFrame<Extensible>): void {
-    const protectedClaim =
-      // A protected claim can't be selectively disclosable, nor can its sub-claims, such as the status_list
-      // of status (SD-JWT VC draft 19, Section 2.2.2.3)
-      (Array.isArray(disclosureFrame?._sd) ? disclosureFrame._sd : [])
-        .map(String)
-        .find((key) => PROTECTED_CLAIMS.includes(key)) ??
-      PROTECTED_CLAIMS.find((name) => (disclosureFrame as Record<string, unknown> | undefined)?.[name] !== undefined)
+    const frame = disclosureFrame ?? {}
+    // A protected claim can't be selectively disclosable, nor can its sub-claims, such as the status_list
+    // of status (SD-JWT VC draft 19, Section 2.2.2.3)
+    const protectedClaim = PROTECTED_CLAIMS.find((name) => frame._sd?.includes(name) || name in frame)
     if (protectedClaim !== undefined) {
       throw new SdJwtError('Cannot disclose protected field', { code: 'not_allowed', path: [protectedClaim] })
     }
@@ -231,8 +235,9 @@ export class SdJwtVcInstance<
    * The issuer-signed payload of the SD-JWT-VC, before any Disclosure is applied.
    */
   private async issuerSignedPayload(encodedSdJwt: string): Promise<Record<string, unknown>> {
-    // A decoded JWT has a payload
-    return (await SdJwt.extractJwt(encodedSdJwt)).payload as Record<string, unknown>
+    const { payload } = await SdJwt.extractJwt(encodedSdJwt)
+    if (!payload) throw missingIssuerSignedJwt()
+    return payload
   }
 
   /**
@@ -376,8 +381,9 @@ export class SdJwtVcInstance<
       try {
         this.validateProtectedClaimParts(signedPayload)
         protectedClaimsValid = true
-      } catch (e) {
-        const error = e as SdJwtError
+      } catch (error) {
+        // validateProtectedClaimParts only throws an SdJwtError
+        if (!(error instanceof SdJwtError)) throw error
         addError(error.code, error.message, error)
       }
     }
@@ -511,10 +517,7 @@ export class SdJwtVcInstance<
   private async decodeForTypeMetadata(encodedSdJwt: string) {
     const sdjwt = await this.decode(encodedSdJwt)
     if (!sdjwt.jwt?.payload) {
-      throw new SdJwtError('Invalid SD JWT: missing payload', {
-        code: 'missing_value',
-        context: { expected: 'an issuer-signed JWT' },
-      })
+      throw missingIssuerSignedJwt()
     }
     return sdjwt
   }
@@ -529,10 +532,7 @@ export class SdJwtVcInstance<
       throw new SdJwtError('Hasher not found', { code: 'invalid_argument', context: { argument: 'hasher' } })
     }
     if (!sdjwt.jwt?.payload) {
-      throw new SdJwtError('Invalid SD JWT: missing payload', {
-        code: 'missing_value',
-        context: { expected: 'an issuer-signed JWT' },
-      })
+      throw missingIssuerSignedJwt()
     }
 
     const { _sd_alg, payload } = getSdAlgAndPayload(sdjwt.jwt.payload as Record<string, unknown>, {
@@ -640,21 +640,14 @@ export class SdJwtVcInstance<
       ...request,
       defaultMaxResponseBytes: DEFAULT_MAX_TYPE_METADATA_RESPONSE_BYTES,
     }).catch((error: unknown) => {
-      // A failed request is the cause of the fetch_failed error of fetchWithLimits
-      const requestError = error instanceof IdentityCommonError ? error.cause : error
-      const issue =
-        requestError instanceof Error && requestError.name === 'TimeoutError'
-          ? fetchFailedIssue(request, 'request', 'The request timed out')
-          : error instanceof IdentityCommonError
-            ? error.findIssue(VALIDATION_CODES.FETCH_FAILED)
-            : undefined
-      throw typeMetadataFetchFailed(issue ?? fetchFailedIssue(request, 'request', errorMessageWithCause(error)), error)
+      if (!(error instanceof IdentityCommonError)) throw error
+      throw typeMetadataFetchFailed(error.issues, error)
     })
     // Not with the body of the response, as in statusListFetcher. Neither is the SyntaxError of JSON.parse the
     // cause, as it quotes the start of the body.
     if (!response.ok) {
       const message = `Error fetching the type metadata: ${response.status} ${response.statusText}`
-      throw typeMetadataFetchFailed(fetchFailedIssue(request, 'status', message, response.status))
+      throw typeMetadataFetchFailed([fetchFailedIssue(request, 'status', message, response.status)])
     }
     const body = new Uint8Array(await response.arrayBuffer())
     await this.validateIntegrity(body, url, integrity)
@@ -983,7 +976,11 @@ export class SdJwtVcInstance<
         if (checkStatusValue) {
           // Reads the status at `idx` from the decompressed bytes, without decoding the whole list
           const status = statusList.getStatus(idx)
-          await checkStatusValue(status, { uri, idx, statusListJwt: { compact: encodedStatusListJwt, header, payload } })
+          await checkStatusValue(status, {
+            uri,
+            idx,
+            statusListJwt: { compact: encodedStatusListJwt, header, payload },
+          })
         }
       }
     }

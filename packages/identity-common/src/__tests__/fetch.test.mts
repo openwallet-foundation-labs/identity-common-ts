@@ -211,6 +211,23 @@ describe('fetchWithLimits', () => {
     expect(isFetchFailedRequestError(thrown)).toBe(true)
   })
 
+  it('throws a fetch_failed issue for a request that timed out', async () => {
+    const error = new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+    const thrown = await fetchWithLimits(
+      {
+        fetch: async () => {
+          throw error
+        },
+      },
+      { type: 'jwks', url: 'https://example.com' }
+    ).catch((thrown: unknown) => thrown)
+
+    expect(thrown).toMatchObject({
+      cause: error,
+      issues: [{ code: 'fetch_failed', message: 'The request timed out', context: { failure: 'request' } }],
+    })
+  })
+
   it('throws a fetch_failed issue for a network error the fetch callback returns, and keeps the url out of the message', async () => {
     const thrown = await fetchWithLimits(
       { fetch: async () => Response.error() },

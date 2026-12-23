@@ -45,7 +45,7 @@ export type SdJwtValidationIssue = ValidationIssueOf<
 export type SdJwtErrorOptions = IdentityErrorOptions<SdJwtValidationIssue> & {
   /**
    * The code `safeVerify` reports for the error, instead of the one derived from its issues. For an error
-   * a callback throws, e.g. `STATUS_INVALID` from a status validator.
+   * a callback throws, e.g. `STATUS_INVALID` from `status.checkStatusValue`.
    */
   verificationErrorCode?: VerificationErrorCode
 }

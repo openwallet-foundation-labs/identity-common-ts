@@ -191,6 +191,26 @@ describe('index', () => {
     ).rejects.toEqual(invalidExp)
   })
 
+  test('issue rejects a disclosure frame whose _sd is not an array, compact and General JSON', async () => {
+    const { signJws, verifyJws, signer } = createTestKey()
+    const config = { signJws, verifyJws, signAlg: 'EdDSA', hasher: digest, saltGenerator: generateSalt }
+    const invalidFrame = validationIssue([], 'invalid_argument', { argument: 'disclosureFrame' })
+
+    // A string would be matched with String.includes, so `_sd: 'firstname'` would also disclose `first`
+    // @ts-expect-error _sd is an array
+    await expect(new SdJwtInstance(config).issue({ firstname: 'John' }, { _sd: 'firstname' })).rejects.toEqual(
+      invalidFrame
+    )
+    await expect(
+      new SdJwtGeneralJsonInstance<SdJwtPayload>(config).issue(
+        { firstname: 'John' },
+        // @ts-expect-error _sd is an array
+        { _sd: 'firstname' },
+        { signatures: [{ signer }] }
+      )
+    ).rejects.toEqual(invalidFrame)
+  })
+
   test.each(['_sd', '...'])('rejects disclosure resolving to reserved claim name %s', async (reservedClaimName) => {
     // RFC 9901 Section 7.1 step 3.c.ii.2
     expect(() => new Disclosure(['salt', reservedClaimName, 'reserved'])).toThrow(validationIssue([1], 'not_allowed'))
@@ -434,7 +454,7 @@ describe('index', () => {
     payload._sd_alg = 'SHA-256'
     parts[1] = Buffer.from(JSON.stringify(payload)).toString('base64url')
 
-    await expect(sdjwt.decode(parts.join('.'))).rejects.toEqual(validationIssue(['_sd_alg'], 'unsupported'))
+    await expect(sdjwt.decode(parts.join('.'))).rejects.toEqual(validationIssue(['_sd_alg'], 'invalid_value'))
   })
 
   test('SaltGenerator not found', async () => {

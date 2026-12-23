@@ -138,7 +138,7 @@ describe('App', () => {
     await expect(sdjwt.verify(tamperedSdjwt)).rejects.toMatchObject({
       code: 'INVALID_SD_JWT',
       issues: [
-        expect.objectContaining({ code: 'invalid_format', path: ['disclosures', 0], context: { format: 'json' } }),
+        expect.objectContaining({ code: 'invalid_format', path: ['disclosures', 0], context: { format: 'utf-8' } }),
       ],
     })
   })

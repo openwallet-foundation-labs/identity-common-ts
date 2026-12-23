@@ -17,6 +17,10 @@ export const encodePathSegment = (segment: string) => segment.replace(/~/g, '~0'
 
 export const encodePath = (segments: string[]) => segments.map(encodePathSegment).join('.')
 
+/** The segments of a path that `encodePath` joined */
+export const decodePath = (path: string) =>
+  path.split('.').map((segment) => segment.replace(/~1/g, '.').replace(/~0/g, '~'))
+
 // based on https://www.iana.org/assignments/named-information/named-information.xhtml
 export const IANA_HASH_ALGORITHMS = [
   'sha-256',
