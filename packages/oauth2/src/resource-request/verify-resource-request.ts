@@ -278,6 +278,6 @@ function isOpaqueAccessToken(accessToken: string) {
     return false
   } catch (error) {
     // A token that is not well-formed or does not validate, not a feature `@owf/jose` doesn't support
-    return error instanceof JoseError && !error.findIssue('unsupported') && !error.findIssue('invalid_argument')
+    return error instanceof JoseError && !error.findIssue(['unsupported', 'invalid_argument'])
   }
 }

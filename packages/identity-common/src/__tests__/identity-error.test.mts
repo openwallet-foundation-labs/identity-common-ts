@@ -105,6 +105,32 @@ describe('IdentityError', () => {
     expect(error.findIssue('invalid_typ')).toBeUndefined()
   })
 
+  it('finds the issue with one of a list of codes', () => {
+    const error: IdentityCommonError = new IdentityCommonError('Invalid token', { issues: [expired] })
+
+    expect(error.findIssue(['invalid_typ', 'expired'])).toBe(expired)
+    expect(error.findIssue(['invalid_typ', 'not_yet_valid'])).toBeUndefined()
+  })
+
+  it('finds the issue at exactly a path, with any code without one', () => {
+    const kid = {
+      severity: 'error' as const,
+      code: 'claim_value_mismatch' as const,
+      path: ['kid'],
+      message: 'kid',
+      context: { expected: ['did:example:issuer'], actual: 'did:example:other' },
+    }
+    const crv = { severity: 'error' as const, code: 'invalid_value' as const, path: ['jwk', 'crv'], message: 'crv' }
+    const error: IdentityCommonError = new IdentityCommonError('Invalid JWS', { issues: [kid, crv] })
+
+    expect(error.findIssue(undefined, ['kid'])).toBe(kid)
+    expect(error.findIssue('claim_value_mismatch', ['kid'])).toBe(kid)
+    expect(error.findIssue(['invalid_type', 'invalid_value'], ['jwk', 'crv'])).toBe(crv)
+    expect(error.findIssue('invalid_value', ['kid'])).toBeUndefined()
+    expect(error.findIssue(undefined, ['jwk'])).toBeUndefined()
+    expect(error.findIssue(undefined, [])).toBeUndefined()
+  })
+
   describe('sensitive values', () => {
     afterEach(() => setIdentityCommonConfig({ includeSensitiveErrorDetails: false }))
 
