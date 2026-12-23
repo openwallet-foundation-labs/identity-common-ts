@@ -83,12 +83,12 @@ const otherPublicJwk = {
   x: 'R7D-W2d9MEVRN_5P23yN9SodkjMEHI2Np_YHD02eTCQ',
   y: 'c5Ynunf6XyarMKXt0hWEezNzsZv01uQpCnpT-qJoll8',
 }
-// A key type RFC 7638 names no thumbprint members for
-const akpPublicJwk = { pub: 'bWwtZHNhLXB1YmxpYy1rZXk', kty: 'AKP', alg: 'ML-DSA-44' }
+// A key type that no specification names thumbprint members for
+const unknownPublicJwk = { pub: 'bWwtZHNhLXB1YmxpYy1rZXk', kty: 'example', alg: 'ML-DSA-44' }
 
 const x5cSigner = { method: 'x5c', alg: 'ES256', x5c } satisfies JwsSigner
 const jwkSigner = { method: 'jwk', alg: 'ES256', publicJwk: jwsPublicJwk } satisfies JwsSigner
-const akpJwkSigner = { method: 'jwk', alg: 'ML-DSA-44', publicJwk: akpPublicJwk } satisfies JwsSigner
+const unknownJwkSigner = { method: 'jwk', alg: 'ML-DSA-44', publicJwk: unknownPublicJwk } satisfies JwsSigner
 const didSigner = { method: 'did', alg: 'ES256', didUrl } satisfies JwsSigner
 const customSigner = { method: 'custom', alg: 'ES256', kid: 'status-list-key-1' } satisfies JwsSigner
 const federationSigner = {
@@ -137,10 +137,10 @@ describe('a signed header that repeats or adds to what identifies the signer', (
     expect(await signedHeader(jwkSigner, { jwk })).toEqual({ alg: 'ES256', jwk })
   })
 
-  it('is signed when it repeats a public key without an RFC 7638 thumbprint with its members in another order', async () => {
-    const jwk = { alg: akpPublicJwk.alg, kty: akpPublicJwk.kty, pub: akpPublicJwk.pub }
+  it('is signed when it repeats a public key without thumbprint members with its members in another order', async () => {
+    const jwk = { alg: unknownPublicJwk.alg, kty: unknownPublicJwk.kty, pub: unknownPublicJwk.pub }
 
-    expect(await signedHeader(akpJwkSigner, { jwk })).toEqual({ alg: 'ML-DSA-44', jwk })
+    expect(await signedHeader(unknownJwkSigner, { jwk })).toEqual({ alg: 'ML-DSA-44', jwk })
   })
 
   it('is signed when it repeats the DID URL of a did signer as kid', async () => {
@@ -242,9 +242,9 @@ describe('a signed header that contradicts the signer', () => {
       'the jwk in the header is not the public key of the signer',
     ],
     [
-      'a jwk other than a public key without an RFC 7638 thumbprint',
-      akpJwkSigner,
-      { jwk: { ...akpPublicJwk, pub: 'b3RoZXItbWwtZHNhLWtleQ' } },
+      'a jwk other than a public key without thumbprint members',
+      unknownJwkSigner,
+      { jwk: { ...unknownPublicJwk, pub: 'b3RoZXItbWwtZHNhLWtleQ' } },
       'the jwk in the header is not the public key of the signer',
     ],
     [
