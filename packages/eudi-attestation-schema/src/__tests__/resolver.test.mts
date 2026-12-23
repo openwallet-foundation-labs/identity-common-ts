@@ -137,4 +137,102 @@ describe('resolveSchemaReferences', () => {
       })
     ).rejects.toThrow('schemaURIs[0].integrity mismatch')
   })
+
+  it('verifies integrity over the bytes of a Uint8Array view, not its whole buffer', async () => {
+    const content = '{"type":"object","properties":{"given_name":{"type":"string"}}}'
+    const bytes = new TextEncoder().encode(content)
+    // A view into a larger buffer, as a pooled Node Buffer or a subarray is
+    const framed = new Uint8Array(bytes.length + 16)
+    framed.set(bytes, 8)
+    const view = framed.subarray(8, 8 + bytes.length)
+
+    const meta = schemaMeta()
+      .id('https://example.com/attestation/resolver-uint8array-view')
+      .version('1.0.0')
+      .rulebookURI('https://example.com/rulebook.md')
+      .rulebookIntegrity(RULEBOOK_INTEGRITY)
+      .attestationLoS('iso_18045_basic')
+      .bindingType('key')
+      .addSchemaUri(
+        schemaUri()
+          .format('dc+sd-jwt')
+          .uri('https://example.com/sd-jwt.json')
+          .integrity(withSri(content))
+          .meta({ vct: 'eu.example.1' })
+          .build()
+      )
+      .build()
+
+    const result = await resolveSchemaReferences({
+      schemaMeta: meta,
+      verifyIntegrity: true,
+      resolve: async () => ({ content: view }),
+    })
+
+    expect(result[0].rawSchema).toEqual(JSON.parse(content))
+  })
+
+  it('verifies integrity over the bytes of a pooled Node.js Buffer', async () => {
+    const content = '{"type":"object","properties":{"family_name":{"type":"string"}}}'
+    // Buffer.from() of a short string returns a view into a shared pool
+    const pooled = Buffer.from(content, 'utf8')
+
+    const meta = schemaMeta()
+      .id('https://example.com/attestation/resolver-pooled-buffer')
+      .version('1.0.0')
+      .rulebookURI('https://example.com/rulebook.md')
+      .rulebookIntegrity(RULEBOOK_INTEGRITY)
+      .attestationLoS('iso_18045_basic')
+      .bindingType('key')
+      .addSchemaUri(
+        schemaUri()
+          .format('dc+sd-jwt')
+          .uri('https://example.com/sd-jwt.json')
+          .integrity(withSri(content))
+          .meta({ vct: 'eu.example.1' })
+          .build()
+      )
+      .build()
+
+    const result = await resolveSchemaReferences({
+      schemaMeta: meta,
+      verifyIntegrity: true,
+      resolve: async () => ({ content: pooled }),
+    })
+
+    expect(pooled.byteLength).toBeLessThan(pooled.buffer.byteLength)
+    expect(result[0].rawSchema).toEqual(JSON.parse(content))
+  })
+
+  it('throws when the bytes of a Uint8Array view differ from the integrity, even if its buffer matches', async () => {
+    const pinned = '{"inner":{"type":"object"}}'
+    const bytes = new TextEncoder().encode(pinned)
+    const innerStart = pinned.indexOf('{', 1)
+    const view = bytes.subarray(innerStart, bytes.length - 1)
+
+    const meta = schemaMeta()
+      .id('https://example.com/attestation/resolver-uint8array-view-mismatch')
+      .version('1.0.0')
+      .rulebookURI('https://example.com/rulebook.md')
+      .rulebookIntegrity(RULEBOOK_INTEGRITY)
+      .attestationLoS('iso_18045_basic')
+      .bindingType('key')
+      .addSchemaUri(
+        schemaUri()
+          .format('dc+sd-jwt')
+          .uri('https://example.com/sd-jwt.json')
+          .integrity(withSri(pinned))
+          .meta({ vct: 'eu.example.1' })
+          .build()
+      )
+      .build()
+
+    await expect(
+      resolveSchemaReferences({
+        schemaMeta: meta,
+        verifyIntegrity: true,
+        resolve: async () => ({ content: view }),
+      })
+    ).rejects.toThrow('schemaURIs[0].integrity mismatch')
+  })
 })

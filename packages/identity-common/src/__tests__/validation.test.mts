@@ -339,7 +339,12 @@ describe('zod', () => {
         z.string().refine((value) => value === 'a'),
         'b'
       )
-    ).toThrow(/no validation code/)
+    ).toThrow(
+      expect.objectContaining({
+        message: expect.stringMatching(/no validation code/),
+        issues: [expect.objectContaining({ code: 'invalid_argument' })],
+      })
+    )
     const schema = z.string().superRefine((_, ctx) => addValidationIssue<'other'>(ctx, { code: 'other', message: 'm' }))
     expect(() => issuesOf(schema, 'b')).toThrow(/'other', which is not a code of the validator/)
     expect(parseWithSchema(schema, 'b', { codes: { OTHER: 'other' } })).toEqual({

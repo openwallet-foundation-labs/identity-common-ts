@@ -173,7 +173,9 @@ function schemaCode(issue: z.core.$ZodIssue): { code: SchemaValidationCode; cont
     default: {
       // A type error when zod adds an issue code, so it gets a mapping
       const unknown: never = issue
-      throw new IdentityCommonError(`Unknown zod issue code '${(unknown as { code: string }).code}'`)
+      throw new IdentityCommonError(`Unknown zod issue code '${(unknown as { code: string }).code}'`, {
+        code: 'invalid_argument',
+      })
     }
   }
 }
@@ -191,7 +193,7 @@ function schemaCode(issue: z.core.$ZodIssue): { code: SchemaValidationCode; cont
  * the codes of {@link VALIDATION_CODES} are allowed, and any other custom issue gets
  * `invalid_value`.
  *
- * @throws IdentityCommonError when `codes` are given, for a custom issue without a code, or
+ * @throws IdentityCommonError with an `invalid_argument` issue when `codes` are given, for a custom issue without a code, or
  * with a code that is neither one of `codes` nor of {@link SCHEMA_VALIDATION_CODES}: the
  * schema has a check that the validator does not list.
  */
@@ -229,7 +231,8 @@ export function schemaIssueToValidationIssue<
       >
     }
     throw new IdentityCommonError(
-      `The schema issue at '${path.join('.')}' has ${params?.code ? `the code '${params.code}', which is not a code of the validator` : 'no validation code'}: ${issue.message}`
+      `The schema issue at '${path.join('.')}' has ${params?.code ? `the code '${params.code}', which is not a code of the validator` : 'no validation code'}: ${issue.message}`,
+      { code: 'invalid_argument' }
     )
   }
   return {

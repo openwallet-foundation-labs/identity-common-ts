@@ -162,7 +162,9 @@ function getDocumentLoteType(loteDocument: unknown): string | undefined {
  * `compat` also accepts the deviations of lists in use that don't change who is trusted: the
  * `PolicyOrLegalNotice` that `validateLote` accepts in compat mode, on a PID Providers List a
  * `ServiceStatus` of `http://uri.etsi.org/19602/PidProvidersList/SvcStatus/notified` with a
- * `StatusStartingTime`, and on a Pub-EAA Providers List no `HistoricalInformationPeriod` and the
+ * `StatusStartingTime`, on a WRPRC Providers List a `StatusDeterminationApproach` of
+ * `http://uri.etsi.org/19602/WRPRCProvidersList/StatusDetn/EU` (TS 119 602 Table G.1 spells it `WRPRCrovidersList`),
+ * and on a Pub-EAA Providers List no `HistoricalInformationPeriod` and the
  * `http://uri.etsi.org/19602/ListOfTrustedEntities/PubEAAProvider/CC` URI in `TEInformationURI` instead
  * of `TEAddress.TEElectronicAddress` (TS 119 602 H.2).
  *
