@@ -129,14 +129,7 @@ export class TypedMap<Schema extends Record<PropertyKey, any>, OptionalKeys exte
    * does not know which of its keys is a private key.
    */
   toJSON(): unknown {
-    return toLoggable(
-      new Map(
-        Array.from(this.map, ([key, value]) => [
-          key,
-          (value as unknown) instanceof Uint8Array ? `Uint8Array(${value.length})` : value,
-        ])
-      )
-    )
+    return toLoggable(this.map, 0)
   }
 
   [customInspectSymbol](

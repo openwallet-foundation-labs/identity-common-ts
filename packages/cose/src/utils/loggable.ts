@@ -14,17 +14,18 @@ export function inspectAsJson(value: { toJSON(): unknown }, depth: number, optio
 
 /**
  * Converts a decoded CBOR value to a form suitable for logging and `JSON.stringify`: a map becomes an
- * object, and a byte string its length and first bytes. Values with their own `toJSON` are kept.
+ * object, and a byte string its length and first `prefixLength` bytes. Values with their own `toJSON`
+ * are kept.
  *
  * An object is only converted the first time it is found: CBOR value sharing (tags 28 and 29) lets
  * untrusted input refer to a value from within itself.
  */
-export function toLoggable(value: unknown, seen = new Set<unknown>()): unknown {
+export function toLoggable(value: unknown, prefixLength = LOGGED_PREFIX_LENGTH, seen = new Set<unknown>()): unknown {
   if (typeof value === 'bigint') return `${value}n`
 
   if (value instanceof Uint8Array) {
-    const prefix = hex.encode(value.subarray(0, LOGGED_PREFIX_LENGTH))
-    return `Uint8Array(${value.length}) ${prefix}${value.length > LOGGED_PREFIX_LENGTH ? '…' : ''}`.trimEnd()
+    const prefix = hex.encode(value.subarray(0, prefixLength))
+    return `Uint8Array(${value.length})${prefix && ` ${prefix}${value.length > prefixLength ? '…' : ''}`}`
   }
 
   if (typeof value !== 'object' || value === null || 'toJSON' in value) return value
@@ -32,8 +33,10 @@ export function toLoggable(value: unknown, seen = new Set<unknown>()): unknown {
   if (seen.has(value)) return '[Repeated]'
   seen.add(value)
 
-  if (Array.isArray(value)) return value.map((item) => toLoggable(item, seen))
+  if (Array.isArray(value)) return value.map((item) => toLoggable(item, prefixLength, seen))
 
   const entries = value instanceof Map ? Array.from(value) : Object.entries(value)
-  return Object.fromEntries(entries.map(([key, item]) => [String(toLoggable(key, seen)), toLoggable(item, seen)]))
+  return Object.fromEntries(
+    entries.map(([key, item]) => [String(toLoggable(key, prefixLength, seen)), toLoggable(item, prefixLength, seen)])
+  )
 }

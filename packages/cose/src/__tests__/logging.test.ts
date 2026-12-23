@@ -3,6 +3,7 @@ import { hex } from '@owf/identity-common'
 import { describe, expect, test } from 'vitest'
 import { CborStructure, cborDecode, cborEncode, DataItem } from '../cbor'
 import { CoseKey, Curve, KeyType, RegisteredCwtHeaderClaimKey, Sign1, SignatureAlgorithm } from '../cose'
+import { TypedMap } from '../utils/typed-map'
 
 const publicBytes = (length: number) => new Uint8Array(length).fill(0x11)
 const privateBytes = new Uint8Array(32).fill(0xa7)
@@ -79,6 +80,19 @@ describe('logging', () => {
 
     expect(inspect(key)).toBe("CoseKey { keyType: 'unknown' }")
     for (const output of log(key)) expect(output).not.toMatch(privateForms)
+  })
+
+  test('the byte strings of a typed map are logged with their length, also when they are nested', () => {
+    const map = new TypedMap<Record<string, unknown>>([
+      ['bytes', privateBytes],
+      ['nested', new Map([['list', [privateBytes]]])],
+    ])
+
+    expect(JSON.parse(JSON.stringify(map))).toEqual({
+      bytes: 'Uint8Array(32)',
+      nested: { list: ['Uint8Array(32)'] },
+    })
+    for (const output of log(map)) expect(output).not.toMatch(privateForms)
   })
 
   test('a data item is logged with its length', () => {
