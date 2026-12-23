@@ -1,4 +1,4 @@
-import { type InferOutputUnion, type Simplify, zDataUrl, zHttpsUrl } from '@openid4vc/utils'
+import { type InferOutputUnion, type Simplify, zHttpsUrl } from '@openid4vc/utils'
 import { addValidationIssue, unionParams, zNonEmptyString, zodErrorMap } from '@owf/identity-common'
 import {
   coseAlgorithmsToJwaSignatureAlgorithms,
@@ -44,8 +44,11 @@ import {
 import { Openid4vciVersion } from '../../version'
 import { claimsObjectToClaimsArray } from './credential-configurations'
 import {
-  zCredentialConfigurationSupportedCommon,
+  hasImageUri,
+  type zCredentialConfigurationSupportedCommon,
   zCredentialConfigurationSupportedCommonDraft15,
+  zCredentialConfigurationSupportedCommonWithDraft15Display,
+  zImageUri,
 } from './z-credential-configuration-supported-common'
 import { zIssuerInfo } from './z-issuer-info'
 
@@ -80,7 +83,7 @@ export const allCredentialIssuerMetadataFormatIdentifiers = allCredentialIssuerM
 )
 
 export const zCredentialConfigurationSupportedWithFormats = z
-  .union([zCredentialConfigurationSupportedCommon, zCredentialConfigurationSupportedCommonDraft15])
+  .union([zCredentialConfigurationSupportedCommonWithDraft15Display, zCredentialConfigurationSupportedCommonDraft15])
   .transform((data, ctx) => {
     // No additional validation for unknown formats
     if (!allCredentialIssuerMetadataFormatIdentifiers.includes(data.format as CredentialFormatIdentifier)) return data
@@ -130,14 +133,17 @@ const zCredentialIssuerMetadataDisplayEntry = z
     locale: z.string().optional(),
     logo: z
       .object({
-        // FIXME: make required again, but need to support draft 11 first
-        uri: zHttpsUrl.or(zDataUrl).optional(),
+        uri: zImageUri.optional(),
         alt_text: z.string().optional(),
       })
       .loose()
       .optional(),
   })
   .loose()
+  .transform((entry): typeof entry & { logo?: { uri: string } } => {
+    const { logo, ...rest } = entry
+    return hasImageUri(logo) ? { ...rest, logo } : rest
+  })
 export type CredentialIssuerMetadataDisplayEntry = z.infer<typeof zCredentialIssuerMetadataDisplayEntry>
 
 export const zCredentialRequestEncryptionJwk = zJwk.extend({
@@ -202,7 +208,10 @@ export const zCredentialIssuerMetadataDraft14Draft15V1 = z
     display: z.array(zCredentialIssuerMetadataDisplayEntry).optional(),
     // ETSI TS 119 472-3 extension for issuer attestations
     issuer_info: zIssuerInfo.optional(),
-    credential_configurations_supported: z.record(z.string(), zCredentialConfigurationSupportedCommon),
+    credential_configurations_supported: z.record(
+      z.string(),
+      zCredentialConfigurationSupportedCommonWithDraft15Display
+    ),
   })
   .loose()
 
@@ -219,13 +228,13 @@ export const zCredentialConfigurationSupportedDraft11ToV1 = z
           .object({
             logo: z
               .object({
-                url: zHttpsUrl.or(zDataUrl).optional(),
+                url: zImageUri.optional(),
               })
               .loose()
               .optional(),
             background_image: z
               .object({
-                url: zHttpsUrl.or(zDataUrl).optional(),
+                url: zImageUri.optional(),
               })
               .loose()
               .optional(),
@@ -409,6 +418,22 @@ export const zCredentialIssuerMetadataDraft11ToV1 = z
   .object({
     authorization_server: z.string().optional(),
     credential_request_encryption: z.never().optional(),
+    display: z
+      .array(
+        z
+          .object({
+            logo: z
+              .object({})
+              .loose()
+              // Draft 11 issuers use url, which became uri. An invalid url was never rejected here, so it is not copied
+              .transform((logo) =>
+                logo.uri === undefined && zImageUri.safeParse(logo.url).success ? { ...logo, uri: logo.url } : logo
+              )
+              .optional(),
+          })
+          .loose()
+      )
+      .optional(),
     credentials_supported: z.array(
       z
         .object({
@@ -418,7 +443,7 @@ export const zCredentialIssuerMetadataDraft11ToV1 = z
     ),
   })
   .loose()
-  .transform(({ authorization_server, credentials_supported, ...rest }) => {
+  .transform(({ authorization_server, credentials_supported, ...rest }): unknown => {
     return {
       ...rest,
       ...(authorization_server ? { authorization_servers: [authorization_server] } : {}),
@@ -434,7 +459,10 @@ export const zCredentialIssuerMetadataDraft11ToV1 = z
     z
       .object({
         // Update from v11 structure to v14 structure
-        credential_configurations_supported: z.record(z.string(), zCredentialConfigurationSupportedDraft11ToV1),
+        credential_configurations_supported: z.record(
+          z.string(),
+          zCredentialConfigurationSupportedDraft11ToV1 as z.ZodType
+        ),
       })
       .loose()
   )
@@ -451,7 +479,7 @@ export type CredentialIssuerMetadataDraft11 = Simplify<
 >
 
 export const zCredentialIssuerMetadataWithDraft11 = zCredentialIssuerMetadataDraft14Draft15V1
-  .transform((issuerMetadata) => ({
+  .transform((issuerMetadata): unknown => ({
     ...issuerMetadata,
     ...(issuerMetadata.authorization_servers ? { authorization_server: issuerMetadata.authorization_servers[0] } : {}),
     credentials_supported: Object.entries(issuerMetadata.credential_configurations_supported).map(

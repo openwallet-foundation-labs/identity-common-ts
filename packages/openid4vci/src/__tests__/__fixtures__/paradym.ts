@@ -142,6 +142,23 @@ export const paradymDraft13 = {
   },
 }
 
+/**
+ * The draft 13 metadata of Paradym has images with a `url` or without any property. They have no `uri`,
+ * which is required, so they are removed when parsing.
+ */
+export const paradymDraft13ParsedCredentialIssuerMetadata = {
+  ...paradymDraft13.credentialIssuerMetadata,
+  display: [{ name: 'Animo' }],
+  credential_configurations_supported: Object.fromEntries(
+    Object.entries(paradymDraft13.credentialIssuerMetadata.credential_configurations_supported).map(
+      ([id, configuration]) => [
+        id,
+        { ...configuration, display: configuration.display.map(({ background_image, ...display }) => display) },
+      ]
+    )
+  ),
+}
+
 export const paradymDraft11 = {
   credentialOffer:
     'https://paradym.id/invitation?credential_offer_uri=https%3A%2F%2Fparadym.id%2Finvitation%2Fdraft-11-issuer%2Foffers%2Fb99db8f1-4fa2-4b27-8dc7-ecf81478eb9b%3Fraw%3Dtrue',

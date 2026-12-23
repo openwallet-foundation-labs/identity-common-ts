@@ -3,14 +3,21 @@ import { zNonEmptyString } from '@owf/identity-common'
 import z from 'zod'
 import { zKeyAttestationsRequired } from '../../key-attestation/z-key-attestation'
 
-const zCredentialConfigurationSupportedDisplayEntry = z
+export const zImageUri = zHttpsUrl.or(zDataUrl)
+
+// OpenID4VCI 1.0 Section 12.2.4 requires the `uri` of an image. Issuers omit it in practice, so an image
+// without a `uri` is removed instead of rejecting the metadata.
+export const hasImageUri = <Image extends { uri?: string }>(
+  image: Image | undefined
+): image is Image & { uri: string } => image?.uri !== undefined
+
+const zCredentialConfigurationSupportedDisplayEntryWithOptionalImageUri = z
   .object({
     name: z.string(),
     locale: z.string().optional(),
     logo: z
       .object({
-        // FIXME: make required again, but need to support draft 11 first
-        uri: zHttpsUrl.or(zDataUrl).optional(),
+        uri: zImageUri.optional(),
         alt_text: z.string().optional(),
       })
       .loose()
@@ -19,8 +26,7 @@ const zCredentialConfigurationSupportedDisplayEntry = z
     background_color: z.string().optional(),
     background_image: z
       .object({
-        // TODO: should be required, but paradym's metadata is wrong here.
-        uri: zHttpsUrl.or(zDataUrl).optional(),
+        uri: zImageUri.optional(),
       })
       .loose()
       .optional(),
@@ -28,9 +34,29 @@ const zCredentialConfigurationSupportedDisplayEntry = z
   })
   .loose()
 
+/**
+ * The display when downgrading to draft 11, where the `uri` of the images is already renamed to `url`.
+ */
+export const zCredentialConfigurationSupportedDisplayDraft14To11 = z.array(
+  zCredentialConfigurationSupportedDisplayEntryWithOptionalImageUri
+)
+
+const zCredentialConfigurationSupportedDisplay = z.array(
+  zCredentialConfigurationSupportedDisplayEntryWithOptionalImageUri.transform(
+    (entry): typeof entry & { logo?: { uri: string }; background_image?: { uri: string } } => {
+      const { logo, background_image, ...rest } = entry
+      return {
+        ...rest,
+        ...(hasImageUri(logo) ? { logo } : {}),
+        ...(hasImageUri(background_image) ? { background_image } : {}),
+      }
+    }
+  )
+)
+
 export const zCredentialConfigurationSupportedCommonCredentialMetadata = z
   .object({
-    display: z.array(zCredentialConfigurationSupportedDisplayEntry).optional(),
+    display: zCredentialConfigurationSupportedDisplay.optional(),
   })
   .loose()
 
@@ -53,6 +79,16 @@ export const zCredentialConfigurationSupportedCommon = z
   })
   .loose()
 
+/**
+ * Up until draft 15 `display` was a top-level property, which {@link zCredentialConfigurationSupportedCommon} accepts
+ * without validating it. This also removes the images without a `uri` from a valid top-level `display`.
+ */
+export const zCredentialConfigurationSupportedCommonWithDraft15Display =
+  zCredentialConfigurationSupportedCommon.transform((configuration): typeof configuration => {
+    const display = zCredentialConfigurationSupportedDisplay.safeParse(configuration.display)
+    return display.success ? { ...configuration, display: display.data } : configuration
+  })
+
 export const zCredentialConfigurationSupportedCommonDraft15 = z
   .object({
     format: zNonEmptyString,
@@ -69,7 +105,7 @@ export const zCredentialConfigurationSupportedCommonDraft15 = z
         })
       )
       .optional(),
-    display: z.array(zCredentialConfigurationSupportedDisplayEntry).optional(),
+    display: zCredentialConfigurationSupportedDisplay.optional(),
 
     // For typing purposes.
     credential_metadata: z.optional(z.never()),

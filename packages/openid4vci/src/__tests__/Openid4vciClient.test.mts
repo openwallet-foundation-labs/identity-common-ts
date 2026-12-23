@@ -15,7 +15,7 @@ import { extractScopesForCredentialConfigurationIds } from '../metadata/credenti
 import type { CredentialIssuerMetadata } from '../metadata/credential-issuer/z-credential-issuer-metadata.js'
 import { AuthorizationFlow, Openid4vciClient } from '../Openid4vciClient.js'
 import { bdrDraft13 } from './__fixtures__/bdr.js'
-import { paradymDraft11, paradymDraft13 } from './__fixtures__/paradym.js'
+import { paradymDraft11, paradymDraft13, paradymDraft13ParsedCredentialIssuerMetadata } from './__fixtures__/paradym.js'
 import { presentationDuringIssuance } from './__fixtures__/presentationDuringIssuance.js'
 
 const server = setupServer()
@@ -92,7 +92,7 @@ describe('Openid4vciClient', () => {
     expect(credentialOffer).toStrictEqual(paradymDraft13.credentialOfferObject)
 
     const issuerMetadata = await client.resolveIssuerMetadata(credentialOffer.credential_issuer)
-    expect(issuerMetadata.credentialIssuer).toStrictEqual(paradymDraft13.credentialIssuerMetadata)
+    expect(issuerMetadata.credentialIssuer).toStrictEqual(paradymDraft13ParsedCredentialIssuerMetadata)
 
     const { accessTokenResponse, authorizationServer } = await client.retrievePreAuthorizedCodeAccessTokenFromOffer({
       credentialOffer,
@@ -222,7 +222,16 @@ describe('Openid4vciClient', () => {
     expect(issuerMetadata.credentialIssuer).toStrictEqual({
       credential_issuer: 'https://agent.paradym.id/oid4vci/draft-11-issuer',
       credential_endpoint: 'https://agent.paradym.id/oid4vci/draft-11-issuer/credential',
-      display: [{ name: 'Animo', logo: { alt_text: 'Logo of Animo Solutions', url: 'https://github.com/animo.png' } }],
+      display: [
+        {
+          name: 'Animo',
+          logo: {
+            alt_text: 'Logo of Animo Solutions',
+            url: 'https://github.com/animo.png',
+            uri: 'https://github.com/animo.png',
+          },
+        },
+      ],
       credential_configurations_supported: {
         clv2gbawu000tfkrk5l067h1h: {
           format: 'dc+sd-jwt',
