@@ -13,7 +13,7 @@
 | `CborDecodeError` | `invalid_format` with the `format` `cbor` |
 | `CborEncodeError` | `invalid_argument` |
 | `CoseInvalidSignatureError` | `invalid_signature` at `['signature']` or `['tag']` |
-| `CoseInvalidAlgorithmError` | `unsupported` at `['protectedHeaders', 1]` for an `alg` that is not a signature or MAC algorithm or has no JWA name. `invalid_argument` for an `algorithm` in the options or key that can't be used. `invalid_value` at `['key', 1]` or `['key', -1]` for a key type or curve the algorithm does not allow |
+| `CoseInvalidAlgorithmError` | `unsupported` at `['protectedHeaders', 1]` for an `alg` that is not a signature or MAC algorithm or has no JWA name. `invalid_argument` for an `algorithm` in the options or key that can't be used. `invalid_value` at `['key', 1]`, `['key', -1]` or `['key', 3]` for a key type, curve or AKP key `alg` the algorithm does not allow |
 | `CosePayloadMustBeDefinedError` | `invalid_argument` with the `argument` `detachedPayload` |
 | `CosePayloadInvalidStructureError` | `invalid_format` with the `format` `COSE_Sign1 or COSE_Mac0`, or `invalid_argument` for a CWT created with both a signature and a tag |
 | `CoseXNotDefinedError`, `CoseYNotDefinedError`, `CoseDNotDefinedError`, `CoseKNotDefinedError` | `missing_value` at the key parameter, e.g. `[-2]` for `x` |

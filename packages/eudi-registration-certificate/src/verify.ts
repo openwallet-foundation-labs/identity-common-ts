@@ -130,9 +130,8 @@ function verificationError(error: unknown) {
   })
 }
 
-const CLAIM_CODES: string[] = ['claim_missing', 'claim_value_mismatch', 'expired', 'not_yet_valid']
+const CLAIM_CODES = ['claim_missing', 'claim_value_mismatch', 'expired', 'not_yet_valid'] as const
 
 // A claim issue of `@owf/jose` or `@owf/cose` is about the payload
 const isClaimError = (error: unknown) =>
-  (error instanceof JoseError || error instanceof CoseError) &&
-  error.issues.some((issue) => CLAIM_CODES.includes(issue.code))
+  (error instanceof JoseError || error instanceof CoseError) && error.findIssue(CLAIM_CODES) !== undefined
