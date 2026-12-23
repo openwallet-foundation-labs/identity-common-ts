@@ -1,5 +1,47 @@
 # @openid4vc/openid4vci
 
+## 0.12.0
+
+### Minor Changes
+
+- d1219be: `Openid4vciIssuer.parseCredentialRequest` rejects a credential request whose `proofs` array is larger than the `batch_size` of the `batch_credential_issuance` in the credential issuer metadata, or that has more than one key proof when the metadata has no `batch_credential_issuance` (OpenID4VCI 1.0 Section 12.2.4), with an `invalid_credential_request` error. Before, only the client checked this. The credential issuer metadata schema now also requires `batch_size` to be an integer of 2 or greater, as the same section says.
+  
+  **Breaking:** an issuer that accepts more than one key proof per credential request must advertise it with `batch_credential_issuance.batch_size` in its credential issuer metadata, set to the largest number of proofs it accepts. Credential issuer metadata with a `batch_size` that is not an integer of 2 or greater no longer parses.
+
+### Patch Changes
+
+- a301134: Every error class takes its options the same way: `new FooError(message, { details, cause, issues })`. `IdentityError` keeps them, so no error class declares them itself, and its message defaults to the name of the class. For `Oauth2Error` and `Openid4vciError` that replaces `Unknown error occurred.`, and for `OpenidFederationError` an empty message. `IdentityError` is typed by its `Issue` type parameter, its message lists the errors among the issues, and `findIssue(code)` moved to it from `ValidationError`.
+  
+  `X509Error`, and the `StatusListError` of a status list CWT that does not decode or verify, have the error they were thrown for as `cause` instead of as `details`.
+  
+  **Breaking:** `IdentityError`, `IdentityCommonError`, `CryptoError`, `X509Error`, `StatusListError`, `AccessCertificateError`, `SchemaMetaError`, `JadesError` and `LoteError` take `details` as an option: `new X509Error(message, { details })` instead of `new X509Error(message, details)`. `PolicyValidationError` and `PolicyOperatorMergeError` take `{ details }` too. `ValidationError` and `CwtClaimVerificationError` take their issues as an option: `new ValidationError(message, { issues })` instead of `new ValidationError(message, issues)`. The `ErrorClass` of `parseWithErrorHandling` gets them the same way. `OpenidFederationError` takes `{ cause }` as its third argument instead of the cause itself.
+- d1219be: The `error_description` of these errors no longer contains a value of the request, as RFC 6749 Section 5.2 only allows printable ASCII without `"` and `\` in it:
+  
+  - `parseJarRequest` and `verifyJarRequest`: the `request_uri` in the `invalid_request_uri` error when fetching it fails.
+  - `verifyJarRequest`: the `typ` header in the `invalid_request_object` error for a request object with another `typ`. The expected values are no longer in `"` either.
+  - `Openid4vciIssuer.parseCredentialRequest`: the `credential_configuration_id` in the `unknown_credential_configuration` error.
+- d1219be: The `error_description` of the `invalid_request` error for a request that does not validate is now one line, as RFC 6749 Section 5.2 doesn't allow line breaks and quotes in it. The validation issues are still in the error message. This applies to `parseAccessTokenRequest`, `parsePushedAuthorizationRequest` and `parseAuthorizationChallengeRequest` of `Oauth2AuthorizationServer`, and `parseInteractiveAuthorizationRequest` of `Openid4vciIssuer`. The new `Oauth2ServerErrorResponseError.fromValidationIssues` creates such an error.
+- 5cae772: `fetchCredentialIssuerMetadata` and `Openid4vciClient.resolveIssuerMetadata` accept signed credential issuer metadata that is signed with a DID again, such as the did:web of the credential issuer
+- 1276382: When credential issuer metadata is transformed to OpenID4VCI Draft 11 `credentials_supported`, the `background_image` of a display entry is kept as `background_image` with its `uri` copied to `url`. It replaced the `logo` before.
+- 1c36ed7: `fetchAuthorizationServerMetadata` and `fetchCredentialIssuerMetadata` try the next well-known URL again when the request to the first one fails, e.g. because a CORS policy blocks it. They threw since every error of a fetch is an `IdentityError`.
+- Updated dependencies [a301134]
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+- Updated dependencies [1478c7f]
+- Updated dependencies [d1219be]
+- Updated dependencies [d1219be]
+- Updated dependencies [d1219be]
+- Updated dependencies [d1219be]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [d31460d]
+- Updated dependencies [1c36ed7]
+  - @owf/identity-common@0.12.0
+  - @owf/jose@0.12.0
+  - @openid4vc/oauth2@0.12.0
+  - @openid4vc/utils@0.12.0
+
 ## 0.11.0
 
 ### Patch Changes

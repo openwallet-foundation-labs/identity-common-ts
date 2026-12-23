@@ -182,6 +182,8 @@ type ListAndSchemeInformationRefinementOptions = {
   loteType: string
   loteVersionIdentifier: number
   statusDeterminationApproach: string
+  /** Compat mode only. Another spelling of `statusDeterminationApproach` that lists in use give */
+  compatStatusDeterminationApproach?: string
   allowedTerritories?: readonly string[]
   schemeTypeCommunityRulesUri: string
   historicalInformationPeriod?: number
@@ -411,6 +413,12 @@ type ProfileDefinition = {
   entities: TrustedEntitiesListRefinementOptions
 }
 
+type CompatStatusDeterminationApproach<D extends ProfileDefinition, M extends LoteValidationMode> = M extends 'compat'
+  ? D['list'] extends { compatStatusDeterminationApproach: infer A extends string }
+    ? A
+    : never
+  : never
+
 const serviceStatusOneOf = <const T extends readonly [string, ...string[]]>(statuses: T) =>
   z.enum(statuses, {
     error: ({ input }) =>
@@ -496,6 +504,8 @@ export const profileDefinitions = {
       loteType: LOTE_TYPES.EuWrprcProvidersList,
       loteVersionIdentifier: 1,
       statusDeterminationApproach: 'http://uri.etsi.org/19602/WRPRCrovidersList/StatusDetn/EU',
+      // The EC WRPRC Providers Lists spell it as the other URIs of the profile do
+      compatStatusDeterminationApproach: 'http://uri.etsi.org/19602/WRPRCProvidersList/StatusDetn/EU',
       schemeTypeCommunityRulesUri: 'http://uri.etsi.org/19602/WRPRCProvidersList/schemerules/EU',
       requireNoHistoricalInformationPeriod: true,
     },
@@ -602,6 +612,10 @@ export const createProfileSchema = <const D extends ProfileDefinition, M extends
       ServiceStatus: entities.serviceStatus[mode] as D['entities']['serviceStatus'][M],
     }),
   })
+  const statusDeterminationApproaches = [
+    list.statusDeterminationApproach,
+    ...(mode === 'compat' && list.compatStatusDeterminationApproach ? [list.compatStatusDeterminationApproach] : []),
+  ] as Array<D['list']['statusDeterminationApproach'] | CompatStatusDeterminationApproach<D, M>>
 
   return zLoteDocument
     .extend({
@@ -611,10 +625,9 @@ export const createProfileSchema = <const D extends ProfileDefinition, M extends
           LoTEVersionIdentifier: z.literal(list.loteVersionIdentifier as D['list']['loteVersionIdentifier'], {
             error: `LoTEVersionIdentifier must be ${list.loteVersionIdentifier}`,
           }),
-          StatusDeterminationApproach: z.literal(
-            list.statusDeterminationApproach as D['list']['statusDeterminationApproach'],
-            { error: `StatusDeterminationApproach must be ${list.statusDeterminationApproach}` }
-          ),
+          StatusDeterminationApproach: z.literal(statusDeterminationApproaches, {
+            error: `StatusDeterminationApproach must be ${statusDeterminationApproaches.join(' or ')}`,
+          }),
           PolicyOrLegalNotice: policyOrLegalNoticeSchemas[mode],
         }),
         TrustedEntitiesList: z

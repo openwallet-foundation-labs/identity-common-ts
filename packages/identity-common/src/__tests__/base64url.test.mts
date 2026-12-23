@@ -10,6 +10,13 @@ import {
   uint8ArrayToBase64Url,
 } from '../base64url'
 
+/** Matches an `IdentityCommonError` with one `invalid_format` issue for `format` */
+const invalidFormat = (format: string) =>
+  expect.objectContaining({
+    name: 'IdentityCommonError',
+    issues: [expect.objectContaining({ code: 'invalid_format', path: [], context: { format } })],
+  })
+
 describe('base64url', () => {
   it('should encode and decode strings', () => {
     const input = 'Hello, World!'
@@ -47,9 +54,9 @@ describe('base64url', () => {
   })
 
   it('should reject invalid characters, padding and length', () => {
-    expect(() => base64url.decode('ab+/')).toThrow('Invalid base64url string: contains invalid characters')
-    expect(() => base64url.decode('YQ==')).toThrow('Invalid base64url string: contains invalid characters')
-    expect(() => base64url.decode('abcde')).toThrow('Invalid base64url string: invalid length')
+    expect(() => base64url.decode('ab+/')).toThrow(invalidFormat('base64url'))
+    expect(() => base64url.decode('YQ==')).toThrow(invalidFormat('base64url'))
+    expect(() => base64url.decode('abcde')).toThrow(invalidFormat('base64url'))
   })
 })
 
@@ -71,7 +78,7 @@ describe('base64', () => {
   })
 
   it('should reject invalid characters', () => {
-    expect(() => base64.decode('ab-_')).toThrow('Invalid base64 string: contains invalid characters')
+    expect(() => base64.decode('ab-_')).toThrow(invalidFormat('base64'))
   })
 })
 
@@ -89,8 +96,8 @@ describe('bytesToString', () => {
   })
 
   it('should throw on invalid UTF-8 when fatal is set', () => {
-    expect(() => bytesToString(invalidUtf8, { fatal: true })).toThrow('Invalid UTF-8 byte sequence')
-    expect(() => base64urlDecode(base64url.encode(invalidUtf8), { fatal: true })).toThrow('Invalid UTF-8 byte sequence')
+    expect(() => bytesToString(invalidUtf8, { fatal: true })).toThrow(invalidFormat('utf-8'))
+    expect(() => base64urlDecode(base64url.encode(invalidUtf8), { fatal: true })).toThrow(invalidFormat('utf-8'))
   })
 
   it('should keep a leading byte order mark', () => {

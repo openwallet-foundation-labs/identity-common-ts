@@ -175,7 +175,8 @@ describe('fetchWithLimits', () => {
       )
     ).rejects.toThrow(
       new IdentityCommonError(
-        `The maximum size of a nonceRequest response must be a number of 0 or more, but is ${maxResponseBytes}`
+        `The maximum size of a nonceRequest response must be a number of 0 or more, but is ${maxResponseBytes}`,
+        { code: 'invalid_argument', context: { argument: 'fetchLimits' } }
       )
     )
     expect(fetch).not.toHaveBeenCalled()

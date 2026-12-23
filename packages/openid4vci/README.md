@@ -61,6 +61,16 @@ advertised JWK passed to it.
 Request and response compression are not supported; `zip` parameters are rejected
 and issuers must not advertise compression support.
 
+### Credential Request proofs
+
+`Openid4vciIssuer.verifyCredentialRequestJwtProof` and
+`verifyCredentialRequestAttestationProof` take the `credentialConfiguration` the
+request is for, for example `parseCredentialRequest(...).credentialConfiguration`.
+The proof type must be in `proof_types_supported`, the proof `alg` in
+`proof_signing_alg_values_supported` and the proof key binding method in
+`cryptographic_binding_methods_supported`. A check is skipped when its field is
+absent, and a failed check throws `invalid_proof`.
+
 ## Dependencies
 
 - [@openid4vc/oauth2](https://www.npmjs.com/package/@openid4vc/oauth2)

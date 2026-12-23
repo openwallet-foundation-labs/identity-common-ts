@@ -1,5 +1,38 @@
 # @openid4vc/oauth2
 
+## 0.12.0
+
+### Minor Changes
+
+- 1478c7f: The token, pushed authorization and authorization challenge request verification check the DPoP proof `alg` against `dpop_signing_alg_values_supported` of the authorization server metadata when `allowedSigningAlgs` is not passed, as the resource request verification already does. A proof with an alg the server doesn't advertise is rejected with `invalid_dpop_proof`. The check is skipped when the metadata doesn't list DPoP signing algs. The alg is escaped in the error description.
+
+### Patch Changes
+
+- a301134: Every error class takes its options the same way: `new FooError(message, { details, cause, issues })`. `IdentityError` keeps them, so no error class declares them itself, and its message defaults to the name of the class. For `Oauth2Error` and `Openid4vciError` that replaces `Unknown error occurred.`, and for `OpenidFederationError` an empty message. `IdentityError` is typed by its `Issue` type parameter, its message lists the errors among the issues, and `findIssue(code)` moved to it from `ValidationError`.
+  
+  `X509Error`, and the `StatusListError` of a status list CWT that does not decode or verify, have the error they were thrown for as `cause` instead of as `details`.
+  
+  **Breaking:** `IdentityError`, `IdentityCommonError`, `CryptoError`, `X509Error`, `StatusListError`, `AccessCertificateError`, `SchemaMetaError`, `JadesError` and `LoteError` take `details` as an option: `new X509Error(message, { details })` instead of `new X509Error(message, details)`. `PolicyValidationError` and `PolicyOperatorMergeError` take `{ details }` too. `ValidationError` and `CwtClaimVerificationError` take their issues as an option: `new ValidationError(message, { issues })` instead of `new ValidationError(message, issues)`. The `ErrorClass` of `parseWithErrorHandling` gets them the same way. `OpenidFederationError` takes `{ cause }` as its third argument instead of the cause itself.
+- 620dce6: The error of `verifyClientAttestationPopJwt`, and so of `verifyClientAttestation`, for a PoP JWT whose `iss` doesn't match the `sub` of the client attestation escapes the control characters of the `iss` and cuts it off after 200 characters, with `errorMessageValue` of `@owf/identity-common`. The client chooses the `iss`, and it is checked before the signature of the PoP, so it can no longer start a line of its own in a log.
+- d1219be: `parsePushedAuthorizationRequest` throws an `Oauth2ServerErrorResponseError` for a request it cannot parse, as its documentation says, instead of the error of `@owf/identity-common` or `@owf/jose`. The error is `invalid_request` for a request that is neither an authorization request nor a JAR (RFC 9126 Section 2.3), and `invalid_request_object` for a JAR whose `request` is not a JWT (RFC 9101 Section 7), with the original error as `cause`. A JAR whose `request` is encrypted, or whose payload is not an authorization request, now also gets `invalid_request_object`, as in `verifyJarRequest`. Before, the encrypted one was described as not a JWT, and the other got `invalid_request`.
+- d1219be: The `error_description` of these errors no longer contains a value of the request, as RFC 6749 Section 5.2 only allows printable ASCII without `"` and `\` in it:
+  
+  - `parseJarRequest` and `verifyJarRequest`: the `request_uri` in the `invalid_request_uri` error when fetching it fails.
+  - `verifyJarRequest`: the `typ` header in the `invalid_request_object` error for a request object with another `typ`. The expected values are no longer in `"` either.
+  - `Openid4vciIssuer.parseCredentialRequest`: the `credential_configuration_id` in the `unknown_credential_configuration` error.
+- d1219be: `parseAccessTokenRequest` no longer puts the `grant_type` of the request in the `error_description` and message of the `unsupported_grant_type` error. The grant type can be any string, while RFC 6749 Section 5.2 only allows printable ASCII without `"` and `\` in `error_description`.
+- d1219be: The `error_description` of the `invalid_request` error for a request that does not validate is now one line, as RFC 6749 Section 5.2 doesn't allow line breaks and quotes in it. The validation issues are still in the error message. This applies to `parseAccessTokenRequest`, `parsePushedAuthorizationRequest` and `parseAuthorizationChallengeRequest` of `Oauth2AuthorizationServer`, and `parseInteractiveAuthorizationRequest` of `Openid4vciIssuer`. The new `Oauth2ServerErrorResponseError.fromValidationIssues` creates such an error.
+- 1c36ed7: `verifyResourceRequest` only gives the reason in the `error_description` for the client when `@owf/jose` rejects the access token, e.g. as expired. For any other failure, e.g. a JWKS of the authorization server that cannot be fetched or does not validate, the description is `Invalid access token`. The reason stays in the `cause` of the error.
+- 1c36ed7: `fetchAuthorizationServerMetadata` and `fetchCredentialIssuerMetadata` try the next well-known URL again when the request to the first one fails, e.g. because a CORS policy blocks it. They threw since every error of a fetch is an `IdentityError`.
+- Updated dependencies [a301134]
+- Updated dependencies [620dce6]
+- Updated dependencies [620dce6]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [d31460d]
+  - @owf/identity-common@0.12.0
+  - @owf/jose@0.12.0
+  - @openid4vc/utils@0.12.0
+
 ## 0.11.0
 
 ### Minor Changes

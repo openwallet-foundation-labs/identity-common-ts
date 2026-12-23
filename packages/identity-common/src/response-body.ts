@@ -17,7 +17,10 @@ export async function readResponseBodyAtMost(
   maxBytes: number
 ): Promise<Uint8Array<ArrayBuffer> | undefined> {
   if (Number.isNaN(maxBytes) || maxBytes < 0) {
-    throw new IdentityCommonError(`The maximum size of a response must be a number of 0 or more, but is ${maxBytes}`)
+    throw new IdentityCommonError(`The maximum size of a response must be a number of 0 or more, but is ${maxBytes}`, {
+      code: 'invalid_argument',
+      context: { argument: 'maxBytes' },
+    })
   }
 
   // The header is optional, so the body is counted too

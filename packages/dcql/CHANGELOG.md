@@ -1,5 +1,36 @@
 # dcql
 
+## 6.0.0
+
+### Major Changes
+
+- d31460d: The errors of `dcql` are those of the other packages: `DcqlError` for a failure that is not about the input, and `DcqlValidationError`, a `ValidationError` of `@owf/identity-common`, with the `issues` of input that does not validate. `DcqlPresentationResult.fromDcqlPresentation` reports a presentation the query does not allow with the issue `DcqlPresentation.parse` gives for it, e.g. `multiple_presentations_not_allowed`. `DcqlPresentationResult.validate` throws the issues of the presentations that do not match their credential query, and a `missing_value` issue for each required credential query without a presentation. Where the query offers a choice, one issue has the issues of each option as `branches` in its `context`: `unsatisfied_credential_set` (with the `credentialSetIndex`) for a required credential set, and the new `unsatisfied_claim_sets` and `unsatisfied_trusted_authorities` for claim sets and trusted authorities. A choice with one option has the issues of that option instead, so `DcqlPresentation.parse` reports a required credential set with one option as a `missing_value` for each of its credential queries without a presentation. The message of a `claim_values_mismatch` issue no longer contains the presented value, which is still in its `context.actual`.
+  
+  A claims path with `null` reports one issue for an array of which no element matches, at the path of the array and with the array as `actual`, instead of one for each element. A trusted authority of another type no longer also reports a mismatch of its values.
+  
+  Fixed: a claims path with `null` matched an empty array, with an internal zod value as the claim. It is now a `claims_path_not_found` issue, as selecting no element is an error (OpenID4VP 1.0 Section 7.1.1).
+  
+  **Breaking:** `DcqlParseError` is now `DcqlValidationError`. `DcqlPresentationResultError` and `DcqlInvalidPresentationRecordError` are now `DcqlValidationError`. A `DcqlValidationError` is not a `DcqlError`, so catch `IdentityError` for both. `DcqlError` has no `code` and takes `(message, { cause })`, and its `cause` is `unknown` instead of an `Error`. `DcqlInvalidClaimsQueryIdError`, `DcqlMissingClaimSetParseError`, `getCauseFromUnknown` and `getDcqlErrorFromUnknown` are removed. `DcqlPresentationResult.validate` takes the `dcqlQuery` as `(result, { dcqlQuery })`, and its error has the result in `sensitive.dcqlPresentationResult` instead of `cause`. A string that is not JSON makes `DcqlPresentation.parse` throw a `DcqlValidationError` with an `invalid_format` issue. The `path` of a claim issue of a result starts with `claims` or `namespaces`, and that of a trusted authority issue with `authority`, so they point into the credential like the other issues.
+- d31460d: New: the validation code `unsupported`, for a value or feature the library does not implement, with the `supported` values as context. `DcqlQuery.parse` reports a credential query `format` it does not implement as `unsupported` instead of `invalid_value`.
+
+### Minor Changes
+
+- 9529d14: `DcqlPresentationResult.fromDcqlPresentation` no longer matches a claims path that selects an array element by its index, such as `['nationalities', 0]`, with an element at a higher index of the presented array. Undisclosed array elements are removed from a presentation, so the element can be at the index or a lower one, but never at a higher one. A presentation whose first nationality is not `DE` but whose second one is no longer satisfies `['nationalities', 0]` with `values: ['DE']`.
+  
+  The claims of a credential or presentation can give an undisclosed array element as `DcqlNotDisclosed`, which keeps the positions of the other elements. Only the element at the index is then checked. `DcqlClaimValue` is the type of a claim value that can contain it. With the new `strictArrayIndices` option of `fromDcqlPresentation`, only the element at the index is checked in every array, also in one without `DcqlNotDisclosed`, such as an array of which every element was disclosed.
+- a3ba6c2: `DcqlPresentation.parse` takes an optional `dcqlQuery`, to check a `vp_token` against the query before its presentations are verified. With it, the `DcqlParseError` also reports a key that is not the id of a credential query (`unknown_credential_query_id`), more than one presentation for a credential query without `multiple` (`multiple_presentations_not_allowed`), a presentation that is not the JSON type of its format (`invalid_type`), all OpenID4VP 1.0 Section 8.1, and a required credential query without a presentation (`missing_value`) or required credential set without an option that has a presentation for each of its credential queries (`unsatisfied_credential_set`, Section 6.4.2).
+  
+  `DcqlPresentationResult.fromDcqlPresentation` throws its `DcqlPresentationResultError` for a credential query id that is not in the query with the same message as `DcqlPresentation.parse`. The messages of the `unknown_credential_query_id` and `unknown_claim_id` issues of `DcqlQuery.parse` quote `'credentials'` and `'claims'`.
+
+### Patch Changes
+
+- 45f5f77: A claims path only selects the own properties of a credential's claims (OpenID4VP 1.0 Section 7.1.1). A key inherited from `Object.prototype`, such as `constructor`, `toString` or `__proto__`, was resolved as a claim that is present, both in `DcqlQuery.query` and in `DcqlPresentationResult.fromDcqlPresentation`. A claim named `__proto__` is now also checked against the `values` of its claims query.
+- Updated dependencies [a301134]
+- Updated dependencies [620dce6]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [d31460d]
+  - @owf/identity-common@0.12.0
+
 ## 5.0.1
 
 ### Patch Changes

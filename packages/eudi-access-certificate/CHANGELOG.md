@@ -1,5 +1,29 @@
 # @owf/eudi-access-certificate
 
+## 0.9.0
+
+### Minor Changes
+
+- 5310b14: An access certificate of a natural person is invalid without a semantic identifier `serialNumber` (ETSI TS 119 475 GEN-5.1.5-01). `missing_serial_number` and `invalid_serial_number` are errors instead of warnings.
+  
+  **Breaking:** `getAccessCertificateSubjectIdentifier` throws where it returned `undefined`, and creating a certificate for a natural person requires such a `serialNumber`.
+- a301134: Every error class takes its options the same way: `new FooError(message, { details, cause, issues })`. `IdentityError` keeps them, so no error class declares them itself, and its message defaults to the name of the class. For `Oauth2Error` and `Openid4vciError` that replaces `Unknown error occurred.`, and for `OpenidFederationError` an empty message. `IdentityError` is typed by its `Issue` type parameter, its message lists the errors among the issues, and `findIssue(code)` moved to it from `ValidationError`.
+  
+  `X509Error`, and the `StatusListError` of a status list CWT that does not decode or verify, have the error they were thrown for as `cause` instead of as `details`.
+  
+  **Breaking:** `IdentityError`, `IdentityCommonError`, `CryptoError`, `X509Error`, `StatusListError`, `AccessCertificateError`, `SchemaMetaError`, `JadesError` and `LoteError` take `details` as an option: `new X509Error(message, { details })` instead of `new X509Error(message, details)`. `PolicyValidationError` and `PolicyOperatorMergeError` take `{ details }` too. `ValidationError` and `CwtClaimVerificationError` take their issues as an option: `new ValidationError(message, { issues })` instead of `new ValidationError(message, issues)`. The `ErrorClass` of `parseWithErrorHandling` gets them the same way. `OpenidFederationError` takes `{ cause }` as its third argument instead of the cause itself.
+
+### Patch Changes
+
+- c4d856b: `validateAccessCertificate` accepts `acceptedPolicyOids: 'any'`, which accepts any certificate policy OID as the TSP allocated OID that ETSI TS 119 411-8 GEN-6.6.1-03 allows. Use it when the holder of a certificate checks its profile without knowing which OIDs its TSP allocates. A certificate without any policy OID is still rejected, and without the option only the TS 119 411-8 OIDs and the listed OIDs are accepted.
+- Updated dependencies [a301134]
+- Updated dependencies [620dce6]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [d31460d]
+- Updated dependencies [251f217]
+  - @owf/identity-common@0.12.0
+  - @owf/x509@0.12.0
+
 ## 0.8.0
 
 ### Minor Changes

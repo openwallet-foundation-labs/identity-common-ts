@@ -1,7 +1,9 @@
 import { IdentityError } from './identity-error'
-import type { CommonValidationCode, ValidationIssueOf } from './validation'
+import type { CommonValidationCode, SchemaValidationCode, ValidationIssue, ValidationIssueOf } from './validation'
 
 /**
- * IdentityCommonError is a custom error class for identity-common-related errors.
+ * The error of `@owf/identity-common`, e.g. for an encoding that doesn't decode (`invalid_format`)
  */
-export class IdentityCommonError extends IdentityError<ValidationIssueOf<CommonValidationCode>> {}
+export class IdentityCommonError<
+  Issue extends ValidationIssue = ValidationIssueOf<CommonValidationCode | SchemaValidationCode>,
+> extends IdentityError<Issue> {}

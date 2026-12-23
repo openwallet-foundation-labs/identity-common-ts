@@ -16,6 +16,17 @@ describe('hash', () => {
       expect(result.length).toBe(32)
     })
 
+    it('should hash a Uint8Array', () => {
+      const encoder = new TextEncoder()
+      expect(sha256(encoder.encode('hello'))).toEqual(sha256('hello'))
+    })
+
+    it('should hash only the bytes of a Uint8Array view', () => {
+      const encoder = new TextEncoder()
+      const view = encoder.encode('xxhelloyy').subarray(2, 7)
+      expect(sha256(view)).toEqual(sha256('hello'))
+    })
+
     it('should produce consistent results', () => {
       const a = sha256('test')
       const b = sha256('test')
@@ -108,6 +119,14 @@ describe('hash', () => {
       const encoder = new TextEncoder()
       const buf = encoder.encode('hello world').buffer as ArrayBuffer
       expect(integrity(buf)).toBe('sha256-uU0nuZNNPgilLlLX2n2r+sSE7+N6U4DukIj3rOLvzek=')
+    })
+
+    it('should accept a Uint8Array view and hash only its bytes', () => {
+      const encoder = new TextEncoder()
+      const view = encoder.encode('[hello world]').subarray(1, 12)
+      expect(integrity(view)).toBe('sha256-uU0nuZNNPgilLlLX2n2r+sSE7+N6U4DukIj3rOLvzek=')
+      expect(integrity(view, 'sha384')).toBe(integrity('hello world', 'sha384'))
+      expect(integrity(view, 'sha512')).toBe(integrity('hello world', 'sha512'))
     })
   })
 })

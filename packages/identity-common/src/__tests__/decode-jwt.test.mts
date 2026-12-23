@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { base64url, base64urlDecodeJson, base64urlEncode } from '../base64url'
 import { decodeJwt } from '../decode-jwt'
 
+/** Matches an `IdentityCommonError` with one `invalid_format` issue for `format` */
+const invalidFormat = (format: string) =>
+  expect.objectContaining({
+    name: 'IdentityCommonError',
+    issues: [expect.objectContaining({ code: 'invalid_format', path: [], context: { format } })],
+  })
+
 describe('decodeJwt', () => {
   it('should decode a JWT into header, payload, and signature', () => {
     const header = { alg: 'ES256', typ: 'JWT' }
@@ -15,8 +22,8 @@ describe('decodeJwt', () => {
   })
 
   it('should throw an error for invalid JWT format', () => {
-    expect(() => decodeJwt('not.a.valid.jwt')).toThrow('Invalid JWT as input')
-    expect(() => decodeJwt('onlyonepart')).toThrow('Invalid JWT as input')
+    expect(() => decodeJwt('not.a.valid.jwt')).toThrow(invalidFormat('jwt'))
+    expect(() => decodeJwt('onlyonepart')).toThrow(invalidFormat('jwt'))
   })
 
   it('should throw a generic error for invalid base64url, UTF-8 or JSON', () => {
@@ -24,10 +31,10 @@ describe('decodeJwt', () => {
     // `{"a":"` followed by an invalid UTF-8 sequence (0xc3 0x28) and `"}`
     const invalidUtf8 = base64url.encode(new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xc3, 0x28, 0x22, 0x7d]))
 
-    expect(() => decodeJwt(`${header}.${invalidUtf8}.sig`)).toThrow('Invalid JWT as input')
-    expect(() => decodeJwt(`${header}.${base64urlEncode('{not json')}.sig`)).toThrow('Invalid JWT as input')
-    expect(() => decodeJwt(`${header}.not+base64url.sig`)).toThrow('Invalid JWT as input')
-    expect(() => decodeJwt(`${invalidUtf8}.${header}.sig`)).toThrow('Invalid JWT as input')
+    expect(() => decodeJwt(`${header}.${invalidUtf8}.sig`)).toThrow(invalidFormat('jwt'))
+    expect(() => decodeJwt(`${header}.${base64urlEncode('{not json')}.sig`)).toThrow(invalidFormat('jwt'))
+    expect(() => decodeJwt(`${header}.not+base64url.sig`)).toThrow(invalidFormat('jwt'))
+    expect(() => decodeJwt(`${invalidUtf8}.${header}.sig`)).toThrow(invalidFormat('jwt'))
   })
 
   it('should decode with custom generic types', () => {
@@ -48,11 +55,11 @@ describe('base64urlDecodeJson', () => {
 
   it('should reject invalid UTF-8 instead of replacing it', () => {
     const invalidUtf8 = base64url.encode(new Uint8Array([0x22, 0xff, 0x22]))
-    expect(() => base64urlDecodeJson(invalidUtf8)).toThrow('Invalid base64url encoded JSON')
+    expect(() => base64urlDecodeJson(invalidUtf8)).toThrow(invalidFormat('utf-8'))
   })
 
-  it('should reject invalid JSON and invalid base64url', () => {
-    expect(() => base64urlDecodeJson(base64urlEncode('{not json'))).toThrow('Invalid base64url encoded JSON')
-    expect(() => base64urlDecodeJson('not+base64url')).toThrow('Invalid base64url encoded JSON')
+  it('should reject invalid JSON and invalid base64url with the format that failed', () => {
+    expect(() => base64urlDecodeJson(base64urlEncode('{not json'))).toThrow(invalidFormat('json'))
+    expect(() => base64urlDecodeJson('not+base64url')).toThrow(invalidFormat('base64url'))
   })
 })

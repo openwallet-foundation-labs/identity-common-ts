@@ -1,5 +1,6 @@
 import { type CallbackContext, Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
 import { URL, zHttpsUrl } from '@openid4vc/utils'
+import { didOfDidUrl } from '@owf/jose'
 import type { Openid4vpAuthorizationRequest } from '../authorization-request/z-authorization-request'
 import {
   isOpenid4vpAuthorizationRequestDcApi,
@@ -462,9 +463,7 @@ export async function validateOpenid4vpClientId(
     }
 
     // The key can be named by a path, query or fragment (DID Core Section 3.2, OpenID4VP 1.0 Section 5.9.3)
-    const didEnd = jar.signer.didUrl.search(/[/?#]/)
-    const did = didEnd === -1 ? jar.signer.didUrl : jar.signer.didUrl.slice(0, didEnd)
-    if (clientIdIdentifier !== did) {
+    if (clientIdIdentifier !== didOfDidUrl(jar.signer.didUrl)) {
       throw new Oauth2ServerErrorResponseError({
         error: Oauth2ErrorCodes.InvalidRequest,
         error_description: `With client identifier prefix '${clientIdPrefix}' the JAR request must be signed by the same DID as the client identifier.`,

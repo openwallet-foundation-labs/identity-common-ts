@@ -1,5 +1,31 @@
 # @owf/eudi-lote
 
+## 0.9.0
+
+### Minor Changes
+
+- a301134: Every error class takes its options the same way: `new FooError(message, { details, cause, issues })`. `IdentityError` keeps them, so no error class declares them itself, and its message defaults to the name of the class. For `Oauth2Error` and `Openid4vciError` that replaces `Unknown error occurred.`, and for `OpenidFederationError` an empty message. `IdentityError` is typed by its `Issue` type parameter, its message lists the errors among the issues, and `findIssue(code)` moved to it from `ValidationError`.
+  
+  `X509Error`, and the `StatusListError` of a status list CWT that does not decode or verify, have the error they were thrown for as `cause` instead of as `details`.
+  
+  **Breaking:** `IdentityError`, `IdentityCommonError`, `CryptoError`, `X509Error`, `StatusListError`, `AccessCertificateError`, `SchemaMetaError`, `JadesError` and `LoteError` take `details` as an option: `new X509Error(message, { details })` instead of `new X509Error(message, details)`. `PolicyValidationError` and `PolicyOperatorMergeError` take `{ details }` too. `ValidationError` and `CwtClaimVerificationError` take their issues as an option: `new ValidationError(message, { issues })` instead of `new ValidationError(message, issues)`. The `ErrorClass` of `parseWithErrorHandling` gets them the same way. `OpenidFederationError` takes `{ cause }` as its third argument instead of the cause itself.
+
+### Patch Changes
+
+- e89a2a0: `validateLoteProfile` accepts a `SchemeTypeCommunityRules` that gives the profile's URI once per language, as ETSI TS 119 602 clause 6.1.4 allows. It used to require exactly one element, so it rejected the German PID and Wallet Providers lists, which give the URI in English and German. Every element must still have the profile's URI.
+- ebc6408: Document that `LoteProfile.EuEaaProvidersList`, `zEuEaaProvidersList` and `LOTE_TYPES.EuEaaProvidersList` are not defined by ETSI TS 119 602 V1.1.1, which registers no EAA providers list (Annex C.2). The profile keeps its identifiers, which are this library's own, so EAA lists published with other identifiers don't match it.
+- 1090783: `validateLoteProfile` accepts services without `ServiceTypeIdentifier`. ETSI TS 119 602 V1.1.1 clause 6.6.0 makes it optional (NOTE 2), and the profile annexes (Tables D.3 to H.3) only restrict its value when it is present. The profiles rejected such lists before.
+  
+  A service may only leave it out when the other services of the list are of one type: NOTE 2 says that its absence means all services of the list are of the same type.
+- 13ac4ec: `validateLoteProfile` in compat mode accepts a WRPRC Providers List with the `StatusDeterminationApproach` `http://uri.etsi.org/19602/WRPRCProvidersList/StatusDetn/EU`, which the EC WRPRC Providers Lists use. ETSI TS 119 602 Table G.1 spells it `WRPRCrovidersList`. Strict mode still requires that spelling, and compat mode accepts both.
+- Updated dependencies [a301134]
+- Updated dependencies [1e3c45b]
+- Updated dependencies [620dce6]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [d31460d]
+  - @owf/identity-common@0.12.0
+  - @owf/crypto@0.12.0
+
 ## 0.8.0
 
 ### Patch Changes

@@ -1,5 +1,28 @@
 # @owf/eudi-attestation-schema
 
+## 0.9.0
+
+### Minor Changes
+
+- a301134: Every error class takes its options the same way: `new FooError(message, { details, cause, issues })`. `IdentityError` keeps them, so no error class declares them itself, and its message defaults to the name of the class. For `Oauth2Error` and `Openid4vciError` that replaces `Unknown error occurred.`, and for `OpenidFederationError` an empty message. `IdentityError` is typed by its `Issue` type parameter, its message lists the errors among the issues, and `findIssue(code)` moved to it from `ValidationError`.
+  
+  `X509Error`, and the `StatusListError` of a status list CWT that does not decode or verify, have the error they were thrown for as `cause` instead of as `details`.
+  
+  **Breaking:** `IdentityError`, `IdentityCommonError`, `CryptoError`, `X509Error`, `StatusListError`, `AccessCertificateError`, `SchemaMetaError`, `JadesError` and `LoteError` take `details` as an option: `new X509Error(message, { details })` instead of `new X509Error(message, details)`. `PolicyValidationError` and `PolicyOperatorMergeError` take `{ details }` too. `ValidationError` and `CwtClaimVerificationError` take their issues as an option: `new ValidationError(message, { issues })` instead of `new ValidationError(message, issues)`. The `ErrorClass` of `parseWithErrorHandling` gets them the same way. `OpenidFederationError` takes `{ cause }` as its third argument instead of the cause itself.
+
+### Patch Changes
+
+- 233033d: The errors of `verifySchemaMeta`, `resolveSchemaReferences`, `assertValidSchemaMeta` and the `build()` of the builders list the errors of the document with `validationErrorMessage` of `@owf/identity-common`, so they escape control characters and list at most five errors at each level, each with its code. The `typ` of a SchemaMeta JWS, the `vct`, `extends` and `integrity` of a fetched document, and the `vct` of a catalogue entry are escaped and cut off with `errorMessageValue`. These values come from the JWS or the fetched documents, so they can no longer start a line of their own in a log, and the message no longer grows with the number of errors.
+- 1e3c45b: `resolveSchemaReferences` verifies the `integrity` of a document over the bytes the `resolve` callback returned. For a `Uint8Array` that is a view into a larger buffer, such as a subarray or a Node.js `Buffer` of a short response, it hashed the whole underlying buffer, so a document with a correct `integrity` failed with `integrity mismatch`, and the hashed bytes were not the bytes that were parsed.
+- Updated dependencies [a301134]
+- Updated dependencies [1e3c45b]
+- Updated dependencies [620dce6]
+- Updated dependencies [1c36ed7]
+- Updated dependencies [d31460d]
+  - @owf/identity-common@0.12.0
+  - @owf/crypto@0.12.0
+  - @sd-jwt/sd-jwt-vc@0.25.2
+
 ## 0.8.0
 
 ### Patch Changes
