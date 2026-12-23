@@ -48,6 +48,11 @@ export interface AuthorizationFlowOauth2Redirect {
   dpop?: RequestDpopOptions
   pkce?: CreatePkceReturn
 
+  /**
+   * Client attestation challenge from the response of the authorization server, to use in the next request
+   */
+  attestationChallenge?: string
+
   authorizationRequestUrl: string
 }
 

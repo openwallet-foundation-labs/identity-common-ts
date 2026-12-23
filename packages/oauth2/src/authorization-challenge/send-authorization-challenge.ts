@@ -1,8 +1,9 @@
 import { createZodFetcher, Headers, InvalidFetchResponseError, objectToQueryParams } from '@openid4vc/utils'
 import { CommonMediaTypes, parseWithErrorHandling, ValidationError } from '@owf/identity-common'
 import type { CallbackContext } from '../callbacks'
+import { extractClientAttestationChallengeFromHeaders } from '../client-attestation/client-attestation-challenge'
+import { authorizationServerRequestWithRetry } from '../common/authorization-server-request-retry'
 import { createDpopHeadersForRequest, extractDpopNonceFromHeaders, type RequestDpopOptions } from '../dpop/dpop'
-import { authorizationServerRequestWithDpopRetry } from '../dpop/dpop-retry'
 import { Oauth2ClientAuthorizationChallengeError } from '../error/Oauth2ClientAuthorizationChallengeError'
 import { Oauth2Error } from '../error/Oauth2Error'
 import type { AuthorizationServerMetadata } from '../metadata/authorization-server/z-authorization-server-metadata'
@@ -119,9 +120,9 @@ export async function sendAuthorizationChallengeRequest(options: SendAuthorizati
     presentation_during_issuance_session: options.presentationDuringIssuanceSession,
   } satisfies AuthorizationChallengeRequest)
 
-  return authorizationServerRequestWithDpopRetry({
+  return authorizationServerRequestWithRetry({
     dpop: options.dpop,
-    request: async (dpop) => {
+    request: async (dpop, attestationChallenge) => {
       const dpopHeaders = dpop
         ? await createDpopHeadersForRequest({
             request: {
@@ -147,6 +148,7 @@ export async function sendAuthorizationChallengeRequest(options: SendAuthorizati
         body: authorizationChallengeRequest,
         contentType: CommonMediaTypes.XWwwFormUrlencoded,
         headers,
+        attestationChallenge,
       })
 
       const { response, result } = await fetchWithZod(
@@ -195,6 +197,7 @@ export async function sendAuthorizationChallengeRequest(options: SendAuthorizati
               nonce: dpopNonce,
             }
           : undefined,
+        attestationChallenge: extractClientAttestationChallengeFromHeaders(response.headers) ?? attestationChallenge,
         authorizationChallengeResponse: result.data,
       }
     },

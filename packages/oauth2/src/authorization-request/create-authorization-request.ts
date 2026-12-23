@@ -2,9 +2,10 @@ import { createZodFetcher, Headers, InvalidFetchResponseError, objectToQueryPara
 import { CommonMediaTypes, ValidationError } from '@owf/identity-common'
 import { calculateJwkThumbprint } from '@owf/jose'
 import type { CallbackContext } from '../callbacks'
+import { extractClientAttestationChallengeFromHeaders } from '../client-attestation/client-attestation-challenge'
+import { authorizationServerRequestWithRetry } from '../common/authorization-server-request-retry'
 import { zOauth2ErrorResponse } from '../common/z-oauth2-error'
 import { createDpopHeadersForRequest, extractDpopNonceFromHeaders, type RequestDpopOptions } from '../dpop/dpop'
-import { authorizationServerRequestWithDpopRetry } from '../dpop/dpop-retry'
 import { Oauth2ClientErrorResponseError } from '../error/Oauth2ClientErrorResponseError'
 import { Oauth2Error } from '../error/Oauth2Error'
 import type { AuthorizationServerMetadata } from '../metadata/authorization-server/z-authorization-server-metadata'
@@ -84,8 +85,13 @@ export interface CreateAuthorizationRequestUrlOptions {
  * If the authorization server supports Pushed Authorization Requests (PAR) the
  * request will first be pushed to the authorization request, and a reference to
  * the authorization request will be returned (using the 'request_uri' param).
+ *
+ * @param initialAttestationChallenge challenge from an earlier response, used for the first PAR attempt
  */
-export async function createAuthorizationRequestUrl(options: CreateAuthorizationRequestUrlOptions) {
+export async function createAuthorizationRequestUrl(
+  options: CreateAuthorizationRequestUrlOptions,
+  initialAttestationChallenge?: string
+) {
   const authorizationServerMetadata = options.authorizationServerMetadata
 
   const pushedAuthorizationRequestEndpoint = authorizationServerMetadata.pushed_authorization_request_endpoint
@@ -117,6 +123,7 @@ export async function createAuthorizationRequestUrl(options: CreateAuthorization
   }
   let pushedAuthorizationRequest: PushedAuthorizationRequest | undefined
   let dpop: RequestDpopOptions | undefined = options.dpop
+  let attestationChallenge = initialAttestationChallenge
 
   if (authorizationServerMetadata.require_pushed_authorization_requests || pushedAuthorizationRequestEndpoint) {
     // Use PAR if supported or required
@@ -126,9 +133,10 @@ export async function createAuthorizationRequestUrl(options: CreateAuthorization
       )
     }
 
-    const { pushedAuthorizationResponse, dpopNonce } = await authorizationServerRequestWithDpopRetry({
+    const parResult = await authorizationServerRequestWithRetry({
       dpop: options.dpop,
-      request: async (dpop) => {
+      attestationChallenge,
+      request: async (dpop, attestationChallenge) => {
         const dpopHeaders = dpop
           ? await createDpopHeadersForRequest({
               request: {
@@ -147,19 +155,21 @@ export async function createAuthorizationRequestUrl(options: CreateAuthorization
           pushedAuthorizationRequestEndpoint,
           callbacks: options.callbacks,
           headers: dpopHeaders,
+          attestationChallenge,
         })
       },
     })
+    attestationChallenge = parResult.attestationChallenge
 
     pushedAuthorizationRequest = {
-      request_uri: pushedAuthorizationResponse.request_uri,
+      request_uri: parResult.pushedAuthorizationResponse.request_uri,
       client_id: authorizationRequest.client_id,
     }
 
-    if (options.dpop && dpopNonce) {
+    if (options.dpop && parResult.dpopNonce) {
       dpop = {
         ...options.dpop,
-        nonce: dpopNonce,
+        nonce: parResult.dpopNonce,
       }
     }
   } else {
@@ -178,6 +188,7 @@ export async function createAuthorizationRequestUrl(options: CreateAuthorization
     authorizationRequestUrl,
     pkce,
     dpop,
+    attestationChallenge,
   }
 }
 
@@ -191,6 +202,11 @@ interface PushAuthorizationRequestOptions {
    * Headers to include in the PAR request
    */
   headers?: Record<string, unknown>
+
+  /**
+   * Client Attestation challenge of the server, passed to the client authentication
+   */
+  attestationChallenge?: string
 
   callbacks: Pick<CallbackContext, 'fetch' | 'fetchLimits' | 'clientAuthentication'>
 }
@@ -209,7 +225,7 @@ async function pushAuthorizationRequest(options: PushAuthorizationRequestOptions
     'Content-Type': CommonMediaTypes.XWwwFormUrlencoded,
   })
 
-  // NOTE: this will currently be called twice if we need to retry dpop.
+  // NOTE: this will be called again if we need to retry with a dpop nonce or client attestation challenge.
   // Probably have to think about caching it in some way.
   // Apply client authentication
   await options.callbacks.clientAuthentication({
@@ -219,6 +235,7 @@ async function pushAuthorizationRequest(options: PushAuthorizationRequestOptions
     body: options.authorizationRequest,
     contentType: CommonMediaTypes.XWwwFormUrlencoded,
     headers,
+    attestationChallenge: options.attestationChallenge,
   })
 
   const { response, result } = await fetchWithZod(
@@ -261,6 +278,8 @@ async function pushAuthorizationRequest(options: PushAuthorizationRequestOptions
   const dpopNonce = extractDpopNonceFromHeaders(response.headers)
   return {
     dpopNonce,
+    attestationChallenge:
+      extractClientAttestationChallengeFromHeaders(response.headers) ?? options.attestationChallenge,
     pushedAuthorizationResponse: result.data,
   }
 }

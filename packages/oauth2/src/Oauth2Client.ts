@@ -24,6 +24,7 @@ import {
 } from './authorization-response/verify-authorization-response'
 import type { CallbackContext } from './callbacks'
 import {
+  extractClientAttestationChallengeFromHeaders,
   type RequestClientAttestationChallengeOptions,
   requestClientAttestationChallenge,
 } from './client-attestation/client-attestation-challenge'
@@ -107,6 +108,7 @@ export class Oauth2Client {
       : undefined
 
     let dpop = options.dpop
+    let attestationChallenge: string | undefined
     if (options.authorizationServerMetadata.authorization_challenge_endpoint) {
       try {
         await this.sendAuthorizationChallengeRequest({
@@ -131,6 +133,7 @@ export class Oauth2Client {
         if (dpop && dpopNonce) {
           dpop = { ...dpop, nonce: dpopNonce }
         }
+        attestationChallenge = extractClientAttestationChallengeFromHeaders(error.response.headers) ?? undefined
 
         // If a request_uri was returned we can treat the response as if PAR was used
         if (error.errorResponse.request_uri) {
@@ -145,22 +148,27 @@ export class Oauth2Client {
             dpop,
             authorizationRequestUrl,
             pkce,
+            attestationChallenge,
           }
         }
       }
     }
 
-    return this.createAuthorizationRequestUrl({
-      authorizationServerMetadata: options.authorizationServerMetadata,
-      clientId: options.clientId,
-      additionalRequestPayload: options.additionalRequestPayload,
-      redirectUri: options.redirectUri,
-      scope: options.scope,
-      pkceCodeVerifier: pkce?.codeVerifier,
-      resource: options.resource,
-      dpop,
-      state: options.state,
-    })
+    return createAuthorizationRequestUrl(
+      {
+        authorizationServerMetadata: options.authorizationServerMetadata,
+        clientId: options.clientId,
+        additionalRequestPayload: options.additionalRequestPayload,
+        redirectUri: options.redirectUri,
+        scope: options.scope,
+        pkceCodeVerifier: pkce?.codeVerifier,
+        resource: options.resource,
+        dpop,
+        state: options.state,
+        callbacks: this.options.callbacks,
+      },
+      attestationChallenge
+    )
   }
 
   public sendAuthorizationChallengeRequest(options: Omit<SendAuthorizationChallengeRequestOptions, 'callbacks'>) {

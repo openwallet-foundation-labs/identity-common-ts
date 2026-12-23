@@ -10,7 +10,8 @@ import {
   zClientAttestationJwtHeader,
   zClientAttestationJwtPayload,
 } from './client-attestation/z-client-attestation'
-import { createDpopJwt } from './dpop/dpop'
+import { createDpopJwt, extractDpopJwtFromHeaders } from './dpop/dpop'
+import { zDpopJwtHeader, zDpopJwtPayload } from './dpop/z-dpop'
 import { Oauth2Error } from './error/Oauth2Error'
 import type { AuthorizationServerMetadata } from './metadata/authorization-server/z-authorization-server-metadata'
 import { preAuthorizedCodeGrantIdentifier } from './z-grant-type'
@@ -291,8 +292,9 @@ export interface ClientAuthenticationClientAttestationJwtDpopOptions {
 
   /**
    * Challenge provided by the authorization server (e.g. obtained from its `challenge_endpoint`) to
-   * include in the DPoP proof. A server-provided challenge threaded through the client authentication
-   * callback takes precedence. The challenge is placed in the DPoP `nonce` claim.
+   * include in the DPoP proof. The nonce of the DPoP proof already in the request takes precedence, and
+   * then a server-provided challenge threaded through the client authentication callback. The challenge
+   * is placed in the DPoP `nonce` claim.
    */
   challenge?: string
 }
@@ -320,13 +322,21 @@ export function clientAuthenticationClientAttestationJwtDpop(
       publicJwk: clientAttestation.payload.cnf.jwk,
     }
 
+    // The proof created here replaces the DPoP proof of the request, so its nonce has to be kept
+    const requestDpop = extractDpopJwtFromHeaders(headers)
+    const requestDpopNonce =
+      requestDpop.valid && requestDpop.dpopJwt
+        ? decodeJwt({ jwt: requestDpop.dpopJwt, headerSchema: zDpopJwtHeader, payloadSchema: zDpopJwtPayload }).payload
+            .nonce
+        : undefined
+
     const dpopJwt = await createDpopJwt({
       request: { url, method },
       signer,
-      // A server-provided challenge (draft 09, e.g. from the `OAuth-Client-Attestation-Challenge`
-      // response header on retry) takes precedence over a statically configured challenge. In the
-      // DPoP-bound method the challenge is carried in the DPoP `nonce` claim.
-      nonce: attestationChallenge ?? options.challenge,
+      // Since draft 11 §5.2 only the DPoP nonce is used in the DPoP-bound method. Draft 09 servers expect
+      // the challenge in the `nonce` claim, so without a nonce it is still sent there. A server-provided
+      // challenge (e.g. on retry) takes precedence over a statically configured challenge.
+      nonce: requestDpopNonce ?? attestationChallenge ?? options.challenge,
       callbacks: options.callbacks,
     })
 
