@@ -1,6 +1,7 @@
 import { addValidationIssue, zodErrorMap } from '@owf/identity-common'
 import { z } from 'zod'
 import type zCore from 'zod/v4/core'
+import { customInspectSymbol, inspectAsJson, toLoggable } from './loggable'
 
 /**
  * TypedMap provides compile-time type safety for Maps where each key has its own specific value type.
@@ -121,6 +122,27 @@ export class TypedMap<Schema extends Record<PropertyKey, any>, OptionalKeys exte
 
   toMap(): Map<keyof Schema, Schema[keyof Schema]> {
     return new Map(this.map)
+  }
+
+  /**
+   * The entries in a short form for logging. A byte string is only shown as its length, as the map
+   * does not know which of its keys is a private key.
+   */
+  toJSON(): unknown {
+    return toLoggable(
+      new Map(
+        Array.from(this.map, ([key, value]) => [
+          key,
+          (value as unknown) instanceof Uint8Array ? `Uint8Array(${value.length})` : value,
+        ])
+      )
+    )
+  }
+
+  [customInspectSymbol](
+    ...args: [depth: number, options: object, inspect: (value: unknown, options: object) => string]
+  ): string {
+    return inspectAsJson(this, ...args)
   }
 }
 

@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { inspect } from 'node:util'
 import { X509Certificate } from '@peculiar/x509'
 import { describe, expect, test } from 'vitest'
 import { CoseKey, DeviceKey, IssuerSigned, IssuerSignedBuilder, SignatureAlgorithm } from '../..'
@@ -60,5 +61,15 @@ describe('Issuer signed', () => {
       { verify: mdocContext.cose.sign1.verify }
     )
     expect(isSignatureValidFromDecoded).toBeTruthy()
+  })
+
+  test('is logged with its fields and short byte strings', () => {
+    const issuerSigned = IssuerSigned.fromEncodedForOid4Vci(encodedIssuerSigned)
+
+    for (const output of [inspect(issuerSigned, { depth: null }), JSON.stringify(issuerSigned)]) {
+      expect(output).toContain('family_name')
+      expect(output).toMatch(/Uint8Array\(64\) [0-9a-f]{16}…/)
+      expect(output.length).toBeLessThan(1000)
+    }
   })
 })
