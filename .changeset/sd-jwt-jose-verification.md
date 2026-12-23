@@ -11,7 +11,7 @@ const verifyJws: VerifyJwsCallback = async (_signer, { signingInput, signature }
   (await verifier(signingInput, signature)) ? { verified: true, signerJwk: publicJwk } : { verified: false }
 ```
 
-**Breaking:** `SdJwtGeneralJsonInstance.issue` takes `{ signatures: [{ signer, header? }] }` with a `JwsSigner`, instead of `sigs` with a signer function, `alg` and `kid`. `issue` takes an optional `signer` too (`SdJwtIssueOptions`), whose `kid`, `jwk`, `x5c` or `trust_chain` is added to the header, and `present` takes one as `kb.signer`; both default to a `custom` signer with `signAlg` or `keyBinding.signAlg`. `verify` returns the verified `signer`.
+**Breaking:** `SdJwtGeneralJsonInstance.issue` takes `{ signatures: [{ signer, header? }] }` with a `JwsSigner`, instead of `sigs` with a signer function, `alg` and `kid`. Like `SdJwtInstance.issue`, it rejects claims and headers that `verify` would reject, such as a selectively disclosable `exp` that is not a number. `issue` takes an optional `signer` too (`SdJwtIssueOptions`), whose `kid`, `jwk`, `x5c` or `trust_chain` is added to the header, and `present` takes one as `kb.signer`; both default to a `custom` signer with `signAlg` or `keyBinding.signAlg`. `verify` returns the verified `signer`.
 
 **Breaking:** `Jwt`, `KbJwt`, `SdJwt`, `SdJwtInstance` and `SdJwtVcInstance` are generic over zod schemas instead of types. The JWT classes and `decodeJwt` take a `headerSchema` and `payloadSchema`, and the instances a `headerSchema` and `decodedPayloadSchema`, with which they validate and type what they issue and verify. `zSdJwtHeader`, `zSdJwtPayload`, `zSdJwtDecodedPayload`, `zKbJwtHeader`, `zKbJwtPayload`, `zSdJwtVcHeader`, `zSdJwtVcPayload` and `zSdJwtVcDecodedPayload` are exported to compose them from.
 
@@ -25,7 +25,7 @@ const verifyJws: VerifyJwsCallback = async (_signer, { signingInput, signature }
 
 - `kbSignAlg` → `keyBinding.signAlg`
 - `keyBindingNonce` → `keyBinding.nonce`, `expectedKeyBindingAudience` → `keyBinding.expectedAudience`, `keyBindingMaxAgeSeconds` → `keyBinding.maxAgeSeconds` and `allowedKeyBindingAlgorithms` → `keyBinding.allowedAlgorithms` of `verify` and `safeVerify`
-- `statusListFetcher` → `status.fetchStatusList`, `statusValidator` → `status.validate` and `maxStatusListDecompressedBytes` → `status.maxDecompressedBytes` of `SdJwtVcConfig`
+- `statusListFetcher` → `status.fetchStatusList`, `statusValidator` → `status.checkStatusValue` (`StatusValidator` → `StatusValueChecker`, `StatusValidatorContext` → `StatusValueCheckContext`) and `maxStatusListDecompressedBytes` → `status.maxDecompressedBytes` of `SdJwtVcConfig`
 - `disableStatusVerification` of `verify` → `status.disableValidation` of `SdJwtVcInstance.verify`
 
 **Breaking:** `SdJwtVcInstance` and `SdJwtVcConfig` no longer take a type parameter for custom verification options, as `status.verifyJws` does not get the verification options: pass the key of the status list issuer to `verify` as `status: { signer }` instead.

@@ -13,8 +13,8 @@ export type StatusListFetcher = (uri: string) => Promise<string>
 /** What the default `status.fetchStatusList` and `vctFetcher` fetch. */
 export type SdJwtVcFetchType = 'statusList' | 'typeMetadata'
 
-/** Where the status passed to a {@link StatusValidator} was read from. */
-export type StatusValidatorContext = {
+/** Where the status passed to a {@link StatusValueChecker} was read from. */
+export type StatusValueCheckContext = {
   /** URI of the status list. */
   uri: string
   /** Index of the credential in the status list. */
@@ -27,10 +27,10 @@ export type StatusValidatorContext = {
   }
 }
 
-export type StatusValidator = (status: number, context: StatusValidatorContext) => Promise<void>
+export type StatusValueChecker = (status: number, context: StatusValueCheckContext) => Promise<void>
 
-/** `details` of the error with code `STATUS_INVALID` that the default status validator throws. */
-export type StatusInvalidErrorDetails = Pick<StatusValidatorContext, 'uri' | 'idx'> & {
+/** `details` of the error with code `STATUS_INVALID` that the default status value check throws. */
+export type StatusInvalidErrorDetails = Pick<StatusValueCheckContext, 'uri' | 'idx'> & {
   /** The status of the credential, e.g. `1` for invalid (revoked) or `2` for suspended. */
   status: number
 }
@@ -68,16 +68,15 @@ export type SdJwtVcConfig = SdJwtConfig & {
    */
   status?: StatusListJwtVerificationOptions & {
     /**
-     * Verifies the signature of the Status List Token, and decides whether its signer is trusted.
-     *
-     * @default verifyJws
+     * Verifies the signature of the Status List Token, and decides whether its signer is trusted. Defaults to the
+     * `verifyJws` of the instance.
      */
     verifyJws?: VerifyJwsCallback
     // fetches the status list from the uri. If not provided, the library will assume that the response is a compact JWT.
     fetchStatusList?: StatusListFetcher
-    // validate the status and decide if the status is valid or not. If not provided, the code will continue if it is 0, otherwise it will throw an error.
+    // checks the status value at `idx` and decides if it is valid. If not provided, only 0 (valid) is accepted.
     // To have safeVerify report an invalid status as STATUS_INVALID, throw an SdJwtError with the code 'STATUS_INVALID'.
-    validate?: StatusValidator
+    checkStatusValue?: StatusValueChecker
     // maximum size in bytes the status list may inflate to. If not provided, it will default to 16 MiB, 2^27 statuses at 1 bit per status.
     maxDecompressedBytes?: number
   }
@@ -100,7 +99,8 @@ export type SdJwtVcVerifierOptions = VerifierOptions & {
   /** The options of this verification for the status of the credential, over the `status` of the instance. */
   status?: StatusListJwtVerificationOptions & {
     /**
-     * Skips the verification of the status of the credential.
+     * Don't fetch and verify the Status List Token, and don't check the status of the credential with
+     * `status.checkStatusValue`, e.g. when the status is checked separately.
      *
      * @default false
      */

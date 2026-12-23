@@ -185,6 +185,31 @@ describe('KB JWT', () => {
     ).rejects.toThrow('was not verified with the key in the cnf claim')
   })
 
+  test('verify rejects a cnf that names the key by none of jwk, jkt and kid, without calling the callback', async () => {
+    const { key, decoded } = await createSignedKbJwt()
+    const verifyJws = vi.fn(key.verifyJws)
+
+    // RFC 8705 Section 3.1: a certificate thumbprint, which the Key Binding JWT cannot be verified against
+    await expect(
+      decoded.verifyKb({
+        verifyJws,
+        cnf: { 'x5t#S256': 'bwcK0esc3ACC3DB2Y5_lESsXE8o9ltc05O89jdN-dg2' },
+        nonce: 'nonce',
+      })
+    ).rejects.toThrow(`The key has to be named by a 'jwk', 'jkt' or 'kid'`)
+    expect(verifyJws).not.toHaveBeenCalled()
+  })
+
+  test('verify passes the kid of the cnf claim to the callback as a custom signer', async () => {
+    const { key, decoded } = await createSignedKbJwt()
+    const verifyJws = vi.fn(key.verifyJws)
+
+    await expect(decoded.verifyKb({ verifyJws, cnf: { kid: 'holder-key' }, nonce: 'nonce' })).resolves.toMatchObject({
+      signer: { method: 'custom', kid: 'holder-key', publicJwk: key.publicJwk },
+    })
+    expect(verifyJws.mock.calls[0][0]).toEqual({ method: 'custom', alg: 'EdDSA', kid: 'holder-key' })
+  })
+
   test('verify compares a cnf key of a type RFC 7638 has no thumbprint members for by all its members', async () => {
     const akpJwk = { kty: 'AKP', alg: 'ML-DSA-44', pub: 'bWwtZHNhLXB1YmxpYy1rZXk' }
     // The callbacks stand in for ML-DSA, which only the callback implements

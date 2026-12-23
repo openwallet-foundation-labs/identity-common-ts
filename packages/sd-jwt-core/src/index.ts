@@ -1113,6 +1113,8 @@ export class SdJwtGeneralJsonInstance<ExtendedPayload extends SdJwtPayload> {
 
     this.validateReservedFields(payload)
     this.validateDisclosureFrame(disclosureFrame as DisclosureFrame<Extensible> | undefined)
+    // Before they are packed, as `verify` validates the claims once disclosed
+    parseWithErrorHandling(zJwtPayload, payload, 'Unable to issue the SD-JWT, invalid claims', JoseValidationError)
 
     const hashAlg = this.userConfig.hashAlg ?? SdJwtInstance.defaultHashAlg
 

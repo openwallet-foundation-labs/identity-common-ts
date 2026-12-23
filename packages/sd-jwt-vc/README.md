@@ -23,15 +23,26 @@ yarn add @sd-jwt/sd-jwt-vc
 Here's a basic example of how to use this library:
 
 ```typescript
-import { digest, generateSalt } from '@owf/crypto';
-import type { SignJwsCallback, VerifyJwsCallback } from '@owf/jose';
+import { digest, ES256, generateSalt } from '@owf/crypto';
+import type { Jwk, SignJwsCallback, VerifyJwsCallback } from '@owf/jose';
 import type { DisclosureFrame } from '@sd-jwt/core';
 import { SdJwtVcInstance } from '@sd-jwt/sd-jwt-vc';
 
-// Signing and verification are `@owf/jose` callbacks. They sign or verify the signing input
-// with your key, and report the public JWK they used.
-declare const signJws: SignJwsCallback;
-declare const verifyJws: VerifyJwsCallback;
+// Bring your own crypto. The callbacks sign and verify the exact bytes the library computed, and
+// report the public key they used. The library builds the JWS from the signature they return.
+const { privateKey, publicKey } = await ES256.generateKeyPair();
+const publicJwk = publicKey as Jwk;
+const sign = await ES256.getSigner(privateKey);
+const verify = await ES256.getVerifier(publicKey);
+
+const signJws: SignJwsCallback = async (_signer, { signingInput }) => ({
+  signature: await sign(signingInput),
+  signerJwk: publicJwk,
+});
+
+// Resolve the key from `signer` (a jwk, x5c chain, did, ...) and decide whether it is trusted
+const verifyJws: VerifyJwsCallback = async (_signer, { signingInput, signature }) =>
+  (await verify(signingInput, signature)) ? { verified: true, signerJwk: publicJwk } : { verified: false };
 
 const sdjwt = new SdJwtVcInstance({
   signJws,
@@ -107,7 +118,7 @@ const { kb } = await sdjwt.verify(presentation, { keyBinding: { nonce: '1234' } 
 
 Pass a `decodedPayloadSchema` to validate and type the claims of a specific credential type: before they are issued, and once they are disclosed. A claim the schema requires can still be selectively disclosable; a presentation that does not disclose it is rejected.
 
-The schema does not decide what the rules of an SD-JWT VC check. The payload as it is signed is always validated with `zSdJwtVcPayload`, so `vct` is in the clear, and a presentation that discloses `iss`, `nbf`, `exp`, `cnf`, `vct`, `vct#integrity` or `status` is rejected. The status and the type metadata are looked up with the claims as `zSdJwtVcDecodedPayload` validates them, so a schema that does not describe `status` or `vct#integrity` does not turn those checks off. Compose the schema on `zSdJwtVcDecodedPayload` and make it `.loose()`, as below: the payload `verify` returns is what the schema returns, so a schema that is not loose returns only the claims it describes.
+The schema does not decide what the rules of an SD-JWT VC check. The payload as it is signed is always validated with `zSdJwtVcPayload`, so `vct` is in the clear, and a presentation that discloses `iss`, `nbf`, `exp`, `cnf`, `vct`, `vct#integrity`, `aka_vcts` or `status` is rejected. The status and the type metadata are looked up with the claims as `zSdJwtVcDecodedPayload` validates them, so a schema that does not describe `status` or `vct#integrity` does not turn those checks off. Compose the schema on `zSdJwtVcDecodedPayload` and make it `.loose()`, as below: the payload `verify` returns is what the schema returns, so a schema that is not loose returns only the claims it describes.
 
 ```typescript
 import { zSdJwtVcDecodedPayload } from '@sd-jwt/sd-jwt-vc';
@@ -121,7 +132,7 @@ const { payload } = await pid.verify(presentation); // payload.vct: 'urn:eudi:pi
 
 ### Status
 
-When a credential has a `status.status_list` claim, `verify` fetches the Status List Token from its `uri` with `status.fetchStatusList` (by default with `fetch`), verifies it and checks the status of the credential at `idx` with `status.validate`, which by default only accepts `0` (valid). A credential whose status is not valid is rejected with an `SdJwtError` with code `STATUS_INVALID` and `details` `{ uri, idx, status }`. A Status List Token that does not verify is rejected with a `StatusListError` with `details` `{ uri }`, and the error it was rejected for as `cause`: for a failed `iat`, `nbf` or `exp` check, a `JwtTimeClaimError` with the values that were compared. Pass `status: { disableValidation: true }` to `verify` to skip the check.
+When a credential has a `status.status_list` claim, `verify` fetches the Status List Token from its `uri` with `status.fetchStatusList` (by default with `fetch`), verifies it and checks the status of the credential at `idx` with `status.checkStatusValue`, which by default only accepts `0` (valid). A credential whose status is not valid is rejected with an `SdJwtError` with code `STATUS_INVALID` and `details` `{ uri, idx, status }`. A Status List Token that does not verify is rejected with a `StatusListError` with `details` `{ uri }`, and the error it was rejected for as `cause`: for a failed `iat`, `nbf` or `exp` check, a `JwtTimeClaimError` with the values that were compared. Pass `status: { disableValidation: true }` to `verify` to skip the check.
 
 The Status List Token is verified with `status.verifyJws`, which defaults to `verifyJws`, at the `currentDate` and with the `skewSeconds` the credential is verified with. Like any JWT `@owf/jose` verifies, its signer is established from its header (`x5c`, `trust_chain`, a DID `kid`, `jwk`, or else a `custom` signer with its `kid`), and a header that identifies the signer in more than one way is rejected. The `status` options narrow that for every Status List Token the instance verifies:
 

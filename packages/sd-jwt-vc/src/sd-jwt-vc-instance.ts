@@ -59,7 +59,7 @@ import type {
   StatusInvalidErrorDetails,
   StatusListFetchFailedErrorDetails,
   StatusListVerificationErrorDetails,
-  StatusValidatorContext,
+  StatusValueCheckContext,
 } from './sd-jwt-vc-config'
 import {
   type Claim,
@@ -287,7 +287,7 @@ export class SdJwtVcInstance<
    * @param context where the status was read from
    * @returns
    */
-  private async statusValidator(status: number, { uri, idx }: StatusValidatorContext): Promise<void> {
+  private async checkStatusValue(status: number, { uri, idx }: StatusValueCheckContext): Promise<void> {
     if (status !== StatusType.Valid) {
       const details: StatusInvalidErrorDetails = { uri, idx, status }
       throw new SdJwtError('Status is not valid', { details, code: 'STATUS_INVALID' })
@@ -407,7 +407,7 @@ export class SdJwtVcInstance<
         await this.verifyStatus(claims, options)
       } catch (e) {
         const error = ensureError(e)
-        // A failure that carries a code (e.g. STATUS_INVALID from the status validator) keeps it;
+        // A failure that carries a code (e.g. STATUS_INVALID from the status value check) keeps it;
         // problems with the status list itself are wrapped without one
         if (error instanceof SdJwtError && error.code) {
           addError(error.code, error.message, error)
@@ -464,8 +464,6 @@ export class SdJwtVcInstance<
 
   /**
    * Verifies the claims of an SD-JWT VC against its type metadata.
-   *
-   * Verify the SD-JWT VC first, as without `typeMetadata` this fetches the `vct` URL of the token it is given.
    *
    * @param encodedSdJwt The encoded SD-JWT VC or presentation.
    * @param typeMetadata The type metadata to verify against. Type metadata that extends other type metadata is
@@ -543,8 +541,6 @@ export class SdJwtVcInstance<
    * are not validated.
    *
    * It may return `undefined` if the fetcher returned an undefined value (instead of throwing an error).
-   *
-   * Verify the SD-JWT VC first, as this fetches the `vct` URL of the token it is given.
    *
    * @param encodedSdJwt
    * @param options - Verification options for the signature check, e.g. `allowedIssuerAlgorithms`
@@ -884,7 +880,7 @@ export class SdJwtVcInstance<
         const {
           verifyJws = this.userConfig.verifyJws,
           fetchStatusList: fetchStatusListJwt = this.statusListFetcher.bind(this),
-          validate: validateStatus = this.statusValidator.bind(this),
+          checkStatusValue = this.checkStatusValue.bind(this),
           maxDecompressedBytes,
           ...instanceStatusListJwtVerification
         } = this.userConfig.status ?? {}
@@ -910,7 +906,7 @@ export class SdJwtVcInstance<
         // Only the time options of the verification apply to the token: the others are about the credential
         const timeOptions = getJwtTimeValidationOptions(options)
         let statusListJwt: DecodeStatusListJwtResult | undefined
-        let verified: StatusValidatorContext['statusListJwt']
+        let verified: StatusValueCheckContext['statusListJwt']
         let status: number
         try {
           // Decoded for the claims a failed time check reports
@@ -939,7 +935,7 @@ export class SdJwtVcInstance<
         }
 
         // validate the status
-        await validateStatus(status, { uri, idx, statusListJwt: verified })
+        await checkStatusValue(status, { uri, idx, statusListJwt: verified })
       }
     }
   }

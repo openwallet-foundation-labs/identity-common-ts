@@ -184,6 +184,19 @@ describe('index', () => {
     ).rejects.toThrow('Reserved field name "_sd" is not allowed')
   })
 
+  test('issue rejects a selectively disclosable registered claim that verify would reject, compact and General JSON', async () => {
+    const { signJws, verifyJws, signer } = createTestKey()
+    const config = { signJws, verifyJws, signAlg: 'EdDSA', hasher: digest, saltGenerator: generateSalt }
+    const payload = { exp: 'tomorrow' }
+    const invalidExp = validationIssue(['exp'], 'invalid_type')
+
+    // @ts-expect-error the claims of the instance type exp as a number
+    await expect(new SdJwtInstance(config).issue(payload, { _sd: ['exp'] })).rejects.toEqual(invalidExp)
+    await expect(
+      new SdJwtGeneralJsonInstance<SdJwtPayload>(config).issue(payload, { _sd: ['exp'] }, { signatures: [{ signer }] })
+    ).rejects.toEqual(invalidExp)
+  })
+
   test.each(['_sd', '...'])('rejects disclosure resolving to reserved claim name %s', async (reservedClaimName) => {
     expect(() => new Disclosure(['salt', reservedClaimName, 'reserved'])).toThrow(
       `Reserved disclosure claim name "${reservedClaimName}" is not allowed`

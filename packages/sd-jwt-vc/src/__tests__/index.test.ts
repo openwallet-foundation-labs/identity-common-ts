@@ -508,10 +508,10 @@ describe('Revocation', () => {
     await expect(createInstance(128).verify(encodedSdjwt)).resolves.toBeDefined()
   })
 
-  test('Test with a custom status validator', async () => {
-    const statusValidator = vi.fn(async () => {})
+  test('Test with a custom status value check', async () => {
+    const checkStatusValue = vi.fn(async () => {})
     const { signJws, verifyJws } = createSignerVerifier()
-    const sdjwtWithValidator = new SdJwtVcInstance({
+    const sdjwtWithStatusValueCheck = new SdJwtVcInstance({
       signJws,
       signAlg: 'EdDSA',
       verifyJws,
@@ -521,7 +521,7 @@ describe('Revocation', () => {
       status: {
         fetchStatusList: () => Promise.resolve(statusListJwt),
         verifyJws: createTestKey(statusListKeyPair).verifyJws,
-        validate: statusValidator,
+        checkStatusValue,
       },
     })
 
@@ -531,8 +531,8 @@ describe('Revocation', () => {
       vct,
       status: { status_list: { uri: 'https://example.com/status-list', idx: 6 } },
     }
-    await sdjwtWithValidator.verify(await sdjwtWithValidator.issue(expectedPayload))
-    expect(statusValidator).toHaveBeenCalledWith(1, {
+    await sdjwtWithStatusValueCheck.verify(await sdjwtWithStatusValueCheck.issue(expectedPayload))
+    expect(checkStatusValue).toHaveBeenCalledWith(1, {
       uri: 'https://example.com/status-list',
       idx: 6,
       statusListJwt: {
@@ -562,8 +562,8 @@ describe('Revocation', () => {
     }
   })
 
-  test('safeVerify uses the error code from a custom status validator', async () => {
-    const sdjwtWithValidator = new SdJwtVcInstance({
+  test('safeVerify uses the error code from a custom status value check', async () => {
+    const sdjwtWithStatusValueCheck = new SdJwtVcInstance({
       signJws,
       signAlg: 'EdDSA',
       verifyJws,
@@ -573,7 +573,7 @@ describe('Revocation', () => {
       status: {
         fetchStatusList: () => Promise.resolve(statusListJwt),
         verifyJws: createTestKey(statusListKeyPair).verifyJws,
-        validate: async (status: number) => {
+        checkStatusValue: async (status: number) => {
           if (status !== 0)
             throw new SdJwtError('Credential has been revoked', { details: { status }, code: 'STATUS_INVALID' })
         },
@@ -588,8 +588,8 @@ describe('Revocation', () => {
         },
       },
     }
-    const encodedSdjwt = await sdjwtWithValidator.issue({ iat, iss, vct, ...claims })
-    const result = await sdjwtWithValidator.safeVerify(encodedSdjwt)
+    const encodedSdjwt = await sdjwtWithStatusValueCheck.issue({ iat, iss, vct, ...claims })
+    const result = await sdjwtWithStatusValueCheck.safeVerify(encodedSdjwt)
 
     expect(result.success).toBe(false)
     if (!result.success) {
