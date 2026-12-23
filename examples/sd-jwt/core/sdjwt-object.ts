@@ -3,18 +3,15 @@ import { SdJwtInstance } from '@sd-jwt/core'
 import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
 
 ;(async () => {
-  const { signer, verifier } = await createSignerVerifier()
+  const { signJws, verifyJws } = await createSignerVerifier()
 
   // Create SdJwt instance for use
   const sdjwt = new SdJwtInstance({
-    signer,
+    signJws,
     signAlg: ES256.alg,
-    verifier,
+    verifyJws,
     hasher: digest,
     saltGenerator: generateSalt,
-    kbSigner: signer,
-    kbSignAlg: ES256.alg,
-    kbVerifier: verifier,
   })
   // Issuer Define the claims object with the user's information
   const claims = {
@@ -39,14 +36,14 @@ import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
   console.log(sdJwtToken)
 
   // You can get the keys of the claims from the decoded SD JWT
-  const keys = await sdJwtToken.keys(digest)
+  const keys = await sdJwtToken.keys({ hasher: digest })
   console.log({ keys })
 
   // You can get the claims from the decoded SD JWT
-  const payloads = await sdJwtToken.getClaims(digest)
+  const payloads = await sdJwtToken.getClaims({ hasher: digest })
 
   // You can get the presentable keys from the decoded SD JWT
-  const presentableKeys = await sdJwtToken.presentableKeys(digest)
+  const presentableKeys = await sdJwtToken.presentableKeys({ hasher: digest })
 
   console.log({
     payloads: JSON.stringify(payloads, null, 2),

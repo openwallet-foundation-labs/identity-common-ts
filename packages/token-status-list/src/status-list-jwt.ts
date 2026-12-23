@@ -1,4 +1,4 @@
-import { base64url, type MarkOptional } from '@owf/identity-common'
+import { base64url, type MarkOptional, omitUndefined } from '@owf/identity-common'
 import {
   type DecodeJwtResult,
   decodeJwt,
@@ -60,12 +60,10 @@ export async function signStatusListJwt({
   header = {},
   ...options
 }: SignStatusListJwtOptions): Promise<SignJwtResult<typeof zStatusListJwtHeaderToSign, StatusListJwtPayloadSchema>> {
-  // A parameter the header leaves undefined does not remove the one the signer gives
-  const definedHeader = Object.fromEntries(Object.entries(header).filter(([, value]) => value !== undefined))
-
   return signJwt({
     ...options,
-    header: { ...jwsHeaderFromSigner(options.signer), typ: JWT_STATUS_LIST_TYPE, ...definedHeader },
+    // A parameter the header leaves undefined does not remove the one the signer gives
+    header: { ...jwsHeaderFromSigner(options.signer), typ: JWT_STATUS_LIST_TYPE, ...omitUndefined(header) },
     payload: {
       ...payload,
       status_list: {

@@ -15,7 +15,7 @@ pnpm tsx examples/sd-jwt/sd-jwt-vc/basic.ts
 | [`all.ts`](./core/all.ts) | Issue, present, and verify a comprehensive set of claims |
 | [`custom.ts`](./core/custom.ts) | Custom hasher and salt generator |
 | [`custom-header.ts`](./core/custom-header.ts) | Custom JWT header |
-| [`custom-verify.ts`](./core/custom-verify.ts) | Verifier that receives extra verification options |
+| [`custom-verify.ts`](./core/custom-verify.ts) | Verify callback that only accepts issuers from a trust list |
 | [`sdjwt-object.ts`](./core/sdjwt-object.ts) | Working with the decoded SD-JWT object |
 | [`decoy.ts`](./core/decoy.ts) | Adding decoy digests |
 | [`kb.ts`](./core/kb.ts) | Key binding |

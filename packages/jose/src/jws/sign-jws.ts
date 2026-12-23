@@ -7,13 +7,7 @@ import { hasOwn } from '../utils/object'
 import { assertCriticalHeaderParameters, isPayloadBase64UrlEncoded } from './critical-headers'
 import type { JwsSigner } from './signer'
 import { assertHeaderIdentifiesSigner } from './signer-header'
-import {
-  type FlattenedJws,
-  type GeneralJws,
-  type JwsUnprotectedHeader,
-  zJwsProtectedHeader,
-  zJwsUnprotectedHeader,
-} from './z-jws'
+import { type FlattenedJws, type JwsUnprotectedHeader, zJwsProtectedHeader, zJwsUnprotectedHeader } from './z-jws'
 
 /** The payload of a JWS. An object is serialized as JSON, a string is encoded as UTF-8. */
 export type JwsPayload = Record<string, unknown> | string | Uint8Array
@@ -37,6 +31,15 @@ export interface SignCompactJwsOptions {
    * @default false
    */
   detachPayload?: boolean
+
+  /**
+   * Whether to base64url encode the payload. With `false` the payload is a string that is already base64url encoded,
+   * which is signed as is, e.g. the `payload` of a JWS in JSON serialization to add a signature to (RFC 7515
+   * section 5.1). An unencoded payload (`b64` false) is never encoded.
+   *
+   * @default true
+   */
+  encodePayload?: boolean
 }
 
 export interface SignCompactJwsResult {
@@ -59,12 +62,12 @@ export interface SignFlattenedJwsOptions extends SignCompactJwsOptions {
 }
 
 export interface SignFlattenedJwsResult extends Omit<SignCompactJwsResult, 'compact'> {
-  /** The flattened JSON serialization. Without `payload` when `detachPayload` was set. */
-  jws: FlattenedJws
+  /** The flattened JSON serialization, with its protected header. Without `payload` when `detachPayload` was set. */
+  jws: FlattenedJws & { protected: string }
 }
 
 export interface SignGeneralJwsOptions
-  extends Pick<SignCompactJwsOptions, 'payload' | 'signJwsCallback' | 'detachPayload'> {
+  extends Pick<SignCompactJwsOptions, 'payload' | 'signJwsCallback' | 'detachPayload' | 'encodePayload'> {
   /** The signatures over the payload, each with its own headers and signer. All must agree on `b64`. */
   signatures: [GeneralJwsSignatureOptions, ...GeneralJwsSignatureOptions[]]
 }
@@ -75,8 +78,11 @@ export type GeneralJwsSignatureOptions = Pick<
 >
 
 export interface SignGeneralJwsResult {
-  /** The general JSON serialization. Without `payload` when `detachPayload` was set. */
-  jws: GeneralJws
+  /** The general JSON serialization, with a protected header per signature. Without `payload` when `detachPayload` was set. */
+  jws: {
+    payload?: string
+    signatures: Array<{ protected: string; header?: JwsUnprotectedHeader; signature: string }>
+  }
 
   /** The result of each signature, in the order of `signatures`. */
   signatures: Array<Omit<SignCompactJwsResult, 'compact'>>
@@ -91,9 +97,9 @@ export interface SignGeneralJwsResult {
  * @throws JoseInvalidArgumentError if the signer uses another algorithm than the header names, the
  *   header identifies another signer (a `kid`, `x5c`, `jwk` or `trust_chain` that is not the signer's, or
  *   one of another signer method), the
- *   callback does not return a base64url encoded signature, or the payload is unencoded, not detached,
- *   and contains a character RFC 7797 does not allow in a compact serialization: a '.', or anything
- *   outside printable ASCII.
+ *   callback does not return a base64url encoded signature, `encodePayload` is false and the payload is not a
+ *   base64url string, or the payload is unencoded, not detached, and contains a character RFC 7797 does not allow
+ *   in a compact serialization: a '.', or anything outside printable ASCII.
  */
 export async function signCompactJws(options: SignCompactJwsOptions): Promise<SignCompactJwsResult> {
   // A compact serialization has no unprotected header, whatever the options carry
@@ -166,6 +172,7 @@ export async function signGeneralJws(options: SignGeneralJwsOptions): Promise<Si
       await signJwsPart({
         ...signature,
         payload: options.payload,
+        encodePayload: options.encodePayload,
         signJwsCallback: options.signJwsCallback,
         serialization: 'json',
       })
@@ -245,17 +252,29 @@ async function signJwsPart(
     typeof jwtPayload?.iss === 'string' ? jwtPayload.iss : undefined
   )
 
-  const payload =
-    typeof options.payload === 'string'
-      ? stringToBytes(options.payload)
-      : options.payload instanceof Uint8Array
-        ? options.payload
-        : stringToBytes(JSON.stringify(options.payload))
-
   const isBase64UrlEncoded = isPayloadBase64UrlEncoded(protectedHeader)
 
+  let payload: Uint8Array
+  let encodedPayload: string
+  if (isBase64UrlEncoded && options.encodePayload === false) {
+    if (typeof options.payload !== 'string' || !zBase64Url.safeParse(options.payload).success) {
+      throw new JoseInvalidArgumentError(
+        `Unable to sign the JWS, with 'encodePayload' false the payload must be a base64url string.`
+      )
+    }
+    encodedPayload = options.payload
+    payload = base64url.decode(encodedPayload)
+  } else {
+    payload =
+      typeof options.payload === 'string'
+        ? stringToBytes(options.payload)
+        : options.payload instanceof Uint8Array
+          ? options.payload
+          : stringToBytes(JSON.stringify(options.payload))
+    encodedPayload = isBase64UrlEncoded ? base64url.encode(payload) : decodeUnencodedPayload(payload)
+  }
+
   const encodedProtectedHeader = encodeBase64UrlJson(protectedHeader)
-  const encodedPayload = isBase64UrlEncoded ? base64url.encode(payload) : decodeUnencodedPayload(payload)
   const signingInput = `${encodedProtectedHeader}.${encodedPayload}`
 
   // RFC 7797 section 5.2

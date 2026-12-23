@@ -1,19 +1,6 @@
-import Crypto from 'node:crypto'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { GeneralJson } from '..'
-import type { Signer, Verifier } from '../types'
-
-const createSignerVerifier = () => {
-  const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-  const signer: Signer = async (data: string) => {
-    const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-    return Buffer.from(sig).toString('base64url')
-  }
-  const verifier: Verifier = async (data: string, sig: string) => {
-    return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-  }
-  return { signer, verifier }
-}
+import { createTestKey } from './helpers/keys'
 
 describe('GeneralJson', () => {
   test('fromEncode', () => {
@@ -160,7 +147,7 @@ describe('GeneralJson', () => {
   })
 
   test('add signature', async () => {
-    const { signer } = createSignerVerifier()
+    const { signJws } = createTestKey()
 
     const generalJson = {
       payload:
@@ -185,12 +172,30 @@ describe('GeneralJson', () => {
     const result = GeneralJson.fromSerialized(generalJson)
     expect(result).toBeDefined()
 
-    await result.addSignature({ alg: 'ES256', typ: 'sd+jwt', kid: 'key-1' }, signer, 'key-1')
+    // A custom signer, so that the protected header only carries the parameters given here
+    await result.addSignature({
+      protectedHeader: { alg: 'ES256', typ: 'sd+jwt', kid: 'key-1' },
+      signJws,
+      signer: { method: 'custom', alg: 'ES256' },
+      kid: 'key-1',
+    })
     const resultJson = result.toJson()
 
     expect(resultJson.signatures.length).toEqual(2)
     expect(resultJson.signatures[1].header.kid).toEqual('key-1')
     expect(resultJson.signatures[1].signature).toBeDefined()
     expect(resultJson.signatures[1].protected).toEqual('eyJhbGciOiJFUzI1NiIsInR5cCI6InNkK2p3dCIsImtpZCI6ImtleS0xIn0')
+  })
+
+  test('addSignature signs the payload as it is stored, also when it is not canonical base64url (RFC 7515 section 5.1)', async () => {
+    const signJws = vi.fn(createTestKey().signJws)
+    // '{"iss":"https://issuer.example"}', with the unused bits of the last character set: canonical, it ends in '0'
+    const payload = 'eyJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIn1'
+    const generalJson = new GeneralJson({ payload, disclosures: [], signatures: [] })
+
+    await generalJson.addSignature({ protectedHeader: {}, signJws, signer: { method: 'custom', alg: 'EdDSA' } })
+
+    expect(generalJson.payload).toBe(payload)
+    expect(signJws.mock.calls[0][1].signingInput).toBe(`${generalJson.signatures[0].protected}.${payload}`)
   })
 })

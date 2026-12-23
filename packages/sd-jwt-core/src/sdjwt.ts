@@ -1,4 +1,7 @@
-import { createHashMapping, getSdAlgAndPayload, unpack } from './decode'
+import { type BaseSchema, parseWithErrorHandling, prefixIssuePaths } from '@owf/identity-common'
+import { JoseValidationError } from '@owf/jose'
+import type z from 'zod'
+import { createHashMapping, type DecodeJwtOptions, getSdAlgAndPayload, splitSdJwt, unpack } from './decode'
 import { createDecoy } from './decoy'
 import { Jwt } from './jwt'
 import { KbJwt } from './kbjwt'
@@ -6,10 +9,7 @@ import { transformPresentationFrame } from './present'
 import {
   type DisclosureFrame,
   encodePathSegment,
-  type Hasher,
   type HasherAndAlg,
-  type KbJwtHeader,
-  type KbJwtPayload,
   type PresentationFrame,
   type SaltGenerator,
   SD_DECOY,
@@ -17,8 +17,10 @@ import {
   SD_LIST_KEY,
   SD_SEPARATOR,
   type SdJwtCompact,
+  type SdJwtHashOptions,
 } from './types'
 import { Disclosure, SdJwtError } from './utils'
+import { type DisclosedPayload, zSdJwtHeader, zSdJwtPayload } from './z-sd-jwt'
 
 const createDisclosureSalt = async (saltGenerator: SaltGenerator, seenSalts: Set<string>) => {
   const salt = await saltGenerator(16)
@@ -39,63 +41,72 @@ const addDisclosureDigest = (digest: string, seenDigests: Set<string>) => {
   seenDigests.add(digest)
 }
 
-export type SdJwtData<
-  Header extends Record<string, unknown>,
-  Payload extends Record<string, unknown>,
-  KbHeader extends KbJwtHeader = KbJwtHeader,
-  KbPayload extends KbJwtPayload = KbJwtPayload,
-> = {
-  jwt?: Jwt<Header, Payload>
+export type SdJwtData<HeaderSchema extends BaseSchema, PayloadSchema extends BaseSchema> = {
+  jwt?: Jwt<HeaderSchema, PayloadSchema>
   disclosures?: Array<Disclosure>
-  kbJwt?: KbJwt<KbHeader, KbPayload>
+  kbJwt?: KbJwt
 }
 
-export class SdJwt<
-  Header extends Record<string, unknown> = Record<string, unknown>,
-  Payload extends Record<string, unknown> = Record<string, unknown>,
-  KbHeader extends KbJwtHeader = KbJwtHeader,
-  KbPayload extends KbJwtPayload = KbJwtPayload,
-> {
-  public jwt?: Jwt<Header, Payload>
-  public disclosures?: Array<Disclosure>
-  public kbJwt?: KbJwt<KbHeader, KbPayload>
+export interface DecodeSdJwtOptions<
+  HeaderSchema extends BaseSchema = typeof zSdJwtHeader,
+  PayloadSchema extends BaseSchema = typeof zSdJwtPayload,
+> extends SdJwtHashOptions {
+  /**
+   * Schema the header of the issuer-signed JWT is validated with, and typed from. `zSdJwtHeader` is
+   * always applied as well.
+   *
+   * @default zSdJwtHeader
+   */
+  headerSchema?: HeaderSchema
 
-  constructor(data?: SdJwtData<Header, Payload, KbHeader, KbPayload>) {
+  /**
+   * Schema the payload of the issuer-signed JWT is validated with, and typed from — as it is signed,
+   * with digests in place of the selectively disclosable claims. `zSdJwtPayload` is always applied as
+   * well.
+   *
+   * @default zSdJwtPayload
+   */
+  payloadSchema?: PayloadSchema
+}
+
+/**
+ * An SD-JWT: the issuer-signed JWT, the disclosures, and the key binding JWT when it is a presentation
+ * with key binding. The issuer-signed JWT is typed from the schemas it is decoded with.
+ */
+export class SdJwt<
+  HeaderSchema extends BaseSchema = typeof zSdJwtHeader,
+  PayloadSchema extends BaseSchema = typeof zSdJwtPayload,
+> {
+  public jwt?: Jwt<HeaderSchema, PayloadSchema>
+  public disclosures?: Array<Disclosure>
+  public kbJwt?: KbJwt
+
+  constructor(data?: SdJwtData<HeaderSchema, PayloadSchema>) {
     this.jwt = data?.jwt
     this.disclosures = data?.disclosures
     this.kbJwt = data?.kbJwt
   }
 
   public static async decodeSdJwt<
-    Header extends Record<string, unknown> = Record<string, unknown>,
-    Payload extends Record<string, unknown> = Record<string, unknown>,
-    KbHeader extends KbJwtHeader = KbJwtHeader,
-    KbPayload extends KbJwtPayload = KbJwtPayload,
+    HeaderSchema extends BaseSchema = typeof zSdJwtHeader,
+    PayloadSchema extends BaseSchema = typeof zSdJwtPayload,
   >(
     sdjwt: SdJwtCompact,
-    hasher: Hasher
+    options: DecodeSdJwtOptions<HeaderSchema, PayloadSchema>
   ): Promise<{
-    jwt: Jwt<Header, Payload>
+    jwt: Jwt<HeaderSchema, PayloadSchema>
     disclosures: Array<Disclosure>
-    kbJwt?: KbJwt<KbHeader, KbPayload>
+    kbJwt?: KbJwt
   }> {
-    const [encodedJwt, ...encodedDisclosures] = sdjwt.split(SD_SEPARATOR)
-    if (encodedDisclosures.length === 0) {
-      throw new SdJwtError('Invalid SD-JWT: missing SD-JWT separator')
-    }
-    const jwt = Jwt.fromEncode<Header, Payload>(encodedJwt)
+    const { jwt: encodedJwt, disclosures: encodedDisclosures, kbJwt: encodedKeyBindingJwt } = splitSdJwt(sdjwt)
 
-    if (!jwt.payload) {
-      throw new Error('Payload is undefined on the JWT. Invalid state reached')
-    }
+    const jwt = SdJwt.extractJwtFromParts(encodedJwt, options)
+    const kbJwt = encodedKeyBindingJwt ? SdJwt.decodeKbJwt(encodedKeyBindingJwt) : undefined
 
-    const encodedKeyBindingJwt = encodedDisclosures.pop()
-    const kbJwt = encodedKeyBindingJwt ? KbJwt.fromKbEncode<KbHeader, KbPayload>(encodedKeyBindingJwt) : undefined
-
-    const { _sd_alg } = getSdAlgAndPayload(jwt.payload)
+    const { _sd_alg } = getSdAlgAndPayload(jwt.payload as Record<string, unknown>, options)
 
     const disclosures = await Promise.all(
-      encodedDisclosures.map((ed) => Disclosure.fromEncode(ed, { alg: _sd_alg, hasher }))
+      encodedDisclosures.map((ed) => Disclosure.fromEncode(ed, { alg: _sd_alg, hasher: options.hasher }))
     )
 
     return {
@@ -105,38 +116,79 @@ export class SdJwt<
     }
   }
 
-  public static async extractJwt<
-    Header extends Record<string, unknown> = Record<string, unknown>,
-    Payload extends Record<string, unknown> = Record<string, unknown>,
-  >(encodedSdJwt: SdJwtCompact): Promise<Jwt<Header, Payload>> {
-    const [encodedJwt, ..._encodedDisclosures] = encodedSdJwt.split(SD_SEPARATOR)
+  /** Decodes the key binding JWT, with its issues under `kbJwt` to tell them from those of the issuer-signed JWT. */
+  private static decodeKbJwt(encodedKbJwt: string): KbJwt {
+    try {
+      return KbJwt.fromKbEncode(encodedKbJwt)
+    } catch (error) {
+      if (!(error instanceof JoseValidationError)) throw error
+      throw new JoseValidationError('Invalid Key Binding JWT', { issues: prefixIssuePaths('kbJwt', error.issues) })
+    }
+  }
 
-    return Jwt.fromEncode(encodedJwt)
+  /**
+   * Decodes the issuer-signed JWT, validating it with the schemas passed and — when those are not the
+   * SD-JWT schemas themselves — with `zSdJwtHeader` and `zSdJwtPayload`, so that a schema describing a
+   * profile cannot leave the rules of an SD-JWT unchecked.
+   */
+  private static extractJwtFromParts<HeaderSchema extends BaseSchema, PayloadSchema extends BaseSchema>(
+    encodedJwt: string,
+    options?: DecodeJwtOptions<HeaderSchema, PayloadSchema>
+  ): Jwt<HeaderSchema, PayloadSchema> {
+    const jwt = Jwt.fromEncode(encodedJwt, {
+      headerSchema: options?.headerSchema ?? (zSdJwtHeader as BaseSchema as HeaderSchema),
+      payloadSchema: options?.payloadSchema ?? (zSdJwtPayload as BaseSchema as PayloadSchema),
+    })
+
+    if (options?.headerSchema && (options.headerSchema as BaseSchema) !== zSdJwtHeader) {
+      parseWithErrorHandling(zSdJwtHeader, jwt.header, 'Invalid SD-JWT header', JoseValidationError)
+    }
+    if (options?.payloadSchema && (options.payloadSchema as BaseSchema) !== zSdJwtPayload) {
+      parseWithErrorHandling(zSdJwtPayload, jwt.payload, 'Invalid SD-JWT payload', JoseValidationError)
+    }
+
+    return jwt
+  }
+
+  public static async extractJwt<
+    HeaderSchema extends BaseSchema = typeof zSdJwtHeader,
+    PayloadSchema extends BaseSchema = typeof zSdJwtPayload,
+  >(
+    encodedSdJwt: SdJwtCompact,
+    options?: DecodeJwtOptions<HeaderSchema, PayloadSchema>
+  ): Promise<Jwt<HeaderSchema, PayloadSchema>> {
+    const { jwt } = splitSdJwt(encodedSdJwt)
+    return SdJwt.extractJwtFromParts(jwt, options)
   }
 
   public static async fromEncode<
-    Header extends Record<string, unknown> = Record<string, unknown>,
-    Payload extends Record<string, unknown> = Record<string, unknown>,
-    KbHeader extends KbJwtHeader = KbJwtHeader,
-    KbPayload extends KbJwtPayload = KbJwtPayload,
-  >(encodedSdJwt: SdJwtCompact, hasher: Hasher): Promise<SdJwt<Header, Payload, KbHeader, KbPayload>> {
-    const { jwt, disclosures, kbJwt } = await SdJwt.decodeSdJwt<Header, Payload, KbHeader, KbPayload>(
-      encodedSdJwt,
-      hasher
-    )
+    HeaderSchema extends BaseSchema = typeof zSdJwtHeader,
+    PayloadSchema extends BaseSchema = typeof zSdJwtPayload,
+  >(
+    encodedSdJwt: SdJwtCompact,
+    options: DecodeSdJwtOptions<HeaderSchema, PayloadSchema>
+  ): Promise<SdJwt<HeaderSchema, PayloadSchema>> {
+    const { jwt, disclosures, kbJwt } = await SdJwt.decodeSdJwt(encodedSdJwt, options)
 
-    return new SdJwt<Header, Payload, KbHeader, KbPayload>({
+    return new SdJwt<HeaderSchema, PayloadSchema>({
       jwt,
       disclosures,
       kbJwt,
     })
   }
 
+  private get rawPayload(): Record<string, unknown> {
+    if (!this.jwt?.payload || !this.disclosures) {
+      throw new SdJwtError('Invalid sd-jwt: jwt or disclosures is missing')
+    }
+    return this.jwt.payload as Record<string, unknown>
+  }
+
   public async present<T extends Record<string, unknown>>(
     presentFrame: PresentationFrame<T> | undefined,
-    hasher: Hasher
+    options: SdJwtHashOptions
   ): Promise<SdJwtCompact> {
-    const disclosures = await this.getPresentDisclosures(presentFrame, hasher)
+    const disclosures = await this.getPresentDisclosures(presentFrame, options)
     const presentSdJwt = new SdJwt({
       jwt: this.jwt,
       disclosures,
@@ -147,19 +199,17 @@ export class SdJwt<
 
   public async getPresentDisclosures<T extends Record<string, unknown>>(
     presentFrame: PresentationFrame<T> | undefined,
-    hasher: Hasher
+    options: SdJwtHashOptions
   ): Promise<Disclosure<unknown>[]> {
-    if (!this.jwt?.payload || !this.disclosures) {
-      throw new SdJwtError('Invalid sd-jwt: jwt or disclosures is missing')
-    }
-    const { _sd_alg: alg } = getSdAlgAndPayload(this.jwt.payload)
-    const hash = { alg, hasher }
-    const hashmap = await createHashMapping(this.disclosures, hash)
-    const { disclosureKeymap } = await unpack(this.jwt.payload, this.disclosures, hasher)
+    const payload = this.rawPayload
+    const disclosures = this.disclosures ?? []
+    const { _sd_alg: alg } = getSdAlgAndPayload(payload, options)
+    const hash = { alg, hasher: options.hasher }
+    const hashmap = await createHashMapping(disclosures, hash)
+    const { disclosureKeymap } = await unpack(payload, disclosures, options)
 
-    const keys = presentFrame ? transformPresentationFrame(presentFrame) : await this.presentableKeys(hasher)
-    const disclosures = keys.map((k) => hashmap[disclosureKeymap[k]]).filter((d) => d !== undefined)
-    return disclosures
+    const keys = presentFrame ? transformPresentationFrame(presentFrame) : await this.presentableKeys(options)
+    return keys.map((k) => hashmap[disclosureKeymap[k]]).filter((d) => d !== undefined)
   }
 
   public encodeSdJwt(): SdJwtCompact {
@@ -181,23 +231,21 @@ export class SdJwt<
     return data.join(SD_SEPARATOR)
   }
 
-  public async keys(hasher: Hasher): Promise<string[]> {
-    return listKeys(await this.getClaims(hasher)).sort()
+  public async keys(options: SdJwtHashOptions): Promise<string[]> {
+    return listKeys(await this.getClaims<Record<string, unknown>>(options)).sort()
   }
 
-  public async presentableKeys(hasher: Hasher): Promise<string[]> {
-    if (!this.jwt?.payload || !this.disclosures) {
-      throw new SdJwtError('Invalid sd-jwt: jwt or disclosures is missing')
-    }
-    const { disclosureKeymap } = await unpack(this.jwt?.payload, this.disclosures, hasher)
+  public async presentableKeys(options: SdJwtHashOptions): Promise<string[]> {
+    const { disclosureKeymap } = await unpack(this.rawPayload, this.disclosures ?? [], options)
     return Object.keys(disclosureKeymap).sort()
   }
 
-  public async getClaims<T = Payload>(hasher: Hasher): Promise<T> {
-    if (!this.jwt?.payload || !this.disclosures) {
-      throw new SdJwtError('Invalid sd-jwt: jwt or disclosures is missing')
-    }
-    const { unpackedObj } = await unpack(this.jwt.payload, this.disclosures, hasher)
+  /**
+   * The claims of the SD-JWT once the disclosures are processed, typed from the payload schema of the
+   * issuer-signed JWT.
+   */
+  public async getClaims<T = DisclosedPayload<z.infer<PayloadSchema>>>(options: SdJwtHashOptions): Promise<T> {
+    const { unpackedObj } = await unpack(this.rawPayload, this.disclosures ?? [], options)
     return unpackedObj as T
   }
 }

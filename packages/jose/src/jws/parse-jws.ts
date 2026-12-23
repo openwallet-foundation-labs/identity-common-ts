@@ -46,9 +46,10 @@ export interface ParseJwsOptions<
 
   /**
    * The critical header parameters the caller understands, see {@link assertCriticalHeaderParameters}.
-   * Include `b64` to accept an unencoded payload (RFC 7797).
+   * Include `b64` to accept an unencoded payload (RFC 7797). `'any'` accepts every parameter `crit` lists, to decode
+   * a JWS whose `crit` is checked when it is verified. `crit` itself is still validated.
    */
-  understoodCriticalParameters?: ReadonlyArray<string>
+  understoodCriticalParameters?: ReadonlyArray<string> | 'any'
 }
 
 export interface ParsedJws<
@@ -265,7 +266,8 @@ export function parseJws<
   assertCriticalHeaderParameters({
     protectedHeader: registeredHeader,
     unprotectedHeader: parts.unprotectedHeader,
-    understoodCriticalParameters: options.understoodCriticalParameters,
+    understoodCriticalParameters:
+      options.understoodCriticalParameters === 'any' ? registeredHeader.crit : options.understoodCriticalParameters,
   })
 
   const isBase64UrlEncoded = isPayloadBase64UrlEncoded(registeredHeader)

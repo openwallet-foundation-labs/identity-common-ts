@@ -1,45 +1,32 @@
 import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
 import { base64url } from '@owf/identity-common'
-import { decodeStatusListJwt, JoseValidationError, StatusList, StatusListError } from '@owf/token-status-list'
-import {
-  type DisclosureFrame,
-  JwtTimeClaimError,
-  SdJwtError,
-  SdJwtInstance,
-  type Signer,
-  type Verifier,
-} from '@sd-jwt/core'
+import { JoseValidationError } from '@owf/jose'
+import { decodeStatusListJwt, StatusList, StatusListError, signStatusListJwt } from '@owf/token-status-list'
+import { type DisclosureFrame, JwtTimeClaimError, SdJwtError, SdJwtInstance } from '@sd-jwt/core'
 import { SignJWT } from 'jose'
 import { describe, expect, test, vi } from 'vitest'
+import z from 'zod'
 import { SdJwtVcInstance } from '..'
 import type { SdJwtVcPayload } from '../sd-jwt-vc-payload'
+import { createTestKey } from './helpers/keys'
 
 const iss = 'ExampleIssuer'
 const vct = 'ExampleCredentialType'
 const iat = Math.floor(Date.now() / 1000)
 
-const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
+const issuerKeyPair = Crypto.generateKeyPairSync('ed25519')
+const { privateKey } = issuerKeyPair
 
 //create a separate keypair for the status list
-const { privateKey: statusListPrivateKey, publicKey: statusListPublicKey } = Crypto.generateKeyPairSync('ed25519')
+const statusListKeyPair = Crypto.generateKeyPairSync('ed25519')
+const statusListPrivateKey = statusListKeyPair.privateKey
 
 //TODO: to simulate a hosted status list, use the same approach as in vct.test.ts
 
 const createSignerVerifier = () => {
-  const signer: Signer = async (data: string) => {
-    const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-    return Buffer.from(sig).toString('base64url')
-  }
-  const verifier: Verifier = async (data: string, sig: string) => {
-    return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-  }
-  return { signer, verifier }
-}
-
-// A plain SD-JWT issuer does not apply the SD-JWT VC rules, so it can make a protected claim disclosable
-class PlainSdJwtVcIssuer extends SdJwtInstance<SdJwtVcPayload> {
-  protected type = 'dc+sd-jwt'
+  const { signJws, verifyJws } = createTestKey(issuerKeyPair)
+  return { signJws, verifyJws }
 }
 
 const signStatusList = (
@@ -55,19 +42,24 @@ const signStatusList = (
     .setProtectedHeader({ alg: 'EdDSA', typ })
     .sign(key)
 
-const statusListJWT = await signStatusList(statusListPrivateKey, new StatusList([0, 1, 0, 0, 0, 0, 1, 1], 1), {
+const statusListJwt = await signStatusList(statusListPrivateKey, new StatusList([0, 1, 0, 0, 0, 0, 1, 1], 1), {
   iss: 'https://example.com',
   sub: 'https://example.com/status-list',
   iat,
 })
 
+/** A plain SD-JWT issuer with the `typ` of an SD-JWT VC: it does not apply the SD-JWT VC rules on what may be disclosed. */
+class SdJwtVcIssuer extends SdJwtInstance {
+  protected type = 'dc+sd-jwt'
+}
+
 describe('App', () => {
   test('Example', async () => {
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createSignerVerifier()
     const sdjwt = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
@@ -86,11 +78,11 @@ describe('App', () => {
   })
 
   test('rejects a disclosure frame that makes vct#integrity selectively disclosable', async () => {
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createSignerVerifier()
     const sdjwt = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
@@ -106,20 +98,20 @@ describe('App', () => {
     ['nbf', iat],
     ['exp', iat + 3600],
     ['cnf', { jwk: { kty: 'OKP', crv: 'Ed25519', x: 'x' } }],
-    ['vct', vct],
     ['vct#integrity', 'sha256-example'],
     ['aka_vcts', ['urn:example:other-type']],
   ])('rejects a credential in which %s was selectively disclosed', async (claim, value) => {
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createSignerVerifier()
     const config = {
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256' as const,
       saltGenerator: generateSalt,
     }
-    const issuer = new PlainSdJwtVcIssuer(config)
+    // A plain SD-JWT issuer does not apply the SD-JWT VC rule, so it can make a protected claim disclosable
+    const issuer = new SdJwtVcIssuer(config)
     const sdjwt = new SdJwtVcInstance(config)
     const payload: SdJwtVcPayload = { iat, iss, vct, [claim]: value, nested: { [claim]: value } }
 
@@ -140,19 +132,79 @@ describe('App', () => {
     expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_SD_JWT'])
   })
 
-  test('rejects a credential in which status was selectively disclosed', async () => {
-    const { signer, verifier } = createSignerVerifier()
-    const statusListFetcher = vi.fn(async () => statusListJWT)
-    const config = {
-      signer,
+  test('rejects a credential in which vct was selectively disclosed, as its issuer-signed payload has no vct', async () => {
+    const { signJws, verifyJws } = createSignerVerifier()
+    const config = { signJws, signAlg: 'EdDSA', verifyJws, hasher: digest, saltGenerator: generateSalt }
+    const issuer = new SdJwtVcIssuer(config)
+    const sdjwt = new SdJwtVcInstance(config)
+    const credential = await issuer.issue({ iat, iss, vct }, { _sd: ['vct'] })
+
+    await expect(sdjwt.verify(credential)).rejects.toThrow(JoseValidationError)
+    const result = await sdjwt.safeVerify(credential)
+    expect(result.success).toBe(false)
+    expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_FORMAT'])
+  })
+
+  test('rejects an empty vct', async () => {
+    const { signJws, verifyJws } = createSignerVerifier()
+    const config = { signJws, signAlg: 'EdDSA', verifyJws, hasher: digest, saltGenerator: generateSalt }
+
+    await expect(new SdJwtVcInstance(config).issue({ iat, iss, vct: '' })).rejects.toMatchObject({
+      details: [expect.objectContaining({ code: 'too_small', path: ['vct'] })],
+    })
+  })
+
+  test('accepts a status of another mechanism than a status list, and validates a status_list (SD-JWT VC draft 28 Section 2.2.2.3)', async () => {
+    const { signJws, verifyJws } = createSignerVerifier()
+    const sdjwt = new SdJwtVcInstance({
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+    })
+
+    const credential = await sdjwt.issue({ iat, iss, vct, status: { other_mechanism: { id: 1 } } })
+    await expect(sdjwt.verify(credential)).resolves.toMatchObject({
+      payload: { status: { other_mechanism: { id: 1 } } },
+    })
+    await expect(
+      sdjwt.issue({ iat, iss, vct, status: { status_list: { idx: -1, uri: 'https://example.com/status-list' } } })
+    ).rejects.toMatchObject({ details: [expect.objectContaining({ path: ['status', 'status_list', 'idx'] })] })
+  })
+
+  test('a narrower header schema does not accept a credential whose typ is not that of an SD-JWT VC', async () => {
+    const { signJws, verifyJws } = createSignerVerifier()
+    const config = { signJws, signAlg: 'EdDSA', verifyJws, hasher: digest, saltGenerator: generateSalt }
+    class JwtIssuer extends SdJwtInstance {
+      protected type = 'JWT'
+    }
+    const credential = await new JwtIssuer(config).issue({ iat, iss, vct })
+    const sdjwt = new SdJwtVcInstance({
+      ...config,
+      headerSchema: z.object({ alg: z.string(), typ: z.string() }).loose(),
+    })
+
+    await expect(sdjwt.verify(credential)).rejects.toEqual(
+      expect.objectContaining({ issues: expect.arrayContaining([expect.objectContaining({ code: 'invalid_typ' })]) })
+    )
+    const result = await sdjwt.safeVerify(credential)
+    expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_FORMAT'])
+  })
+
+  test('rejects a credential in which status was selectively disclosed', async () => {
+    const { signJws, verifyJws } = createSignerVerifier()
+    const statusListFetcher = vi.fn(async () => statusListJwt)
+    const config = {
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256' as const,
       saltGenerator: generateSalt,
-      statusListFetcher,
+      status: { fetchStatusList: statusListFetcher },
     }
-    const issuer = new PlainSdJwtVcIssuer(config)
+    const issuer = new SdJwtVcIssuer(config)
     const sdjwt = new SdJwtVcInstance(config)
     const status = { status_list: { idx: 0, uri: 'https://example.com/status-list' } }
     const payload: SdJwtVcPayload = { iat, iss, vct, status }
@@ -174,18 +226,18 @@ describe('App', () => {
     ['cnf', { cnf: { keys: { _sd: [0] } } }],
     ['aka_vcts', { aka_vcts: { _sd: [0] } }],
   ])('rejects a credential in which a part of %s is selectively disclosable', async (claim, frame) => {
-    const { signer, verifier } = createSignerVerifier()
-    const statusListFetcher = vi.fn(async () => statusListJWT)
+    const { signJws, verifyJws } = createSignerVerifier()
+    const statusListFetcher = vi.fn(async () => statusListJwt)
     const config = {
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256' as const,
       saltGenerator: generateSalt,
-      statusListFetcher,
+      status: { fetchStatusList: statusListFetcher },
     }
-    const issuer = new PlainSdJwtVcIssuer(config)
+    const issuer = new SdJwtVcIssuer(config)
     const sdjwt = new SdJwtVcInstance(config)
     const jwk = { kty: 'OKP', crv: 'Ed25519', x: 'x' }
     const payload: SdJwtVcPayload = {
@@ -213,7 +265,7 @@ describe('App', () => {
     }
 
     // Also reported when the signature does not verify, from the issuer-signed claims alone
-    const rejecting = new SdJwtVcInstance({ ...config, verifier: async () => false })
+    const rejecting = new SdJwtVcInstance({ ...config, verifyJws: () => ({ verified: false as const }) })
     const failed = await rejecting.safeVerify(credential)
     expect(failed.errors?.map((e) => e.message)).toContain(
       `Protected claims must not have selectively disclosable parts: ${claim}`
@@ -228,14 +280,15 @@ describe('App', () => {
   test.each([['statuslist+jwt'], ['vc+sd-jwt'], ['JWT'], [undefined]])(
     'rejects a JWT of the issuer with the typ %s, as it is no SD-JWT VC',
     async (typ) => {
-      const { signer, verifier } = createSignerVerifier()
-      const issuer = new SdJwtVcInstance({ signer, signAlg: 'EdDSA', hasher: digest, saltGenerator: generateSalt })
-      const statusListFetcher = vi.fn(async () => statusListJWT)
+      const { signJws, verifyJws } = createSignerVerifier()
+      // An SD-JWT VC issuer refuses these headers, a plain SD-JWT issuer does not
+      const issuer = new SdJwtVcIssuer({ signJws, signAlg: 'EdDSA', hasher: digest, saltGenerator: generateSalt })
+      const statusListFetcher = vi.fn(async () => statusListJwt)
       const vctFetcher = vi.fn(async () => undefined)
       const sdjwt = new SdJwtVcInstance({
-        verifier,
+        verifyJws,
         hasher: digest,
-        statusListFetcher,
+        status: { fetchStatusList: statusListFetcher },
         loadTypeMetadataFormat: true,
         vctFetcher,
       })
@@ -245,13 +298,11 @@ describe('App', () => {
         { header: { typ } }
       )
 
-      await expect(sdjwt.verify(credential)).rejects.toMatchObject({
-        code: 'INVALID_SD_JWT',
-        message: `Invalid typ header '${typ}': it must be 'dc+sd-jwt'`,
-      })
+      const invalidTyp = { issues: [expect.objectContaining({ code: 'invalid_typ', path: ['typ'] })] }
+      await expect(sdjwt.verify(credential)).rejects.toMatchObject(invalidTyp)
       const result = await sdjwt.safeVerify(credential)
-      expect(result.success ? [] : result.errors.map((e) => e.code)).toEqual(['INVALID_SD_JWT'])
-      await expect(sdjwt.getVct(credential)).rejects.toThrowError('Invalid typ header')
+      expect(result.success ? [] : result.errors.map((e) => e.code)).toEqual(['INVALID_JWT_FORMAT'])
+      await expect(sdjwt.getVct(credential)).rejects.toMatchObject(invalidTyp)
       expect(statusListFetcher).not.toHaveBeenCalled()
       expect(vctFetcher).not.toHaveBeenCalled()
     }
@@ -259,9 +310,9 @@ describe('App', () => {
 
   // SD-JWT VC draft 23, Section 2.2.1: the issuer MUST include the typ header
   test('refuses to issue without the typ header', async () => {
-    const { signer } = createSignerVerifier()
+    const { signJws } = createSignerVerifier()
     const issuer = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
       hasher: digest,
       saltGenerator: generateSalt,
@@ -275,10 +326,11 @@ describe('App', () => {
 
   // RFC 7515 Section 4.1.9: the typ may carry the application/ prefix, and media types are case-insensitive
   test.each([['application/dc+sd-jwt'], ['DC+SD-JWT']])('accepts the typ %s', async (typ) => {
-    const { signer, verifier } = createSignerVerifier()
-    const issuer = new SdJwtVcInstance({ signer, signAlg: 'EdDSA', hasher: digest, saltGenerator: generateSalt })
-    const sdjwt = new SdJwtVcInstance({ verifier, hasher: digest })
-    const credential = await issuer.issue({ iat, iss, vct }, undefined, { header: { typ } })
+    const { signJws, verifyJws } = createSignerVerifier()
+    const issuer = new SdJwtVcInstance({ signJws, signAlg: 'EdDSA', hasher: digest, saltGenerator: generateSalt })
+    const sdjwt = new SdJwtVcInstance({ verifyJws, hasher: digest })
+    // The header is typed with the typ as the schema expects it, not in the other forms it accepts
+    const credential = await issuer.issue({ iat, iss, vct }, undefined, { header: { typ: typ as 'dc+sd-jwt' } })
 
     await expect(sdjwt.verify(credential)).resolves.toMatchObject({ header: { typ } })
     await expect(sdjwt.safeVerify(credential)).resolves.toMatchObject({ success: true })
@@ -286,26 +338,26 @@ describe('App', () => {
 })
 
 describe('Revocation', () => {
-  const { signer, verifier } = createSignerVerifier()
+  const { signJws, verifyJws } = createSignerVerifier()
   const sdjwt = new SdJwtVcInstance({
-    signer,
+    signJws,
     signAlg: 'EdDSA',
-    verifier,
+    verifyJws,
     hasher: digest,
     hashAlg: 'sha-256',
     saltGenerator: generateSalt,
-    statusListFetcher(_uri: string) {
-      // we emulate fetching the status list from the uri. Validation of the JWT is not done here in the test but should be done in the implementation.
-      return Promise.resolve(statusListJWT)
-    },
-    // statusValidator(status: number) {
-    //   // we are only accepting status 0
-    //   if (status === 0) return Promise.resolve();
-    //   throw new Error('Status is not valid');
-    // },
-    statusVerifier: async (data: string, sig: string) => {
-      //we could also look into the data to extract the public key from the x5c when provided
-      return Crypto.verify(null, Buffer.from(data), statusListPublicKey, Buffer.from(sig, 'base64url'))
+    status: {
+      fetchStatusList(_uri: string) {
+        // we emulate fetching the status list from the uri. Validation of the JWT is not done here in the test but should be done in the implementation.
+        return Promise.resolve(statusListJwt)
+      },
+      // validate(status: number) {
+      //   // we are only accepting status 0
+      //   if (status === 0) return Promise.resolve();
+      //   throw new Error('Status is not valid');
+      // },
+      // the status list is signed with its own key, so it is verified with that key
+      verifyJws: createTestKey(statusListKeyPair).verifyJws,
     },
   })
 
@@ -316,14 +368,16 @@ describe('Revocation', () => {
       cause: new Error('getaddrinfo ENOTFOUND example.com'),
     })
     const unavailable = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
-      statusListFetcher: async () => {
-        throw fetchError
+      status: {
+        fetchStatusList: async () => {
+          throw fetchError
+        },
       },
     })
     const encoded = await unavailable.issue({ iat, iss, vct, status: { status_list: { uri, idx: 0 } } })
@@ -418,25 +472,26 @@ describe('Revocation', () => {
     expect(safeResult.errors?.map((e) => e.code)).toEqual(['STATUS_INVALID'])
   })
 
-  test('Test with a status list larger than maxStatusListDecompressedBytes', async () => {
-    const { signer, verifier } = createSignerVerifier()
+  test('Test with a status list larger than status.maxDecompressedBytes', async () => {
+    const { signJws, verifyJws } = createSignerVerifier()
     // 1024 statuses of 1 bit inflate to 128 bytes
-    const largeStatusListJWT = await signStatusList(statusListPrivateKey, new StatusList(new Array(1024).fill(0), 1), {
+    const largeStatusListJwt = await signStatusList(statusListPrivateKey, new StatusList(new Array(1024).fill(0), 1), {
       sub: 'https://example.com/status-list',
       iat,
     })
     const createInstance = (maxStatusListDecompressedBytes: number) =>
       new SdJwtVcInstance({
-        signer,
+        signJws,
         signAlg: 'EdDSA',
-        verifier,
+        verifyJws,
         hasher: digest,
         hashAlg: 'sha-256',
         saltGenerator: generateSalt,
-        statusListFetcher: () => Promise.resolve(largeStatusListJWT),
-        statusVerifier: async (data: string, sig: string) =>
-          Crypto.verify(null, Buffer.from(data), statusListPublicKey, Buffer.from(sig, 'base64url')),
-        maxStatusListDecompressedBytes,
+        status: {
+          fetchStatusList: () => Promise.resolve(largeStatusListJwt),
+          verifyJws: createTestKey(statusListKeyPair).verifyJws,
+          maxDecompressedBytes: maxStatusListDecompressedBytes,
+        },
       })
     const encodedSdjwt = await createInstance(127).issue({
       iat,
@@ -453,20 +508,21 @@ describe('Revocation', () => {
     await expect(createInstance(128).verify(encodedSdjwt)).resolves.toBeDefined()
   })
 
-  test('Test with a custom status validator', async () => {
-    const statusValidator = vi.fn(async () => {})
-    const { signer, verifier } = createSignerVerifier()
-    const sdjwtWithValidator = new SdJwtVcInstance({
-      signer,
+  test('Test with a custom status value check', async () => {
+    const checkStatusValue = vi.fn(async () => {})
+    const { signJws, verifyJws } = createSignerVerifier()
+    const sdjwtWithStatusValueCheck = new SdJwtVcInstance({
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
-      statusListFetcher: () => Promise.resolve(statusListJWT),
-      statusVerifier: async (data: string, sig: string) =>
-        Crypto.verify(null, Buffer.from(data), statusListPublicKey, Buffer.from(sig, 'base64url')),
-      statusValidator,
+      status: {
+        fetchStatusList: () => Promise.resolve(statusListJwt),
+        verifyJws: createTestKey(statusListKeyPair).verifyJws,
+        checkStatusValue,
+      },
     })
 
     const expectedPayload: SdJwtVcPayload = {
@@ -475,14 +531,14 @@ describe('Revocation', () => {
       vct,
       status: { status_list: { uri: 'https://example.com/status-list', idx: 6 } },
     }
-    await sdjwtWithValidator.verify(await sdjwtWithValidator.issue(expectedPayload))
-    expect(statusValidator).toHaveBeenCalledWith(1, {
+    await sdjwtWithStatusValueCheck.verify(await sdjwtWithStatusValueCheck.issue(expectedPayload))
+    expect(checkStatusValue).toHaveBeenCalledWith(1, {
       uri: 'https://example.com/status-list',
       idx: 6,
       statusListJwt: {
-        compact: statusListJWT,
-        header: decodeStatusListJwt(statusListJWT).header,
-        payload: decodeStatusListJwt(statusListJWT).payload,
+        compact: statusListJwt,
+        header: decodeStatusListJwt(statusListJwt).header,
+        payload: decodeStatusListJwt(statusListJwt).payload,
       },
     })
   })
@@ -506,20 +562,21 @@ describe('Revocation', () => {
     }
   })
 
-  test('safeVerify uses the error code from a custom status validator', async () => {
-    const sdjwtWithValidator = new SdJwtVcInstance({
-      signer,
+  test('safeVerify uses the error code from a custom status value check', async () => {
+    const sdjwtWithStatusValueCheck = new SdJwtVcInstance({
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
-      statusListFetcher: () => Promise.resolve(statusListJWT),
-      statusVerifier: async (data: string, sig: string) =>
-        Crypto.verify(null, Buffer.from(data), statusListPublicKey, Buffer.from(sig, 'base64url')),
-      statusValidator: async (status: number) => {
-        if (status !== 0)
-          throw new SdJwtError('Credential has been revoked', { details: { status }, code: 'STATUS_INVALID' })
+      status: {
+        fetchStatusList: () => Promise.resolve(statusListJwt),
+        verifyJws: createTestKey(statusListKeyPair).verifyJws,
+        checkStatusValue: async (status: number) => {
+          if (status !== 0)
+            throw new SdJwtError('Credential has been revoked', { details: { status }, code: 'STATUS_INVALID' })
+        },
       },
     })
     const claims = {
@@ -531,8 +588,8 @@ describe('Revocation', () => {
         },
       },
     }
-    const encodedSdjwt = await sdjwtWithValidator.issue({ iat, iss, vct, ...claims })
-    const result = await sdjwtWithValidator.safeVerify(encodedSdjwt)
+    const encodedSdjwt = await sdjwtWithStatusValueCheck.issue({ iat, iss, vct, ...claims })
+    const result = await sdjwtWithStatusValueCheck.safeVerify(encodedSdjwt)
 
     expect(result.success).toBe(false)
     if (!result.success) {
@@ -544,11 +601,11 @@ describe('Revocation', () => {
     [new SdJwtError('Type metadata does not match', { code: 'INVALID_VCT' }), 'INVALID_VCT'],
     [new Error('Type metadata could not be fetched'), 'VCT_VERIFICATION_FAILED'],
   ])('safeVerify keeps the code of a failed type metadata check: %s', async (error, expectedCode) => {
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createSignerVerifier()
     const sdjwtWithVct = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
@@ -567,19 +624,18 @@ describe('Revocation', () => {
   })
 
   test('safeVerify fetches neither the status list nor the type metadata of a credential that failed verification', async () => {
-    const statusListFetcher = vi.fn(async () => statusListJWT)
+    const statusListFetcher = vi.fn(async () => statusListJwt)
     const vctFetcher = vi.fn(async () => ({ vct }))
     const sdjwtWithFetchers = new SdJwtVcInstance({
-      verifier,
+      verifyJws: createSignerVerifier().verifyJws,
       hasher: digest,
-      statusListFetcher,
+      status: { fetchStatusList: statusListFetcher },
       loadTypeMetadataFormat: true,
       vctFetcher,
     })
     // Signed with a key the verifier does not trust, so the URIs in it are chosen by whoever signed it
-    const { privateKey: untrustedKey } = Crypto.generateKeyPairSync('ed25519')
     const untrustedIssuer = new SdJwtVcInstance({
-      signer: async (data: string) => Crypto.sign(null, Buffer.from(data), untrustedKey).toString('base64url'),
+      signJws: createTestKey().signJws,
       signAlg: 'EdDSA',
       hasher: digest,
       hashAlg: 'sha-256',
@@ -615,7 +671,7 @@ describe('Revocation', () => {
     const expectedPayload: SdJwtVcPayload = { iat, iss, vct, ...claims }
     const encodedSdjwt = await sdjwt.issue(expectedPayload)
     const result = await sdjwt.verify(encodedSdjwt, {
-      disableStatusVerification: true,
+      status: { disableValidation: true },
     })
     expect(result).toBeDefined()
   })
@@ -632,31 +688,31 @@ describe('Revocation', () => {
     }
     const expectedPayload: SdJwtVcPayload = { iat, iss, vct, ...claims }
     const encodedSdjwt = await sdjwt.issue(expectedPayload)
-    const result = sdjwt.verify(encodedSdjwt)
-    await expect(result).rejects.toThrowError(
-      "The 'sub' claim 'https://example.com/status-list' does not match the expected value 'https://example.com/other-status-list'"
-    )
+    const error = await sdjwt.verify(encodedSdjwt).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(StatusListError)
+    const cause = (error as { cause?: unknown }).cause
+    expect(cause).toBeInstanceOf(JoseValidationError)
+    expect((cause as JoseValidationError).findIssue('claim_value_mismatch')).toMatchObject({ path: ['sub'] })
   })
 
   test('Test with a status list token whose typ header is not statuslist+jwt', async () => {
-    const wrongTypStatusListJWT = await signStatusList(
+    const wrongTypStatusListJwt = await signStatusList(
       statusListPrivateKey,
       new StatusList([0, 0], 1),
       { iss: 'https://example.com', sub: 'https://example.com/status-list', iat },
       'JWT'
     )
 
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createSignerVerifier()
+    const verifyStatusJws = vi.fn(createTestKey(statusListKeyPair).verifyJws)
     const sdjwtWithWrongTyp = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
-      statusListFetcher: () => Promise.resolve(wrongTypStatusListJWT),
-      statusVerifier: async (data: string, sig: string) =>
-        Crypto.verify(null, Buffer.from(data), statusListPublicKey, Buffer.from(sig, 'base64url')),
+      status: { fetchStatusList: () => Promise.resolve(wrongTypStatusListJwt), verifyJws: verifyStatusJws },
     })
 
     const expectedPayload: SdJwtVcPayload = {
@@ -666,28 +722,34 @@ describe('Revocation', () => {
       status: { status_list: { uri: 'https://example.com/status-list', idx: 0 } },
     }
     const encodedSdjwt = await sdjwtWithWrongTyp.issue(expectedPayload)
+
     const error = await sdjwtWithWrongTyp.verify(encodedSdjwt).catch((e: unknown) => e)
-    expect(error).toBeInstanceOf(JoseValidationError)
-    expect((error as Error).message).toContain('typ: typ must be statuslist+jwt (invalid_typ)')
+    expect(error).toBeInstanceOf(StatusListError)
+    const cause = (error as { cause?: unknown }).cause
+    expect(cause).toBeInstanceOf(JoseValidationError)
+    expect((cause as JoseValidationError).findIssue('invalid_typ')).toBeDefined()
+
+    // The token is rejected for its typ before its signature is verified
+    expect(verifyStatusJws).not.toHaveBeenCalled()
   })
 
   test('Test with the verifier used for the status list when no status verifier is provided', async () => {
     // the status list is signed with the same key as the credential
-    const sameKeyStatusListJWT = await signStatusList(privateKey, new StatusList([0, 1], 1), {
+    const sameKeyStatusListJwt = await signStatusList(privateKey, new StatusList([0, 1], 1), {
       iss: 'https://example.com',
       sub: 'https://example.com/status-list',
       iat,
     })
 
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createSignerVerifier()
     const sdjwtWithoutStatusVerifier = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
-      statusListFetcher: () => Promise.resolve(sameKeyStatusListJWT),
+      status: { fetchStatusList: () => Promise.resolve(sameKeyStatusListJwt) },
     })
 
     const expectedPayload: SdJwtVcPayload = {
@@ -701,20 +763,28 @@ describe('Revocation', () => {
     expect(result).toBeDefined()
   })
 
-  test('Test with the verification options passed to the status verifier', async () => {
-    const { signer, verifier } = createSignerVerifier()
-    // the key of the status list issuer is passed with the verification options
-    const sdjwtWithKeyFromOptions = new SdJwtVcInstance<{ statusListKey: Crypto.KeyObject }>({
-      signer,
+  test('verifies the status list token with the signer given in the status options of verify', async () => {
+    const { signJws, verifyJws } = createSignerVerifier()
+    // the key of the status list issuer is passed with the verification options, as the signer of the token
+    const sdjwtWithKeyFromOptions = new SdJwtVcInstance({
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
-      statusListFetcher: () => Promise.resolve(statusListJWT),
-      statusVerifier: async (data, sig, options) => {
-        if (!options) return false
-        return Crypto.verify(null, Buffer.from(data), options.statusListKey, Buffer.from(sig, 'base64url'))
+      status: {
+        fetchStatusList: () => Promise.resolve(statusListJwt),
+        verifyJws: (signer, { signingInputBytes, signature }) => {
+          if (signer.method !== 'jwk') return { verified: false }
+          const publicKey = Crypto.createPublicKey({
+            key: signer.publicJwk as Crypto.webcrypto.JsonWebKey,
+            format: 'jwk',
+          })
+          return Crypto.verify(null, signingInputBytes, publicKey, Buffer.from(signature, 'base64url'))
+            ? { verified: true, signerJwk: signer.publicJwk }
+            : { verified: false }
+        },
       },
     })
 
@@ -726,33 +796,32 @@ describe('Revocation', () => {
     }
     const encodedSdjwt = await sdjwtWithKeyFromOptions.issue(expectedPayload)
     await expect(
-      sdjwtWithKeyFromOptions.verify(encodedSdjwt, { statusListKey: statusListPublicKey })
+      sdjwtWithKeyFromOptions.verify(encodedSdjwt, {
+        status: { signer: createTestKey(statusListKeyPair).signer },
+      })
     ).resolves.toBeDefined()
   })
 
-  test('test to fetch the statuslist', async () => {
-    //TODO: not implemented yet since we need to either mock the fetcher or use a real fetcher
-  })
-
   test('test with an expired status list', async () => {
-    const expiredStatusListJWT = await signStatusList(statusListPrivateKey, new StatusList([0, 0], 1), {
+    const expiredStatusListJwt = await signStatusList(statusListPrivateKey, new StatusList([0, 0], 1), {
       iss: 'https://example.com',
       sub: 'https://example.com/status-list',
       iat: 1000,
       exp: 2000,
     })
 
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createSignerVerifier()
     const sdjwtWithExpiredList = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
-      statusListFetcher: () => Promise.resolve(expiredStatusListJWT),
-      statusVerifier: async (data: string, sig: string) =>
-        Crypto.verify(null, Buffer.from(data), statusListPublicKey, Buffer.from(sig, 'base64url')),
+      status: {
+        fetchStatusList: () => Promise.resolve(expiredStatusListJwt),
+        verifyJws: createTestKey(statusListKeyPair).verifyJws,
+      },
     })
 
     const expectedPayload: SdJwtVcPayload = {
@@ -766,26 +835,126 @@ describe('Revocation', () => {
     const error = await sdjwtWithExpiredList.verify(encodedSdjwt, { currentDate: 5000 }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(StatusListError)
     expect(error).toMatchObject({
-      message: 'Status List JWT verification failed: Verify Error: JWT is expired',
+      message: expect.stringMatching(/^Status List JWT verification failed: [\s\S]*The 'exp' claim/),
       details: { uri: 'https://example.com/status-list' },
     })
 
     // the rejected claim is on the original exception
     const cause = (error as { cause?: unknown }).cause
     expect(cause).toBeInstanceOf(JwtTimeClaimError)
+    expect(cause).toBeInstanceOf(JoseValidationError)
     expect(cause).toMatchObject({
       code: 'JWT_EXPIRED',
       details: { claim: 'exp', value: 2000, currentDate: 5000, skewSeconds: 0 },
     })
+
+    // safeVerify reports the status list token, not the credential, as what did not verify
+    const result = await sdjwtWithExpiredList.safeVerify(encodedSdjwt, { currentDate: 5000 })
+    expect(result.errors?.map((e) => e.code)).toEqual(['STATUS_VERIFICATION_FAILED'])
+  })
+
+  test('a status list that cannot be fetched fails with the uri of the status list', async () => {
+    const fetchError = new Error('Error fetching status list: 404')
+    const sdjwtWithFailingFetch = new SdJwtVcInstance({
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      status: {
+        fetchStatusList: async () => {
+          throw fetchError
+        },
+      },
+    })
+    const encodedSdjwt = await sdjwtWithFailingFetch.issue({
+      iat,
+      iss,
+      vct,
+      status: { status_list: { uri: 'https://example.com/status-list', idx: 0 } },
+    })
+
+    const error = await sdjwtWithFailingFetch.verify(encodedSdjwt).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(SdJwtError)
+    expect(error).toMatchObject({
+      code: 'STATUS_LIST_FETCH_FAILED',
+      details: { uri: 'https://example.com/status-list' },
+      cause: fetchError,
+    })
+
+    const result = await sdjwtWithFailingFetch.safeVerify(encodedSdjwt)
+    expect(result.errors?.map((e) => e.code)).toEqual(['STATUS_LIST_FETCH_FAILED'])
+  })
+
+  test('the status options of the instance reject a status list token signed with the key in its jwk header', async () => {
+    const statusListKey = createTestKey(statusListKeyPair)
+    const { jwt: jwkHeaderStatusListJwt } = await signStatusListJwt({
+      statusList: new StatusList([0, 0], 1),
+      payload: { iss: 'https://example.com', sub: 'https://example.com/status-list', iat },
+      signer: statusListKey.signer,
+      signJwsCallback: statusListKey.signJws,
+    })
+    const sdjwtWithX5cOnly = new SdJwtVcInstance({
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      status: {
+        fetchStatusList: async () => jwkHeaderStatusListJwt,
+        verifyJws: statusListKey.verifyJws,
+        allowedSignerMethods: ['x5c'],
+      },
+    })
+    const encodedSdjwt = await sdjwtWithX5cOnly.issue({
+      iat,
+      iss,
+      vct,
+      status: { status_list: { uri: 'https://example.com/status-list', idx: 0 } },
+    })
+
+    await expect(sdjwtWithX5cOnly.verify(encodedSdjwt)).rejects.toThrow(StatusListError)
+    // An option the call leaves undefined keeps the one of the instance
+    await expect(
+      sdjwtWithX5cOnly.verify(encodedSdjwt, { status: { allowedSignerMethods: undefined } })
+    ).rejects.toThrow(StatusListError)
+    await expect(
+      sdjwtWithX5cOnly.verify(encodedSdjwt, { status: { allowedSignerMethods: ['jwk'] } })
+    ).resolves.toBeDefined()
+  })
+
+  test('a decoded payload schema that strips status does not skip the status check', async () => {
+    const strictSdjwt = new SdJwtVcInstance({
+      signJws,
+      signAlg: 'EdDSA',
+      verifyJws,
+      hasher: digest,
+      saltGenerator: generateSalt,
+      status: {
+        fetchStatusList: () => Promise.resolve(statusListJwt),
+        verifyJws: createTestKey(statusListKeyPair).verifyJws,
+      },
+      decodedPayloadSchema: z.object({ vct: z.string() }),
+    })
+    const revoked = await sdjwt.issue({
+      iat,
+      iss,
+      vct,
+      status: { status_list: { uri: 'https://example.com/status-list', idx: 1 } },
+    })
+
+    await expect(strictSdjwt.verify(revoked)).rejects.toMatchObject({ code: 'STATUS_INVALID' })
+    const result = await strictSdjwt.safeVerify(revoked)
+    expect(result.errors?.map((e) => e.code)).toEqual(['STATUS_INVALID'])
   })
 })
 
 describe('Decode & Claims', () => {
-  const { signer, verifier } = createSignerVerifier()
+  const { signJws, verifyJws } = createSignerVerifier()
   const sdjwt = new SdJwtVcInstance({
-    signer,
+    signJws,
     signAlg: 'EdDSA',
-    verifier,
+    verifyJws,
     hasher: digest,
     hashAlg: 'sha-256',
     saltGenerator: generateSalt,
@@ -841,20 +1010,20 @@ describe('Decode & Claims', () => {
       sdjwt.verify(encoded, {
         expectedIssuer: 'https://other-issuer.example.com',
       })
-    ).rejects.toThrow('Verify Error: Invalid issuer')
+    ).rejects.toMatchObject({ issues: [expect.objectContaining({ code: 'claim_value_mismatch', path: ['iss'] })] })
 
     // Invalid audience
     await expect(
       sdjwt.verify(encoded, {
         expectedAudience: 'https://other-verifier.example.com',
       })
-    ).rejects.toThrow('Verify Error: Invalid audience')
+    ).rejects.toMatchObject({ issues: [expect.objectContaining({ code: 'claim_value_mismatch', path: ['aud'] })] })
 
     // Invalid vct
     await expect(
       sdjwt.verify(encoded, {
         expectedVct: 'https://other-vct.example.com',
       })
-    ).rejects.toThrow('Verify Error: Invalid VCT')
+    ).rejects.toMatchObject({ issues: [expect.objectContaining({ code: 'claim_value_mismatch', path: ['vct'] })] })
   })
 })

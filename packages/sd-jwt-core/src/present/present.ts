@@ -9,8 +9,8 @@ import {
   unpackObj,
   unpackSync,
 } from '../decode'
-import type { Extensible, HasherSync } from '../types'
-import { encodePath, type Hasher, type PresentationFrame, SD_SEPARATOR } from '../types'
+import type { Extensible, SdJwtHashOptions, SdJwtHashSyncOptions } from '../types'
+import { encodePath, type PresentationFrame, SD_SEPARATOR } from '../types'
 import { Disclosure, SdJwtError } from '../utils'
 
 // Presentable keys
@@ -33,40 +33,40 @@ import { Disclosure, SdJwtError } from '../utils'
 export const presentableKeys = async (
   rawPayload: Record<string, unknown>,
   disclosures: Array<Disclosure>,
-  hasher: Hasher
+  options: SdJwtHashOptions
 ): Promise<string[]> => {
-  const { disclosureKeymap } = await unpack(rawPayload, disclosures, hasher)
+  const { disclosureKeymap } = await unpack(rawPayload, disclosures, options)
   return Object.keys(disclosureKeymap).sort()
 }
 
 export const presentableKeysSync = (
   rawPayload: Record<string, unknown>,
   disclosures: Array<Disclosure>,
-  hasher: HasherSync
+  options: SdJwtHashSyncOptions
 ): string[] => {
-  const { disclosureKeymap } = unpackSync(rawPayload, disclosures, hasher)
+  const { disclosureKeymap } = unpackSync(rawPayload, disclosures, options)
   return Object.keys(disclosureKeymap).sort()
 }
 
 export const present = async <T extends Record<string, unknown>>(
   sdJwt: string,
   presentFrame: PresentationFrame<T>,
-  hasher: Hasher
+  options: SdJwtHashOptions
 ): Promise<string> => {
   const { jwt, kbJwt } = splitSdJwt(sdJwt)
   const {
     jwt: { payload },
     disclosures,
-  } = await decodeSdJwt(sdJwt, hasher)
+  } = await decodeSdJwt(sdJwt, options)
 
-  const { _sd_alg: alg } = getSdAlgAndPayload(payload)
-  const hash = { alg, hasher }
+  const { _sd_alg: alg } = getSdAlgAndPayload(payload, options)
+  const hash = { alg, hasher: options.hasher }
   const keys = transformPresentationFrame(presentFrame)
 
   // hashmap: <digest> => <disclosure>
   // to match the digest with the disclosure
   const hashmap = await createHashMapping(disclosures, hash)
-  const { disclosureKeymap } = await unpack(payload, disclosures, hasher)
+  const { disclosureKeymap } = await unpack(payload, disclosures, options)
   const presentedDisclosures = keys.map((k) => hashmap[disclosureKeymap[k]]).filter((d) => d !== undefined)
 
   return [jwt, ...presentedDisclosures.map((d) => d.encode()), kbJwt ?? ''].join(SD_SEPARATOR)
@@ -75,22 +75,22 @@ export const present = async <T extends Record<string, unknown>>(
 export const presentSync = <T extends Record<string, unknown>>(
   sdJwt: string,
   presentFrame: PresentationFrame<T>,
-  hasher: HasherSync
+  options: SdJwtHashSyncOptions
 ): string => {
   const { jwt, kbJwt } = splitSdJwt(sdJwt)
   const {
     jwt: { payload },
     disclosures,
-  } = decodeSdJwtSync(sdJwt, hasher)
+  } = decodeSdJwtSync(sdJwt, options)
 
-  const { _sd_alg: alg } = getSdAlgAndPayload(payload)
-  const hash = { alg, hasher }
+  const { _sd_alg: alg } = getSdAlgAndPayload(payload, options)
+  const hash = { alg, hasher: options.hasher }
   const keys = transformPresentationFrame(presentFrame)
 
   // hashmap: <digest> => <disclosure>
   // to match the digest with the disclosure
   const hashmap = createHashMappingSync(disclosures, hash)
-  const { disclosureKeymap } = unpackSync(payload, disclosures, hasher)
+  const { disclosureKeymap } = unpackSync(payload, disclosures, options)
 
   const presentedDisclosures = keys.map((k) => hashmap[disclosureKeymap[k]]).filter((d) => d !== undefined)
 

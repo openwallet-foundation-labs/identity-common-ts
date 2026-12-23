@@ -1,22 +1,10 @@
-import Crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { hasher as digest, generateSalt } from '@owf/crypto'
-import type { DisclosureFrame, PresentationFrame, Signer, Verifier } from '@sd-jwt/core'
+import type { DisclosureFrame, PresentationFrame } from '@sd-jwt/core'
 import { describe, expect, test } from 'vitest'
 import { SdJwtVcInstance } from '../../index'
-
-const createSignerVerifier = () => {
-  const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-  const signer: Signer = async (data: string) => {
-    const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-    return Buffer.from(sig).toString('base64url')
-  }
-  const verifier: Verifier = async (data: string, sig: string) => {
-    return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-  }
-  return { signer, verifier }
-}
+import { createTestKey } from '../helpers/keys'
 
 const iss = 'ExampleIssuer'
 const vct = 'ExampleCredentials'
@@ -24,11 +12,11 @@ const iat = Math.floor(Date.now() / 1000) // current time in seconds
 
 describe('App', () => {
   test('Example', async () => {
-    const { signer, verifier } = createSignerVerifier()
+    const { signJws, verifyJws } = createTestKey()
     const sdjwt = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
@@ -76,7 +64,7 @@ describe('App', () => {
     expect(validated).toBeDefined()
 
     const decoded = await sdjwt.decode(encodedSdjwt)
-    const keys = await decoded.keys(digest)
+    const keys = await decoded.keys({ hasher: digest })
     expect(keys).toEqual([
       'data',
       'data.firstname',
@@ -97,9 +85,9 @@ describe('App', () => {
       'ssn',
       'vct',
     ])
-    const payloads = await decoded.getClaims(digest)
+    const payloads = await decoded.getClaims({ hasher: digest })
     expect(payloads).toEqual(claims)
-    const presentableKeys = await decoded.presentableKeys(digest)
+    const presentableKeys = await decoded.presentableKeys({ hasher: digest })
     expect(presentableKeys).toEqual([
       'data.list',
       'data.list.0',
@@ -205,11 +193,11 @@ describe('App', () => {
 
 async function JSONtest(filename: string) {
   const test = loadTestJsonFile(filename)
-  const { signer, verifier } = createSignerVerifier()
+  const { signJws, verifyJws, publicJwk } = createTestKey()
   const sdjwt = new SdJwtVcInstance({
-    signer,
+    signJws,
     signAlg: 'EdDSA',
-    verifier,
+    verifyJws,
     hasher: digest,
     hashAlg: 'sha-256',
     saltGenerator: generateSalt,
@@ -223,10 +211,12 @@ async function JSONtest(filename: string) {
   const validated = await sdjwt.validate(encodedSdjwt)
 
   expect(validated).toBeDefined()
-  expect(validated).toStrictEqual({
+  const { signer: validatedSigner, ...validatedRest } = validated
+  expect(validatedRest).toStrictEqual({
     header: { alg: 'EdDSA', typ: 'dc+sd-jwt' },
     payload,
   })
+  expect(validatedSigner).toEqual({ method: 'custom', alg: 'EdDSA', publicJwk })
 
   const presentedSdJwt = await sdjwt.present(encodedSdjwt, test.presentationFrames)
 
@@ -246,11 +236,12 @@ async function JSONtest(filename: string) {
   })
 
   expect(verified).toBeDefined()
-  expect(verified).toStrictEqual({
+  const { signer: verifiedSigner, ...verifiedRest } = verified
+  expect(verifiedRest).toStrictEqual({
     header: { alg: 'EdDSA', typ: 'dc+sd-jwt' },
-    kb: undefined,
     payload,
   })
+  expect(verifiedSigner).toEqual({ method: 'custom', alg: 'EdDSA', publicJwk })
 }
 
 type TestJson = {
