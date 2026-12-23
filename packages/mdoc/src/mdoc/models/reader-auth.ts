@@ -47,6 +47,12 @@ export class ReaderAuth extends Sign1 {
        * them. The chain in this Sign1's x5chain header is validated against
        * these anchors per RFC 5280. Without trust anchors the chain check FAILS,
        * unless `disableCertificateChainValidation` is set.
+       *
+       * With a list, the chain check also runs after a failed signature or x5t
+       * check, so it can pass for a chain the sender copied from a trusted
+       * reader. With a callback it then fails as not checked. Use
+       * `trustedReaderCertificateChain` in the result, not this check alone, to
+       * tell whether the reader is trusted.
        */
       trustedCertificates?: Array<Uint8Array> | GetTrustedReaderCertificatesCallback
       /**
