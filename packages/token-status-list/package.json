@@ -33,7 +33,7 @@
     "@owf/identity-common": "workspace:*",
     "@owf/jose": "workspace:*",
     "cbor-x": "catalog:",
-    "pako": "^3.0.3",
+    "pako": "catalog:",
     "zod": "catalog:"
   }
 }

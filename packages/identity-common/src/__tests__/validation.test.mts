@@ -19,6 +19,7 @@ import {
   validationErrors,
   zNumericDate,
   zTyp,
+  zUrl,
 } from '../../src'
 
 describe('validation issues', () => {
@@ -541,5 +542,48 @@ describe('zNumericDate', () => {
     expect(() => parseWithErrorHandling(z.object({ exp: zNumericDate }), { exp: '1' })).toThrow(
       'exp: expected a NumericDate, the number of seconds since 1970-01-01T00:00:00Z'
     )
+  })
+})
+
+describe('zUrl', () => {
+  it.each([
+    'https://example.com/credentials/status/3',
+    'https://example.com/a%20b',
+    'did:example:123#key-1',
+    'urn:uuid:3978344f-8596-4c3a-a978-8fcaba3903c5',
+  ])('should accept %s as given', (value) => {
+    expect(zUrl.parse(value)).toBe(value)
+  })
+
+  // The URL parser accepts all but the first two, as it drops, encodes or replaces the character
+  it.each([
+    ['not a URL', 'not a url'],
+    ['an empty string', ''],
+    ['a leading space', ' https://example.com'],
+    ['a trailing line break', 'https://example.com\n'],
+    ['a leading C0 control character', '\u0001https://example.com'],
+    ['a tab', 'https://example.com/a\tb'],
+    ['a line break in the host', 'https://exa\nmple.com'],
+    ['a space', 'https://example.com/a b'],
+    ['a DEL', 'https://example.com/a\u007f'],
+    ['a C1 control character', 'https://example.com/a\u0085b'],
+    ['a trailing no-break space', 'https://example.com/\u00a0'],
+    ['a byte order mark in the host', 'https://exa\ufeffmple.com'],
+    ['a line separator', 'https://example.com/a\u2028b'],
+    ['an ideographic space', 'https://example.com/a\u3000b'],
+    ['a zero-width space in the host', 'https://exa\u200bmple.com'],
+    ['a soft hyphen in the host', 'https://exa\u00admple.com'],
+    ['a backslash', 'https:\\\\example.com\\a'],
+  ])('should reject %s', (_, value) => {
+    expect(parseWithSchema(zUrl, value)).toEqual({
+      success: false,
+      issues: [
+        { severity: 'error', code: 'invalid_format', path: [], message: 'Expected a URL', context: { format: 'url' } },
+      ],
+    })
+  })
+
+  it('should reject a value that is not a string', () => {
+    expect(zUrl.safeParse(new URL('https://example.com')).success).toBe(false)
   })
 })

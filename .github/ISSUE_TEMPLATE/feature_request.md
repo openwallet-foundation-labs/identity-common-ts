@@ -20,6 +20,7 @@ Which package(s) would this feature belong to?
 - [ ] `@owf/cose`
 - [ ] `@owf/x509`
 - [ ] `@owf/token-status-list`
+- [ ] `@owf/bitstring-status-list`
 - [ ] `@owf/openid-federation`
 - [ ] `@owf/eudi-*` (EUDI-specific)
 - [ ] `@sd-jwt/core`

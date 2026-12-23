@@ -25,6 +25,7 @@ Fixes #
 - [ ] `@owf/cose`
 - [ ] `@owf/x509`
 - [ ] `@owf/token-status-list`
+- [ ] `@owf/bitstring-status-list`
 - [ ] `@owf/openid-federation`
 - [ ] `@owf/eudi-access-certificate`
 - [ ] `@owf/eudi-attestation-schema`
