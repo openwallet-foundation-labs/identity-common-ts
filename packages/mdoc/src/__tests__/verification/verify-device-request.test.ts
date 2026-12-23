@@ -270,7 +270,7 @@ describe('Holder.verifyDeviceRequest version (18013-5 8.1)', () => {
   test('an unknown minor version PASSES', async () => {
     await expect(
       Holder.verifyDeviceRequest({ deviceRequest: deviceRequestWithVersion('1.1'), sessionTranscript }, mdocContext)
-    ).resolves.toBeUndefined()
+    ).resolves.toBeDefined()
   })
 
   test('an unknown major version FAILS', async () => {

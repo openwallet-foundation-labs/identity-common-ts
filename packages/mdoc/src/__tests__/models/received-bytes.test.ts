@@ -118,7 +118,9 @@ describe('received bytes are used as received (18013-5 8.1)', async () => {
         },
         mdocContext
       )
-    ).resolves.toBeUndefined()
+    ).resolves.toEqual({
+      docRequests: [expect.objectContaining({ trustedReaderCertificateChain: [readerCertificate] })],
+    })
 
     // Re-encoding the decoded device request keeps the bytes the reader signed.
     expect(hex.encode(DeviceRequest.decode(deviceRequestBytes).encode())).toBe(hex.encode(deviceRequestBytes))

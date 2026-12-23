@@ -4,9 +4,12 @@ import {
   DeviceRequest,
   DeviceResponse,
   type DeviceResponseDocumentOptions,
+  type DocRequest,
   defaultVerificationCallback,
+  type GetTrustedReaderCertificatesCallback,
   IssuerSigned,
   type IssuerSignedVerificationResult,
+  type ReaderAuthVerificationResult,
   SessionTranscript,
   type StatusVerificationOptions,
   type VerificationCallback,
@@ -18,6 +21,18 @@ import {
   matchCredentialsToDeviceRequest,
 } from './utils/matchDeviceRequest'
 import { verifyVersion } from './utils/version'
+
+/**
+ * `trustedReaderCertificateChain` is undefined for a doc request without reader auth.
+ */
+export type DocRequestVerificationResult = ReaderAuthVerificationResult & { docRequest: DocRequest }
+
+export type DeviceRequestVerificationResult = {
+  /**
+   * One entry per doc request in the device request, in request order.
+   */
+  docRequests: Array<DocRequestVerificationResult>
+}
 
 // biome-ignore lint/complexity/noStaticOnlyClass: part of the public API
 export class Holder {
@@ -55,12 +70,13 @@ export class Holder {
        * Trust anchors for the reader's certificate chain. Each
        * `DocRequest.readerAuth` chain is validated against these anchors (e.g.
        * CAs listed in a RICAL — Reader Identification CA List, defined in
-       * ISO/IEC 18013-5 second edition Annex F).
+       * ISO/IEC 18013-5 second edition Annex F), or against the anchors a
+       * {@link GetTrustedReaderCertificatesCallback} returns for its doc request.
        *
        * Without trust anchors the chain check of a request with reader auth
        * FAILS, unless `disableCertificateChainValidation` is set.
        */
-      trustedCertificates?: Array<Uint8Array>
+      trustedCertificates?: Array<Uint8Array> | GetTrustedReaderCertificatesCallback
       /**
        * Only verify reader-auth signatures, without establishing trust in the
        * reader's certificate chain.
@@ -73,7 +89,7 @@ export class Holder {
       now?: Date
     },
     ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto'>
-  ) {
+  ): Promise<DeviceRequestVerificationResult> {
     const deviceRequest =
       options.deviceRequest instanceof DeviceRequest
         ? options.deviceRequest
@@ -85,8 +101,9 @@ export class Holder {
     verifyVersion({ structure: 'Device Request', version: deviceRequest.version }, onCheck)
     verifyAgeOverRequestLimit(deviceRequest, onCheck)
 
+    const docRequests: Array<DocRequestVerificationResult> = []
     for (const docRequest of deviceRequest.docRequests) {
-      await docRequest.readerAuth?.verify(
+      const readerAuthResult = await docRequest.readerAuth?.verify(
         {
           readerAuthentication: {
             itemsRequest: docRequest.itemsRequest,
@@ -99,7 +116,10 @@ export class Holder {
         },
         ctx
       )
+      docRequests.push({ docRequest, trustedReaderCertificateChain: readerAuthResult?.trustedReaderCertificateChain })
     }
+
+    return { docRequests }
   }
 
   /**
