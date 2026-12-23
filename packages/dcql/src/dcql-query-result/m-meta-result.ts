@@ -7,7 +7,12 @@ export namespace DcqlMetaResult {
     success: z.literal(true),
 
     output: z.union([
-      DcqlSdJwtVcCredential.zModel.pick({ credential_format: true, cryptographic_holder_binding: true, vct: true }),
+      DcqlSdJwtVcCredential.zModel.pick({
+        credential_format: true,
+        cryptographic_holder_binding: true,
+        vct: true,
+        aka_vcts: true,
+      }),
       DcqlMdocCredential.zModel.pick({ credential_format: true, cryptographic_holder_binding: true, doctype: true }),
       DcqlW3cVcCredential.zModel.pick({ credential_format: true, cryptographic_holder_binding: true, type: true }),
     ]),

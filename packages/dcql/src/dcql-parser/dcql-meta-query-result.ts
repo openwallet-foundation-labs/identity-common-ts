@@ -1,8 +1,9 @@
+import { errorMessageValue } from '@owf/identity-common'
 import { z } from 'zod'
 import { DcqlValidationError } from '../dcql-error/e-dcql.js'
 import { type DcqlCredentialQuery, unsupportedFormatIssue } from '../dcql-query/m-dcql-credential-query.js'
 import type { DcqlMetaResult } from '../dcql-query-result/m-meta-result.js'
-import { DCQL_VALIDATION_CODES, parseDcql, zMatch, zNonEmptyArray } from '../u-dcql.js'
+import { addDcqlIssue, DCQL_VALIDATION_CODES, parseDcql, zMatch, zNonEmptyArray } from '../u-dcql.js'
 import type { DcqlCredential } from '../u-dcql-credential.js'
 
 const zCredentialFormat = <Format extends string>(format: Format) =>
@@ -47,24 +48,38 @@ const getMdocMetaParser = (credentialQuery: DcqlCredentialQuery.Mdoc) => {
   })
 }
 
+const quoteType = (type: unknown) => `'${errorMessageValue(String(type))}'`
+
+const vctMismatch = (vctValues: string[], vct: unknown, akaVcts?: string[]) => ({
+  code: DCQL_VALIDATION_CODES.VCT_MISMATCH,
+  message: `Expected ${akaVcts ? 'vct or one of aka_vcts' : 'vct'} to be ${vctValues.map(quoteType).join(' | ')} but received ${[vct, ...(akaVcts ?? [])].map(quoteType).join(', ')}`,
+  context: { expected: vctValues, actual: vct, ...(akaVcts ? { aka_vcts: akaVcts } : {}) },
+})
+
 const getSdJwtVcMetaParser = (credentialQuery: DcqlCredentialQuery.SdJwtVc) => {
   const vctValues = credentialQuery.meta?.vct_values
 
-  return getCryptographicHolderBindingValue(credentialQuery).extend({
-    credential_format: zCredentialFormat(credentialQuery.format),
-    vct: vctValues
-      ? zMatch<string>(
-          (value) => vctValues.includes(value as string),
-          (value) => ({
-            code: DCQL_VALIDATION_CODES.VCT_MISMATCH,
-            message: `Expected vct to be '${vctValues.join("' | '")}' but received '${value}'`,
-            context: { expected: vctValues, actual: value },
-          })
-        )
-      : z.string({
-          error: (issue) => (issue.input === undefined ? 'Expected vct to be defined' : 'Expected vct to be a string'),
-        }),
-  })
+  return getCryptographicHolderBindingValue(credentialQuery)
+    .extend({
+      credential_format: zCredentialFormat(credentialQuery.format),
+      vct: vctValues
+        ? zMatch<string>(
+            (value) => typeof value === 'string',
+            (value) => vctMismatch(vctValues, value)
+          )
+        : z.string({
+            error: (issue) =>
+              issue.input === undefined ? 'Expected vct to be defined' : 'Expected vct to be a string',
+          }),
+      aka_vcts: z.array(z.string()).optional(),
+    })
+    .superRefine(({ vct, aka_vcts }, ctx) => {
+      // SD-JWT VC draft -28 Section 2.2.2.2: a credential is of the type of its vct and of each of its aka_vcts
+      if (!vctValues || typeof vct !== 'string' || [vct, ...(aka_vcts ?? [])].some((type) => vctValues.includes(type)))
+        return
+
+      addDcqlIssue(ctx, { ...vctMismatch(vctValues, vct, aka_vcts), path: ['vct'] })
+    })
 }
 
 const getW3cVcMetaParser = (credentialQuery: DcqlCredentialQuery.W3cVc) => {

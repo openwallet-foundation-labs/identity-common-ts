@@ -108,6 +108,10 @@ const credentialMatch = queryResult.credential_matches.credential_query_id
 console.log(credentialMatch.success) // True if the query is fulfillable
 ```
 
+## SD-JWT VC types
+
+The `vct_values` of a credential query match the `vct` of an SD-JWT VC or one of its `aka_vcts`. Give as `aka_vcts` the values of its `aka_vcts` claim (SD-JWT VC draft -28 Section 2.2.2.2), the types its `vct` extends when the wallet or verifier resolved that chain from the type metadata (OpenID4VP 1.0 Appendix B.3.5), or both. A credential without an `aka_vcts` claim can still have `aka_vcts`.
+
 ## Issues
 
 `DcqlQuery.parse` throws a `DcqlValidationError` when the input is not a DCQL query. Its `issues` are `ValidationIssue`s of `@owf/identity-common`, with the `path` into the query. The failed claims, claim sets, meta and trusted authorities of a result carry their `issues` the same way, with the `path` into the credential and a code of `DCQL_VALIDATION_CODES`, such as `claims_path_not_found` or `doctype_mismatch`. A mismatch has the `expected` and the `actual` value as `context`.
