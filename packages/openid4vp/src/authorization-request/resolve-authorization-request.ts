@@ -79,7 +79,8 @@ export type ResolvedOpenid4vpAuthorizationRequest = {
 export async function resolveOpenid4vpAuthorizationRequest(
   options: ResolveOpenid4vpAuthorizationRequestOptions
 ): Promise<ResolvedOpenid4vpAuthorizationRequest> {
-  const { wallet, callbacks } = options
+  const { callbacks } = options
+  let wallet = options.wallet
 
   const parsed = parseWithErrorHandling(
     z.union([zOpenid4vpAuthorizationRequestPayload, zOpenid4vpJarAuthorizationRequest]),
@@ -93,12 +94,17 @@ export async function resolveOpenid4vpAuthorizationRequest(
     jar = await verifyJarRequest({
       jarRequestParams: parsed,
       callbacks,
-      wallet,
+      wallet: { metadata: wallet?.metadata, nonce: wallet?.expectedNonce },
       // For IAE/DC API only request is allowed
       allowRequestUri: options.responseMode.type === 'direct_post',
       now: options.now,
       allowedSkewInSeconds: options.allowedSkewInSeconds,
     })
+
+    // The verifier only receives the wallet_nonce in a POST request (OpenID4VP 1.0 Section 5.10)
+    if (parsed.request_uri && parsed.request_uri_method !== 'post') {
+      wallet = { ...wallet, expectedNonce: undefined }
+    }
 
     authorizationRequestPayload = parseWithErrorHandling(
       zOpenid4vpAuthorizationRequestPayload,
