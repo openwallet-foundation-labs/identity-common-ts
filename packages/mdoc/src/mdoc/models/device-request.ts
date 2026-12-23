@@ -2,11 +2,13 @@ import { CborStructure, DataItem, TypedMap, typedMap } from '@owf/cose'
 import { z } from 'zod'
 import { DeviceRequestInfo, type DeviceRequestInfoOptions } from './device-request-info'
 import { DocRequest, type DocRequestEncodedStructure } from './doc-request'
+import { ReaderAuthAll, type ReaderAuthAllEncodedStructure } from './reader-auth-all'
 
 const zDeviceRequest = typedMap([
   ['version', z.string()],
   ['docRequests', z.array(z.instanceof(DocRequest))],
   ['deviceRequestInfo', z.instanceof(DeviceRequestInfo).exactOptional()],
+  ['readerAuthAll', z.array(z.instanceof(ReaderAuthAll)).min(1).exactOptional()],
 ] as const)
 
 // Every document set of a use case points at doc requests of this device request.
@@ -31,12 +33,14 @@ export type DeviceRequestEncodedStructure = z.input<typeof zDeviceRequest>
 
 export type DeviceRequestOptions = {
   /**
-   * Defaults to `'1.1'` when `deviceRequestInfo` is given and to `'1.0'` otherwise, as the second
-   * edition of ISO/IEC 18013-5 asks (10.2.2).
+   * Defaults to `'1.1'` when `deviceRequestInfo` or `readerAuthAll` is given and to `'1.0'` otherwise,
+   * as the second edition of ISO/IEC 18013-5 asks (10.2.2).
    */
   version?: string
   docRequests: Array<DocRequest>
   deviceRequestInfo?: DeviceRequestInfo | DeviceRequestInfoOptions
+  /** One or more signatures over the whole device request, each over a `ReaderAuthenticationAll` */
+  readerAuthAll?: Array<ReaderAuthAll>
 }
 
 export class DeviceRequest extends CborStructure<DeviceRequestEncodedStructure, DeviceRequestDecodedStructure> {
@@ -59,6 +63,15 @@ export class DeviceRequest extends CborStructure<DeviceRequestEncodedStructure, 
           map.set('deviceRequestInfo', DeviceRequestInfo.fromDataItem(deviceRequestInfo))
         }
 
+        // Anything but an array is left for the schema to reject.
+        const readerAuthAll = input.get('readerAuthAll')
+        if (Array.isArray(readerAuthAll)) {
+          map.set(
+            'readerAuthAll',
+            readerAuthAll.map((ra) => ReaderAuthAll.fromEncodedStructure(ra as ReaderAuthAllEncodedStructure))
+          )
+        }
+
         return map
       },
       encode: (output) => {
@@ -70,6 +83,14 @@ export class DeviceRequest extends CborStructure<DeviceRequestEncodedStructure, 
 
         const deviceRequestInfo = output.get('deviceRequestInfo')
         if (deviceRequestInfo) map.set('deviceRequestInfo', deviceRequestInfo.asDataItem)
+
+        const readerAuthAll = output.get('readerAuthAll')
+        if (readerAuthAll) {
+          map.set(
+            'readerAuthAll',
+            readerAuthAll.map((ra) => ra.encodedStructure)
+          )
+        }
 
         return map
       },
@@ -91,6 +112,14 @@ export class DeviceRequest extends CborStructure<DeviceRequestEncodedStructure, 
     return this.structure.get('deviceRequestInfo')
   }
 
+  /**
+   * The signatures of the reader over every items request and the `deviceRequestInfo` (ISO/IEC 18013-5
+   * second edition 10.2.2, 12.5).
+   */
+  public get readerAuthAll() {
+    return this.structure.get('readerAuthAll')
+  }
+
   public static create(options: DeviceRequestOptions): DeviceRequest {
     const deviceRequestInfo =
       options.deviceRequestInfo instanceof DeviceRequestInfo || options.deviceRequestInfo === undefined
@@ -98,10 +127,11 @@ export class DeviceRequest extends CborStructure<DeviceRequestEncodedStructure, 
         : DeviceRequestInfo.create(options.deviceRequestInfo)
 
     const map: DeviceRequestDecodedStructure = new TypedMap([
-      ['version', options.version ?? (deviceRequestInfo ? '1.1' : '1.0')],
+      ['version', options.version ?? (deviceRequestInfo || options.readerAuthAll ? '1.1' : '1.0')],
       ['docRequests', options.docRequests],
     ])
     if (deviceRequestInfo) map.set('deviceRequestInfo', deviceRequestInfo)
+    if (options.readerAuthAll) map.set('readerAuthAll', options.readerAuthAll)
     // biome-ignore lint/complexity/noThisInStatic: this.fromDecodedStructure is intentional for subclass support
     return this.fromDecodedStructure(map)
   }

@@ -1,6 +1,11 @@
-import { Sign1, type Sign1DecodedStructure, type Sign1EncodedStructure, type Sign1Options, verifyX5t } from '@owf/cose'
+import { Sign1, type Sign1DecodedStructure, type Sign1EncodedStructure, type Sign1Options } from '@owf/cose'
 import type { OrPromise } from '@owf/identity-common'
 import type { MdocContext } from '../../context'
+import {
+  readerCertificateChainCheck,
+  validateReaderCertificateChain,
+  verifyReaderAuthSignature,
+} from '../../utils/readerAuth'
 import { defaultVerificationCallback, onCategoryCheck, type VerificationCallback } from '../check-callback'
 import type { ItemsRequest } from './items-request'
 import { ReaderAuthentication, type ReaderAuthenticationOptions } from './reader-authentication'
@@ -14,13 +19,15 @@ export type ReaderAuthOptions = Sign1Options
  * can depend on what the reader requests, e.g. the CAs of the RICAL (second edition Annex F) for its docType.
  *
  * Called for each doc request whose reader auth signature and x5t checks passed, and not when certificate chain
- * validation is disabled. The certificate chain comes from the reader and is not validated yet. Every certificate
- * returned is a trust anchor, so returning a certificate of the chain trusts the reader on its own word.
+ * validation is disabled. With a `readerAuthAll` (second edition 12.5) it is called with the chain of each of its
+ * signatures, and then of the reader auth of the doc request, until one is trusted. The certificate chain comes from
+ * the reader and is not validated yet. Every certificate returned is a trust anchor, so returning a certificate of the
+ * chain trusts the reader on its own word.
  *
  * Returning no certificates fails the chain check. A thrown error rejects the verification instead of failing a check.
  */
 export type GetTrustedReaderCertificatesCallback = (options: {
-  /** The items request the reader auth signs */
+  /** The items request of the doc request, which the reader auth signs */
   itemsRequest: ItemsRequest
   /** The certificate chain of the reader auth, leaf first */
   certificateChain: Array<Uint8Array>
@@ -71,99 +78,42 @@ export class ReaderAuth extends Sign1 {
 
     const verificationCallback = options.verificationCallback ?? defaultVerificationCallback
 
-    const onReaderAuthCheck = onCategoryCheck(verificationCallback, 'READER_AUTH')
-    let hasFailedCheck = false
-    const onCheck: typeof onReaderAuthCheck = (item) => {
-      if (item.status === 'FAILED') hasFailedCheck = true
-      onReaderAuthCheck(item)
+    const onCheck = onCategoryCheck(verificationCallback, 'READER_AUTH')
+
+    const isValid = await verifyReaderAuthSignature(
+      { readerAuth: this, readerAuthentication, name: 'reader auth' },
+      onCheck,
+      ctx
+    )
+
+    if (options.disableCertificateChainValidation) return {}
+
+    const { trustedCertificates, now } = options
+
+    // A trust lookup can fetch a trust list, so it only runs for a reader auth that verified. A verification callback
+    // that doesn't throw gets here after a failed check too.
+    if (typeof trustedCertificates === 'function' && !isValid) {
+      onCheck({
+        status: 'FAILED',
+        check: readerCertificateChainCheck,
+        reason: 'Not checked, as the reader auth signature or x5t is invalid',
+      })
+      return {}
     }
 
-    let isValid: boolean
-    let reason: string | undefined
-    try {
-      // `certificate` throws when the reader auth has no x5chain, which is required (18013-5 9.1.4).
-      isValid = await this.verifySignature(
-        {
-          key: await ctx.x509.getPublicKey({ certificate: this.certificate, algorithm: this.algorithm }),
-          detachedPayload: readerAuthentication.encode({ asDataItem: true }),
-        },
-        { verify: ctx.cose.sign1.verify }
-      )
-      reason = isValid ? undefined : 'Signature is invalid on the reader auth'
-    } catch (error) {
-      isValid = false
-      reason = `Unable to verify the reader auth signature: ${error instanceof Error ? error.message : 'Unknown error'}`
+    const result = await validateReaderCertificateChain(
+      { readerAuth: this, itemsRequest: readerAuthentication.itemsRequest, trustedCertificates, now },
+      ctx
+    )
+    if (!result.chain) {
+      onCheck({ status: 'FAILED', check: readerCertificateChainCheck, reason: result.reason })
+      return {}
     }
+    onCheck({ status: 'PASSED', check: readerCertificateChainCheck })
 
-    onCheck({
-      status: isValid ? 'PASSED' : 'FAILED',
-      check: 'Reader auth signature must be valid',
-      reason,
-    })
-
-    // ISO/IEC 18013-5 (second edition) § 12.5.4: an x5t, if present, shall use SHA-256.
-    const x5tCheck = 'The x5t in the protected header, if present, must be SHA-256 and match the reader certificate'
-    try {
-      await verifyX5t(this, this.certificate, ctx.crypto)
-      onCheck({ status: 'PASSED', check: x5tCheck })
-    } catch (err) {
-      onCheck({ status: 'FAILED', check: x5tCheck, reason: err instanceof Error ? err.message : 'Unknown error' })
-    }
-
-    let trustedReaderCertificateChain: Array<Uint8Array> | undefined
-    if (!options.disableCertificateChainValidation) {
-      const trusted = options.trustedCertificates
-
-      // A trust lookup can fetch a trust list, so it only runs for a reader auth that verified. A verification callback
-      // that doesn't throw gets here after a failed check too.
-      if (typeof trusted === 'function' && hasFailedCheck) {
-        onCheck({
-          status: 'FAILED',
-          check: 'Reader certificate chain must be trusted',
-          reason: 'Not checked, as the reader auth signature or x5t is invalid',
-        })
-        return {}
-      }
-
-      // The callback gets a copy of the array, so reordering or replacing its entries doesn't change the chain that is
-      // validated.
-      const trustedCertificates =
-        typeof trusted === 'function'
-          ? await trusted({
-              itemsRequest: readerAuthentication.itemsRequest,
-              certificateChain: [...this.certificateChain],
-            })
-          : trusted
-
-      try {
-        if (!trustedCertificates || trustedCertificates.length === 0) {
-          throw new Error('No trusted reader certificates provided.')
-        }
-
-        const { chain } = await ctx.x509.verifyCertificateChain({
-          trustedCertificates,
-          x5chain: this.certificateChain,
-          now: options.now ?? new Date(),
-        })
-
-        // The x5chain is in the unprotected header, so anyone can send the chain of a trusted reader. It only
-        // identifies the reader when the signature and x5t checks passed.
-        if (!hasFailedCheck) trustedReaderCertificateChain = chain
-
-        onCheck({
-          status: 'PASSED',
-          check: 'Reader certificate chain must be trusted',
-        })
-      } catch (err) {
-        onCheck({
-          status: 'FAILED',
-          check: 'Reader certificate chain must be trusted',
-          reason: err instanceof Error ? err.message : 'Unknown error',
-        })
-      }
-    }
-
-    return { trustedReaderCertificateChain }
+    // The x5chain is in the unprotected header, so anyone can send the chain of a trusted reader. It only
+    // identifies the reader when the signature and x5t checks passed.
+    return isValid ? { trustedReaderCertificateChain: result.chain } : {}
   }
 
   public static create(options: ReaderAuthOptions) {

@@ -1,6 +1,7 @@
 import { TypedMap, typedMap } from '@owf/cose'
 import { z } from 'zod'
 import { OriginalBytesCborStructure } from '../original-bytes-cbor-structure'
+import { Capabilities, type CapabilitiesEncodedStructure } from './capabilities'
 import { DeviceRetrievalMethod, type DeviceRetrievalMethodEncodedStructure } from './device-retrieval-method'
 import { ProtocolInfo, type ProtocolInfoStructure } from './protocol-info'
 import { Security, type SecurityEncodedStructure } from './security'
@@ -12,6 +13,7 @@ enum DeviceEngagementKeys {
   DeviceRetrievalMethods = 2,
   ServerRetrievalMethods = 3,
   ProtocolInfo = 4,
+  Capabilities = 6,
 }
 
 const zDeviceEngagement = typedMap([
@@ -21,6 +23,7 @@ const zDeviceEngagement = typedMap([
   // 18013-5 8.2.1.1: ServerRetrievalMethods = { ? "webApi" : WebApi, ? "oidc" : Oidc }, a single map.
   [DeviceEngagementKeys.ServerRetrievalMethods, z.instanceof(ServerRetrievalMethod).exactOptional()],
   [DeviceEngagementKeys.ProtocolInfo, z.instanceof(ProtocolInfo).exactOptional()],
+  [DeviceEngagementKeys.Capabilities, z.instanceof(Capabilities).exactOptional()],
 ] as const)
 
 export type DeviceEngagementEncodedStructure = z.input<typeof zDeviceEngagement>
@@ -32,6 +35,8 @@ export type DeviceEngagementOptions = {
   deviceRetrievalMethods?: Array<DeviceRetrievalMethod>
   serverRetrievalMethods?: ServerRetrievalMethod
   protocolInfo?: ProtocolInfo
+  /** Added by the second edition of ISO/IEC 18013-5, whose device engagement has version `'1.1'` */
+  capabilities?: Capabilities
 }
 
 export class DeviceEngagement extends OriginalBytesCborStructure<
@@ -74,6 +79,15 @@ export class DeviceEngagement extends OriginalBytesCborStructure<
           )
         }
 
+        if (input.has(DeviceEngagementKeys.Capabilities)) {
+          map.set(
+            DeviceEngagementKeys.Capabilities,
+            Capabilities.fromEncodedStructure(
+              input.get(DeviceEngagementKeys.Capabilities) as CapabilitiesEncodedStructure
+            )
+          )
+        }
+
         return map
       },
       encode: (output) => {
@@ -97,6 +111,11 @@ export class DeviceEngagement extends OriginalBytesCborStructure<
         const protocolInfo = output.get(DeviceEngagementKeys.ProtocolInfo)
         if (protocolInfo) {
           map.set(DeviceEngagementKeys.ProtocolInfo, protocolInfo.encodedStructure)
+        }
+
+        const capabilities = output.get(DeviceEngagementKeys.Capabilities)
+        if (capabilities) {
+          map.set(DeviceEngagementKeys.Capabilities, capabilities.encodedStructure)
         }
 
         return map
@@ -124,6 +143,10 @@ export class DeviceEngagement extends OriginalBytesCborStructure<
     return this.structure.get(DeviceEngagementKeys.ProtocolInfo)
   }
 
+  public get capabilities() {
+    return this.structure.get(DeviceEngagementKeys.Capabilities)
+  }
+
   public static create(options: DeviceEngagementOptions): DeviceEngagement {
     const map: DeviceEngagementDecodedStructure = new TypedMap([
       [DeviceEngagementKeys.Version, options.version],
@@ -140,6 +163,10 @@ export class DeviceEngagement extends OriginalBytesCborStructure<
 
     if (options.protocolInfo !== undefined) {
       map.set(DeviceEngagementKeys.ProtocolInfo, options.protocolInfo)
+    }
+
+    if (options.capabilities !== undefined) {
+      map.set(DeviceEngagementKeys.Capabilities, options.capabilities)
     }
 
     // biome-ignore lint/complexity/noThisInStatic: this.fromDecodedStructure is intentional for subclass support
