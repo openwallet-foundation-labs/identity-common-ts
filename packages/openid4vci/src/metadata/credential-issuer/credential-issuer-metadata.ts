@@ -130,6 +130,16 @@ export async function fetchCredentialIssuerMetadata(
   // The url that served the metadata, for the error messages
   let metadataUrl = wellKnownMetadataUrl
 
+  // credential issuer param MUST match
+  const assertCredentialIssuerMatches = (metadata: FetchCredentialIssuerMetadataReturn, url: string) => {
+    const { credential_issuer } = metadata.credentialIssuerMetadata
+    if (credential_issuer !== credentialIssuer) {
+      throw new Oauth2Error(
+        `The 'credential_issuer' parameter '${credential_issuer}' in the well known credential issuer metadata at '${url}' does not match the provided credential issuer '${credentialIssuer}'.`
+      )
+    }
+  }
+
   // If the metadata is not available at the well-known url, fetch it at the url without the trailing slash, where some
   // issuers publish it, and then at the legacy url. These are the same if the issuer has no trailing slash or subpath.
   for (const url of new Set([
@@ -138,17 +148,25 @@ export async function fetchCredentialIssuerMetadata(
     legacyWellKnownMetadataUrl,
   ])) {
     metadataUrl = url
+    // Issuers that only publish their metadata at one of the other urls may answer this one with anything, e.g. a 403, a
+    // catch-all page or the metadata of another issuer, so no unusable response prevents the other urls from being tried.
+    const isTrailingSlashUrl = url === wellKnownMetadataUrl && url !== wellKnownMetadataUrlWithoutTrailingSlash
     try {
-      result = await fetchWellKnownMetadata(url, zResponse, {
+      const response = await fetchWellKnownMetadata(url, zResponse, {
         type: 'credentialIssuerMetadata',
         fetch: options?.callbacks?.fetch,
         fetchLimits: options?.callbacks?.fetchLimits,
         acceptedContentType,
       })
+      // Signed metadata is checked when it is verified, which does not fall back
+      if (isTrailingSlashUrl && response && typeof response !== 'string') assertCredentialIssuerMatches(response, url)
+
+      result = response
       if (result) break
     } catch (error) {
       // If an earlier attempt also errored, throw that original error
       firstError ??= error
+      if (isTrailingSlashUrl) continue
       // An error response or metadata that does not validate is thrown. A failed request, e.g. because a CORS-policy
       // blocked it, is kept, and thrown if the other urls fail too.
       if (error instanceof IdentityError && !isFetchFailedRequestError(error)) throw firstError
@@ -205,15 +223,7 @@ export async function fetchCredentialIssuerMetadata(
     issuerMetadataWithVersion = result
   }
 
-  // credential issuer param MUST match
-  if (
-    issuerMetadataWithVersion &&
-    issuerMetadataWithVersion.credentialIssuerMetadata.credential_issuer !== credentialIssuer
-  ) {
-    throw new Oauth2Error(
-      `The 'credential_issuer' parameter '${issuerMetadataWithVersion.credentialIssuerMetadata.credential_issuer}' in the well known credential issuer metadata at '${metadataUrl}' does not match the provided credential issuer '${credentialIssuer}'.`
-    )
-  }
+  if (issuerMetadataWithVersion) assertCredentialIssuerMatches(issuerMetadataWithVersion, metadataUrl)
 
   return issuerMetadataWithVersion
 }

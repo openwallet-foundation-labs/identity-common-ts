@@ -70,5 +70,47 @@ describe('fetchCredentialIssuerMetadata', () => {
         servedUrl,
       ])
     })
+
+    const issuerWithSlash = 'https://issuer.example/tenant/'
+    const urlWithoutSlash = 'https://issuer.example/.well-known/openid-credential-issuer/tenant'
+    const urlWithSlash = `${urlWithoutSlash}/`
+
+    test.each([
+      ['a 403', () => new HttpResponse(null, { status: 403 })],
+      ['an HTML page', () => HttpResponse.html('<html></html>')],
+      ['invalid metadata', () => HttpResponse.json({})],
+      [
+        'the metadata of another issuer',
+        () => HttpResponse.json({ ...credentialIssuerMetadata, credential_issuer: 'https://issuer.example' }),
+      ],
+    ])('tries the well-known url without the trailing slash when the first one returns %s', async (_, respond) => {
+      const requestedUrls: string[] = []
+      server.resetHandlers(
+        http.get('https://issuer.example/*', ({ request }) => {
+          requestedUrls.push(request.url)
+          return request.url === urlWithSlash
+            ? respond()
+            : HttpResponse.json({ ...credentialIssuerMetadata, credential_issuer: issuerWithSlash })
+        })
+      )
+
+      const result = await fetchCredentialIssuerMetadata(issuerWithSlash, { callbacks: { fetch } })
+
+      expect(result?.credentialIssuerMetadata.credential_issuer).toEqual(issuerWithSlash)
+      expect(requestedUrls).toEqual([urlWithSlash, urlWithoutSlash])
+    })
+
+    test.each([404, 500])('throws the first error when the other urls return a %s', async (status) => {
+      server.resetHandlers(
+        http.get(
+          'https://issuer.example/*',
+          ({ request }) => new HttpResponse(null, { status: request.url === urlWithSlash ? 403 : status })
+        )
+      )
+
+      await expect(fetchCredentialIssuerMetadata(issuerWithSlash, { callbacks: { fetch } })).rejects.toThrow(
+        `Fetching well known metadata from '${urlWithSlash}' resulted in an unsuccessful response with status '403'.`
+      )
+    })
   })
 })

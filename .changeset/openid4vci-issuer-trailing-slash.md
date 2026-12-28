@@ -2,4 +2,4 @@
 "@openid4vc/openid4vci": patch
 ---
 
-`fetchCredentialIssuerMetadata` and `resolveIssuerMetadata` keep the trailing slash of a credential issuer such as `https://issuer.example/tenant/` in the well-known URL, as in OpenID4VCI 1.0 Section 12.2.2. It was removed, so the metadata of issuers that only publish it at the URL with the slash was not found. The URL without the slash is still tried after it.
+`fetchCredentialIssuerMetadata` and `resolveIssuerMetadata` keep the trailing slash of a credential issuer such as `https://issuer.example/tenant/` in the well-known URL, as in OpenID4VCI 1.0 Section 12.2.2. It was removed, so the metadata of issuers that only publish it at the URL with the slash was not found. The URL without the slash is still tried after it, also when the URL with the slash returns an error or an unusable response, e.g. a 403, an HTML page or the metadata of another issuer. If no URL works, the first error is thrown.
