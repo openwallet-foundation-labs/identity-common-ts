@@ -48,7 +48,7 @@
     "@sd-jwt/sd-jwt-vc": "workspace:*",
     "@types/node": "^26.6.12",
     "dcql": "workspace:*",
-    "fast-check": "^4.11.1",
+    "fast-check": "^5.0.1",
     "hpke": "^1.1.10",
     "husky": "^9.1.7",
     "jose": "^6.3.1",
