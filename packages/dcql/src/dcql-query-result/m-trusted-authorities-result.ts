@@ -20,7 +20,8 @@ export namespace DcqlTrustedAuthoritiesResult {
   })
 
   export const zTrustedAuthoritySuccessResult = z.union([
-    // In this case there is no trusted authority on the query
+    // In this case there is no trusted authority on the query, or they were not matched because of
+    // `disableTrustedAuthoritiesMatch`
     z.object({
       success: z.literal(true),
       valid_trusted_authority: z.undefined().optional(),

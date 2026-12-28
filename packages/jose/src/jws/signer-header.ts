@@ -7,7 +7,7 @@ import { type JwsSigner, type JwsSignerMethod, jwsHeaderFromSigner } from './sig
 const isSameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
   a.length === b.length && a.every((value, index) => value === b[index])
 
-/** Same key when the RFC 7638 thumbprint members match, or all members for key types RFC 7638 doesn't cover. */
+/** Same key when the thumbprint members match, or all members for a key type without thumbprint members. */
 const isSameKey = (a: Jwk, b: Jwk): boolean => {
   const componentsA = zJwkThumbprintComponents.safeParse(a)
   const componentsB = zJwkThumbprintComponents.safeParse(b)
