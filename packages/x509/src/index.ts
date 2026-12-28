@@ -9,6 +9,16 @@
  */
 
 export { parseCertificate } from './certificate'
+export {
+  CERTIFICATE_PROFILE_VALIDATION_CODES,
+  type CertificateProfile,
+  type CertificateProfileExtension,
+  type CertificateProfileSubjectAttribute,
+  type CertificateProfileValidationCode,
+  type CertificateProfileValidationIssue,
+  type CertificateProfileValidationResult,
+  validateCertificateProfile,
+} from './certificate-profile'
 export type { AttributeName, CrlReason, QcType, SignatureAlgorithm } from './constants'
 export {
   ACCESS_METHODS,

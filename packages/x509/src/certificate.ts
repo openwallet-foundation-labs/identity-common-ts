@@ -6,11 +6,13 @@ import {
   CertificatePolicies,
   CRLDistributionPoints,
   ExtendedKeyUsage,
+  IssueAlternativeName,
   id_ce_authorityKeyIdentifier,
   id_ce_basicConstraints,
   id_ce_certificatePolicies,
   id_ce_cRLDistributionPoints,
   id_ce_extKeyUsage,
+  id_ce_issuerAltName,
   id_ce_keyUsage,
   id_ce_subjectAltName,
   id_ce_subjectKeyIdentifier,
@@ -97,6 +99,7 @@ export function parseCertificate(input: CertificateInput, options?: IAsnParseOpt
   const decode = <T>(oid: string, type: new () => T, name: string) => decodeExtension(extensions, oid, type, name)
 
   const san = decode(id_ce_subjectAltName, SubjectAlternativeName, 'subjectAltName')
+  const ian = decode(id_ce_issuerAltName, IssueAlternativeName, 'issuerAltName')
   const keyUsage = decode(id_ce_keyUsage, KeyUsage, 'keyUsage')
   const eku = decode(id_ce_extKeyUsage, ExtendedKeyUsage, 'extKeyUsage')
   const basicConstraints = decode(id_ce_basicConstraints, BasicConstraints, 'basicConstraints')
@@ -128,6 +131,7 @@ export function parseCertificate(input: CertificateInput, options?: IAsnParseOpt
 
     policies: toPolicies(decode(id_ce_certificatePolicies, CertificatePolicies, 'certificatePolicies')),
     subjectAlternativeNames: san ? toSubjectAlternativeNames(san) : emptySubjectAlternativeNames(),
+    issuerAlternativeNames: ian ? toSubjectAlternativeNames(ian) : emptySubjectAlternativeNames(),
     keyUsage: keyUsage?.toJSON(),
     extendedKeyUsage: eku ? [...eku] : undefined,
     basicConstraints: basicConstraints

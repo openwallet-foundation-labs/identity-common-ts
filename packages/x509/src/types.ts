@@ -137,6 +137,8 @@ export interface Certificate extends SignedStructure {
 
   policies: CertificatePolicyInformation[]
   subjectAlternativeNames: SubjectAlternativeNames
+  /** Same forms as {@link subjectAlternativeNames} (RFC 5280 clause 4.2.1.7) */
+  issuerAlternativeNames: SubjectAlternativeNames
   keyUsage?: KeyUsageType[]
   extendedKeyUsage?: string[]
   basicConstraints?: { cA: boolean; pathLenConstraint?: number }

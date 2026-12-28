@@ -37,6 +37,29 @@ A reader signs each doc request with a `ReaderAuth`, the whole device request wi
 
 Every signature that is present has to be valid. When more than one covers a doc request, it is enough that one of their readers is trusted, as a reader can sign with a certificate per trust framework.
 
+### Certificate profiles
+
+`IACA_ROOT_CERTIFICATE_PROFILE` and `MDL_DOCUMENT_SIGNER_CERTIFICATE_PROFILE` are the certificate profiles of ISO/IEC 18013-5:2021 Annex B for an IACA root certificate (B.1.2) and an mDL document signer certificate (B.1.4). Check a certificate against them with `validateCertificateProfile` of [`@owf/x509`](../x509):
+
+```typescript
+import { MDL_DOCUMENT_SIGNER_CERTIFICATE_PROFILE } from '@owf/mdoc'
+import { parseCertificate, validateCertificateProfile } from '@owf/x509'
+
+const { valid, issues } = validateCertificateProfile(
+  parseCertificate(certificate),
+  MDL_DOCUMENT_SIGNER_CERTIFICATE_PROFILE
+)
+```
+
+The check is optional. Verifying an mdoc does not do it, as not every issuer follows the profiles. It only looks at the content of one certificate, so these are still up to you:
+
+- the signature and the chain of the certificate, whether it is valid now, and whether it is revoked or trusted
+- how the serial number and the key identifiers were generated
+- the ASN.1 string types of the subject and issuer
+- the `reasons` and `cRLIssuer` fields of the CRL distribution points
+
+The document signer profile requires the key purpose of an mDL document signer, so do not use it for other document types, such as an EU PID.
+
 ## Dependencies
 
 - [@owf/cose](https://www.npmjs.com/package/@owf/cose)

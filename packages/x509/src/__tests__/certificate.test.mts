@@ -23,6 +23,7 @@ import { generateSubjectKey, webCryptoSigner, webCryptoVerifier } from './crypto
 import {
   CA_CERTIFICATE_PEM,
   CA_PRIVATE_JWK,
+  ISSUER_ALT_NAME_CERTIFICATE_PEM,
   OPENSSL_LEAF_CERTIFICATE_PEM,
   QC_PDS_UTF8_LANGUAGE_CERTIFICATE_PEM,
 } from './fixtures.mjs'
@@ -66,6 +67,14 @@ describe('parseCertificate', () => {
       otherNames: [{ typeId: ATTRIBUTE_TYPES.telephoneNumber, text: '+4930123456' }],
     })
     expect(telephoneNumbers(cert.subjectAlternativeNames)).toEqual(['+4930123456'])
+  })
+
+  it('parses issuer alternative names', () => {
+    expect(parseCertificate(ISSUER_ALT_NAME_CERTIFICATE_PEM).issuerAlternativeNames).toMatchObject({
+      uris: ['https://iaca.example.com'],
+      emails: ['iaca@example.com'],
+    })
+    expect(cert.issuerAlternativeNames).toMatchObject({ uris: [], emails: [] })
   })
 
   it('parses revocation, key identifier and QC statement extensions', () => {

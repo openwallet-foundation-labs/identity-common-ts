@@ -15,6 +15,7 @@ export {
   UnprotectedHeaders,
 } from '@owf/cose'
 export { StatusListInfo } from '@owf/token-status-list'
+export { IACA_ROOT_CERTIFICATE_PROFILE, MDL_DOCUMENT_SIGNER_CERTIFICATE_PROFILE } from './certificate-profiles'
 export * from './context'
 export * from './holder'
 export * from './iso-mdoc-dc-api'
