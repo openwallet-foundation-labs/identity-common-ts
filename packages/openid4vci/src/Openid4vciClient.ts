@@ -333,7 +333,7 @@ export class Openid4vciClient {
         }
       }
 
-      const result = await oauth2Client.initiateAuthorization({
+      const { attestationChallenge, ...result } = await oauth2Client.initiateAuthorization({
         clientId: options.clientId,
         pkceCodeVerifier: options.pkceCodeVerifier,
         redirectUri: options.redirectUri,
@@ -350,6 +350,7 @@ export class Openid4vciClient {
 
       return {
         ...result,
+        walletAttestation: attestationChallenge ? { attestationChallenge } : undefined,
         authorizationFlow: AuthorizationFlow.Oauth2Redirect,
         authorizationServer: authorizationServerMetadata.issuer,
       }
@@ -389,7 +390,10 @@ export class Openid4vciClient {
    * but specifically focused on a credential offer
    */
   public async createAuthorizationRequestUrlFromOffer(
-    options: Omit<CreateAuthorizationRequestUrlOptions, 'callbacks' | 'authorizationServerMetadata'> & {
+    options: Omit<
+      CreateAuthorizationRequestUrlOptions,
+      'callbacks' | 'authorizationServerMetadata' | 'attestationChallenge'
+    > & {
       credentialOffer: CredentialOfferObject
       issuerMetadata: IssuerMetadataResult
     }

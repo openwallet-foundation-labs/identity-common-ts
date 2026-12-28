@@ -15,7 +15,7 @@ import { Oauth2ErrorCodes } from './z-oauth2-error'
 export async function authorizationServerRequestWithRetry<T>(options: {
   dpop?: RequestDpopOptions
   attestationChallenge?: string
-  request: (dpop?: RequestDpopOptions, attestationChallenge?: string) => Promise<T>
+  request: (options: { dpop?: RequestDpopOptions; attestationChallenge?: string }) => Promise<T>
 }): Promise<T> {
   let { dpop, attestationChallenge } = options
   let canRetryDpopNonce = dpop !== undefined
@@ -23,7 +23,7 @@ export async function authorizationServerRequestWithRetry<T>(options: {
 
   while (true) {
     try {
-      return await options.request(dpop, attestationChallenge)
+      return await options.request({ dpop, attestationChallenge })
     } catch (error) {
       if (!(error instanceof Oauth2ClientErrorResponseError)) throw error
 

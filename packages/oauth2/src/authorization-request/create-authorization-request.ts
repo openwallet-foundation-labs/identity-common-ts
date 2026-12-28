@@ -77,6 +77,11 @@ export interface CreateAuthorizationRequestUrlOptions {
    * If PAR is not used only the `dpop_jkt` property will be included in the request
    */
   dpop?: RequestDpopOptions
+
+  /**
+   * Client attestation challenge from an earlier response of the authorization server, used for the first PAR attempt
+   */
+  attestationChallenge?: string
 }
 
 /**
@@ -85,13 +90,8 @@ export interface CreateAuthorizationRequestUrlOptions {
  * If the authorization server supports Pushed Authorization Requests (PAR) the
  * request will first be pushed to the authorization request, and a reference to
  * the authorization request will be returned (using the 'request_uri' param).
- *
- * @param initialAttestationChallenge challenge from an earlier response, used for the first PAR attempt
  */
-export async function createAuthorizationRequestUrl(
-  options: CreateAuthorizationRequestUrlOptions,
-  initialAttestationChallenge?: string
-) {
+export async function createAuthorizationRequestUrl(options: CreateAuthorizationRequestUrlOptions) {
   const authorizationServerMetadata = options.authorizationServerMetadata
 
   const pushedAuthorizationRequestEndpoint = authorizationServerMetadata.pushed_authorization_request_endpoint
@@ -123,7 +123,7 @@ export async function createAuthorizationRequestUrl(
   }
   let pushedAuthorizationRequest: PushedAuthorizationRequest | undefined
   let dpop: RequestDpopOptions | undefined = options.dpop
-  let attestationChallenge = initialAttestationChallenge
+  let attestationChallenge = options.attestationChallenge
 
   if (authorizationServerMetadata.require_pushed_authorization_requests || pushedAuthorizationRequestEndpoint) {
     // Use PAR if supported or required
@@ -136,7 +136,7 @@ export async function createAuthorizationRequestUrl(
     const parResult = await authorizationServerRequestWithRetry({
       dpop: options.dpop,
       attestationChallenge,
-      request: async (dpop, attestationChallenge) => {
+      request: async ({ dpop, attestationChallenge }) => {
         const dpopHeaders = dpop
           ? await createDpopHeadersForRequest({
               request: {

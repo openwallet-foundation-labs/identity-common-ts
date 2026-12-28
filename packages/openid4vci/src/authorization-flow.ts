@@ -3,7 +3,10 @@ import type { CredentialOfferObject } from './credential-offer/z-credential-offe
 import type { IssuerMetadataResult } from './metadata/fetch-issuer-metadata'
 
 export interface InitiateAuthorizationOptions
-  extends Omit<CreateAuthorizationRequestUrlOptions, 'callbacks' | 'authorizationServerMetadata'> {
+  extends Omit<
+    CreateAuthorizationRequestUrlOptions,
+    'callbacks' | 'authorizationServerMetadata' | 'attestationChallenge'
+  > {
   credentialOffer: CredentialOfferObject
   issuerMetadata: IssuerMetadataResult
 }
@@ -48,10 +51,12 @@ export interface AuthorizationFlowOauth2Redirect {
   dpop?: RequestDpopOptions
   pkce?: CreatePkceReturn
 
-  /**
-   * Client attestation challenge from the response of the authorization server, to use in the next request
-   */
-  attestationChallenge?: string
+  walletAttestation?: {
+    /**
+     * Challenge from the response of the authorization server, to use for the wallet attestation in the next request
+     */
+    attestationChallenge: string
+  }
 
   authorizationRequestUrl: string
 }

@@ -126,7 +126,7 @@ describe('Client Attestation challenge and DPoP nonce retry', () => {
     {
       name: 'pushed authorization request',
       endpoint: parEndpoint,
-      send: (client: Oauth2Client, dpop?: RequestDpopOptions) =>
+      send: (client: Oauth2Client, dpop?: RequestDpopOptions, attestationChallenge?: string) =>
         client.createAuthorizationRequestUrl({
           authorizationServerMetadata: {
             ...authorizationServerMetadata,
@@ -134,6 +134,7 @@ describe('Client Attestation challenge and DPoP nonce retry', () => {
           },
           clientId: 'wallet',
           dpop,
+          attestationChallenge,
         }),
       success: (headers?: Record<string, string>) =>
         HttpResponse.json({ request_uri: 'urn:request', expires_in: 60 }, { status: 201, headers }),
@@ -141,13 +142,14 @@ describe('Client Attestation challenge and DPoP nonce retry', () => {
     {
       name: 'authorization challenge request',
       endpoint: authorizationChallengeEndpoint,
-      send: (client: Oauth2Client, dpop?: RequestDpopOptions) =>
+      send: (client: Oauth2Client, dpop?: RequestDpopOptions, attestationChallenge?: string) =>
         client.sendAuthorizationChallengeRequest({
           authorizationServerMetadata: {
             ...authorizationServerMetadata,
             authorization_challenge_endpoint: authorizationChallengeEndpoint,
           },
           dpop,
+          attestationChallenge,
         }),
       success: (headers?: Record<string, string>) => HttpResponse.json({ authorization_code: 'code' }, { headers }),
     },
@@ -171,6 +173,15 @@ describe('Client Attestation challenge and DPoP nonce retry', () => {
         errorResponse: { error: 'use_attestation_challenge' },
       })
       expect(requests).toEqual([{}, { challenge: 'challenge-1' }])
+    })
+
+    test('uses the attestationChallenge option for the first request, and returns it without a newer one', async () => {
+      const requests = mockEndpoint(endpoint, [success()])
+
+      await expect(send(createClient(), undefined, 'challenge-0')).resolves.toMatchObject({
+        attestationChallenge: 'challenge-0',
+      })
+      expect(requests).toEqual([{ challenge: 'challenge-0' }])
     })
 
     test('returns a new challenge from a successful response', async () => {
@@ -310,6 +321,28 @@ describe('Client Attestation challenge and DPoP nonce retry', () => {
     })
 
     expect(requests).toEqual([{}, { nonce: 'nonce-1' }])
+  })
+
+  test('initiateAuthorization uses the attestationChallenge option for both requests', async () => {
+    const challengeRequests = mockEndpoint(authorizationChallengeEndpoint, [
+      HttpResponse.json({ error: 'redirect_to_web' }, { status: 400 }),
+    ])
+    const parRequests = mockEndpoint(parEndpoint, [
+      HttpResponse.json({ request_uri: 'urn:request', expires_in: 60 }, { status: 201 }),
+    ])
+
+    await createClient().initiateAuthorization({
+      authorizationServerMetadata: {
+        ...authorizationServerMetadata,
+        authorization_challenge_endpoint: authorizationChallengeEndpoint,
+        pushed_authorization_request_endpoint: parEndpoint,
+      },
+      clientId: 'wallet',
+      attestationChallenge: 'challenge-0',
+    })
+
+    expect(challengeRequests).toEqual([{ challenge: 'challenge-0' }])
+    expect(parRequests).toEqual([{ challenge: 'challenge-0' }])
   })
 
   test('initiateAuthorization returns the challenge of a redirect_to_web error with a request_uri', async () => {

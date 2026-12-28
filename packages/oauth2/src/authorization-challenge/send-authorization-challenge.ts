@@ -77,6 +77,11 @@ export interface SendAuthorizationChallengeRequestOptions {
    * DPoP options
    */
   dpop?: RequestDpopOptions
+
+  /**
+   * Client attestation challenge from an earlier response of the authorization server, used for the first attempt
+   */
+  attestationChallenge?: string
 }
 
 /**
@@ -122,7 +127,8 @@ export async function sendAuthorizationChallengeRequest(options: SendAuthorizati
 
   return authorizationServerRequestWithRetry({
     dpop: options.dpop,
-    request: async (dpop, attestationChallenge) => {
+    attestationChallenge: options.attestationChallenge,
+    request: async ({ dpop, attestationChallenge }) => {
       const dpopHeaders = dpop
         ? await createDpopHeadersForRequest({
             request: {

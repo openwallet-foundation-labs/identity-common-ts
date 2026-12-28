@@ -903,7 +903,7 @@ describe('Openid4vciClient', () => {
       state,
     })
     assert(authorization.authorizationFlow === AuthorizationFlow.Oauth2Redirect)
-    expect(authorization.attestationChallenge).toBe('next-challenge')
+    expect(authorization.walletAttestation).toEqual({ attestationChallenge: 'next-challenge' })
     // Authorization challenge, then PAR after the redirect_to_web response
     expect(requestStates).toEqual([state, state])
   })
