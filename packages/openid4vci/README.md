@@ -71,6 +71,16 @@ The proof type must be in `proof_types_supported`, the proof `alg` in
 `cryptographic_binding_methods_supported`. A check is skipped when its field is
 absent, and a failed check throws `invalid_proof`.
 
+### HAIP
+
+`validateHaipIssuerMetadata` checks the result of `resolveIssuerMetadata` against the
+requirements of the [High Assurance Interoperability Profile 1.0](https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html)
+on the metadata, and returns every deviation. The other functions don't require HAIP.
+
+```ts
+const { valid, issues } = validateHaipIssuerMetadata(await client.resolveIssuerMetadata(credentialIssuer))
+```
+
 ## Dependencies
 
 - [@openid4vc/oauth2](https://www.npmjs.com/package/@openid4vc/oauth2)
