@@ -88,7 +88,7 @@ describe('request_uri_method post', () => {
   test('sends wallet_metadata as one JSON parameter and the wallet_nonce', async () => {
     const requests = serveRequestObject(await createRequestObject({ wallet_nonce: walletNonce }))
 
-    const resolved = await resolve(postParams, { metadata, expectedNonce: walletNonce })
+    const resolved = await resolve(postParams, { metadata, nonce: walletNonce })
 
     expect(resolved.authorizationRequestPayload).toMatchObject({ wallet_nonce: walletNonce })
     expect(requests).toEqual([
@@ -107,7 +107,7 @@ describe('request_uri_method post', () => {
   test('sends the wallet_nonce without metadata', async () => {
     const requests = serveRequestObject(await createRequestObject({ wallet_nonce: walletNonce }))
 
-    await resolve(postParams, { expectedNonce: walletNonce })
+    await resolve(postParams, { nonce: walletNonce })
 
     expect(requests).toMatchObject([{ method: 'POST', body: `wallet_nonce=${walletNonce}` }])
   })
@@ -134,9 +134,7 @@ describe('request_uri_method post', () => {
     const requests = serveRequestObject(await createRequestObject({ client_id: clientId, wallet_nonce: walletNonce }))
 
     // The prefix does not allow a signed request object
-    await expect(
-      resolve({ ...postParams, client_id: clientId }, { metadata, expectedNonce: walletNonce })
-    ).rejects.toThrow()
+    await expect(resolve({ ...postParams, client_id: clientId }, { metadata, nonce: walletNonce })).rejects.toThrow()
 
     expect(requests).toHaveLength(1)
     expect(parseXwwwFormUrlEncoded(requests[0].body)).toEqual({
@@ -153,7 +151,7 @@ describe('request_uri_method post', () => {
 
     // A wallet_nonce outside of the request object does not count
     await expect(
-      resolve({ ...postParams, wallet_nonce: walletNonce }, { metadata, expectedNonce: walletNonce })
+      resolve({ ...postParams, wallet_nonce: walletNonce }, { metadata, nonce: walletNonce })
     ).rejects.toMatchObject({
       errorResponse: { error: 'invalid_request', error_description: expect.stringContaining('wallet_nonce') },
     })
@@ -178,7 +176,7 @@ describe.each([
   ])('sends no wallet options and accepts a request object %s wallet_nonce', async (_, additionalPayload) => {
     const requests = serveRequestObject(await createRequestObject(additionalPayload))
 
-    await expect(resolve(getParams, { metadata, expectedNonce: walletNonce })).resolves.toMatchObject({
+    await expect(resolve(getParams, { metadata, nonce: walletNonce })).resolves.toMatchObject({
       jar: { sendBy: 'reference' },
     })
     expect(requests).toMatchObject([{ method: 'GET', url: requestUri, body: '' }])
@@ -192,7 +190,7 @@ describe('wallet_nonce of a request passed by value', () => {
   ])('rejects a %s wallet_nonce, as the wallet may have fetched the request object itself', async (_, payload) => {
     const request = await createRequestObject(payload)
 
-    await expect(resolve({ request }, { expectedNonce: walletNonce })).rejects.toMatchObject({
+    await expect(resolve({ request }, { nonce: walletNonce })).rejects.toMatchObject({
       errorResponse: { error: 'invalid_request', error_description: expect.stringContaining('wallet_nonce') },
     })
   })
@@ -200,7 +198,7 @@ describe('wallet_nonce of a request passed by value', () => {
   test('accepts the expected wallet_nonce', async () => {
     const request = await createRequestObject({ wallet_nonce: walletNonce })
 
-    await expect(resolve({ request }, { expectedNonce: walletNonce })).resolves.toMatchObject({
+    await expect(resolve({ request }, { nonce: walletNonce })).resolves.toMatchObject({
       jar: { sendBy: 'value' },
     })
   })

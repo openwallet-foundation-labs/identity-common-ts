@@ -14,7 +14,7 @@ export interface WalletVerificationOptions {
    * set it to `get`. A wallet that requires replay protection must compare `authorizationRequestPayload.wallet_nonce`
    * of the resolved request with the nonce itself, which rejects request objects fetched with GET.
    */
-  expectedNonce?: string
+  nonce?: string
 
   /**
    * The `wallet_metadata`. When resolving a request, it is sent to the `request_uri` if `request_uri_method` is `post`.
@@ -88,22 +88,19 @@ export const validateOpenid4vpAuthorizationRequestPayload = (
     })
   }
 
-  if (walletVerificationOptions?.expectedNonce !== undefined && !params.wallet_nonce) {
+  if (walletVerificationOptions?.nonce !== undefined && !params.wallet_nonce) {
     throw new Oauth2ServerErrorResponseError({
       error: Oauth2ErrorCodes.InvalidRequest,
       error_description:
-        'The "wallet_nonce" parameter MUST be present in the authorization request when the "expectedNonce" parameter is provided.',
+        'The "wallet_nonce" parameter MUST be present in the authorization request when the wallet "nonce" option is provided.',
     })
   }
 
-  if (
-    walletVerificationOptions?.expectedNonce !== undefined &&
-    walletVerificationOptions.expectedNonce !== params.wallet_nonce
-  ) {
+  if (walletVerificationOptions?.nonce !== undefined && walletVerificationOptions.nonce !== params.wallet_nonce) {
     throw new Oauth2ServerErrorResponseError({
       error: Oauth2ErrorCodes.InvalidRequest,
       error_description:
-        'The "wallet_nonce" parameter MUST match the "expectedNonce" parameter when the "expectedNonce" parameter is provided.',
+        'The "wallet_nonce" parameter MUST match the wallet "nonce" option when the wallet "nonce" option is provided.',
     })
   }
 
