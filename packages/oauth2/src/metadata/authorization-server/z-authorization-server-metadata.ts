@@ -20,6 +20,7 @@ export const zAuthorizationServerMetadata = z
     authorization_endpoint: z.optional(zHttpsUrl),
     jwks_uri: z.optional(zHttpsUrl),
     grant_types_supported: z.optional(z.array(z.string())),
+    response_types_supported: z.optional(z.array(z.string())),
 
     // RFC7636
     code_challenge_methods_supported: z.optional(z.array(z.string())),

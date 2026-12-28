@@ -10,7 +10,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { callbacks, getSignJwsCallback, parseXwwwFormUrlEncoded } from '../../../oauth2/src/__tests__/util.mjs'
 import { zAuthorizationChallengeRequest } from '../../../oauth2/src/authorization-challenge/z-authorization-challenge.js'
-import { Openid4vciVersion } from '../index.js'
+import { type CredentialOfferObject, Openid4vciVersion } from '../index.js'
 import { extractScopesForCredentialConfigurationIds } from '../metadata/credential-issuer/credential-configurations.js'
 import type { CredentialIssuerMetadata } from '../metadata/credential-issuer/z-credential-issuer-metadata.js'
 import { AuthorizationFlow, Openid4vciClient } from '../Openid4vciClient.js'
@@ -990,6 +990,91 @@ describe('Openid4vciClient', () => {
     await expect(client.resolveIssuerMetadata(credentialIssuer)).rejects.toMatchObject({
       constructor: ValidationError,
       message: expect.stringContaining('credential_request_encryption'),
+    })
+  })
+
+  describe('credential offer without grants (OpenID4VCI 1.0 Section 4.1.1)', () => {
+    const credentialIssuer = 'https://issuer.example'
+    const getIssuerMetadata = (grantTypesSupported?: string[]) => ({
+      originalDraftVersion: Openid4vciVersion.V1,
+      credentialIssuer: {
+        credential_issuer: credentialIssuer,
+        credential_endpoint: `${credentialIssuer}/credential`,
+        credential_configurations_supported: {},
+      } satisfies CredentialIssuerMetadata,
+      authorizationServers: [
+        {
+          issuer: credentialIssuer,
+          authorization_endpoint: `${credentialIssuer}/authorize`,
+          token_endpoint: `${credentialIssuer}/token`,
+          grant_types_supported: grantTypesSupported,
+        } satisfies AuthorizationServerMetadata,
+      ],
+      knownCredentialConfigurations: {},
+    })
+    const getClient = () =>
+      new Openid4vciClient({
+        callbacks: {
+          ...callbacks,
+          clientAuthentication: clientAuthenticationAnonymous(),
+          fetch,
+          signJws: getSignJwsCallback([]),
+        },
+      })
+    const getOptions = (grants: CredentialOfferObject['grants'], grantTypesSupported?: string[]) => ({
+      clientId: 'wallet',
+      redirectUri: 'https://wallet.example/redirect',
+      credentialOffer: { credential_issuer: credentialIssuer, credential_configuration_ids: ['pid'], grants },
+      issuerMetadata: getIssuerMetadata(grantTypesSupported),
+    })
+
+    test.each([
+      ['no grants', undefined, ['authorization_code']],
+      ['empty grants', {}, ['authorization_code']],
+      // RFC 8414 Section 2: the default includes authorization_code
+      ['no grants, and no grant_types_supported', undefined, undefined],
+    ])('uses the authorization code flow for an offer with %s', async (_, grants, grantTypesSupported) => {
+      server.resetHandlers(
+        http.post(`${credentialIssuer}/token`, async ({ request }) => {
+          expect(parseXwwwFormUrlEncoded(await request.text())).toMatchObject({
+            grant_type: 'authorization_code',
+            code: 'code',
+          })
+          return HttpResponse.json({ access_token: 'token', token_type: 'Bearer' })
+        })
+      )
+      const client = getClient()
+      const options = getOptions(grants, grantTypesSupported)
+
+      const authorization = await client.initiateAuthorization(options)
+      if (authorization.authorizationFlow !== AuthorizationFlow.Oauth2Redirect) throw new Error('Expected a redirect')
+      expect(authorization.authorizationServer).toEqual(credentialIssuer)
+      const authorizationRequestUrl = new URL(authorization.authorizationRequestUrl)
+      expect(authorizationRequestUrl.origin + authorizationRequestUrl.pathname).toEqual(`${credentialIssuer}/authorize`)
+      expect(authorizationRequestUrl.searchParams.has('issuer_state')).toEqual(false)
+
+      await expect(client.createAuthorizationRequestUrlFromOffer(options)).resolves.toMatchObject({
+        authorizationServer: credentialIssuer,
+      })
+      await expect(
+        client.retrieveAuthorizationCodeAccessTokenFromOffer({ ...options, authorizationCode: 'code' })
+      ).resolves.toMatchObject({ accessTokenResponse: { access_token: 'token' } })
+    })
+
+    test('throws when the authorization server does not support the authorization code grant', async () => {
+      await expect(
+        getClient().initiateAuthorization(getOptions(undefined, [preAuthorizedCodeGrantIdentifier]))
+      ).rejects.toThrow(
+        `The credential offer has no grants, and authorization server '${credentialIssuer}' does not support the 'authorization_code' grant.`
+      )
+    })
+
+    test('throws when the offer only has another grant', async () => {
+      await expect(
+        getClient().initiateAuthorization(
+          getOptions({ [preAuthorizedCodeGrantIdentifier]: { 'pre-authorized_code': 'code' } }, ['authorization_code'])
+        )
+      ).rejects.toThrow("Provided credential offer does not include the 'authorization_code' grant.")
     })
   })
 

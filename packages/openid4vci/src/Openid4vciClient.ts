@@ -1,5 +1,4 @@
 import {
-  authorizationCodeGrantIdentifier,
   type CallbackContext,
   type CreateAuthorizationRequestUrlOptions,
   createPkce,
@@ -26,6 +25,7 @@ import {
 } from './authorization-flow'
 import {
   determineAuthorizationServerForCredentialOffer,
+  getAuthorizationCodeServerMetadataForOffer,
   resolveCredentialOffer,
 } from './credential-offer/credential-offer'
 import type { CredentialOfferObject } from './credential-offer/z-credential-offer'
@@ -134,20 +134,7 @@ export class Openid4vciClient {
 
     dpop?: RequestDpopOptions
   }) {
-    if (!options.credentialOffer.grants?.[authorizationCodeGrantIdentifier]) {
-      throw new Oauth2Error(`Provided credential offer does not include the 'authorization_code' grant.`)
-    }
-
-    const authorizationCodeGrant = options.credentialOffer.grants[authorizationCodeGrantIdentifier]
-    const authorizationServer = determineAuthorizationServerForCredentialOffer({
-      issuerMetadata: options.issuerMetadata,
-      grantAuthorizationServer: authorizationCodeGrant.authorization_server,
-    })
-
-    const authorizationServerMetadata = getAuthorizationServerMetadataFromList(
-      options.issuerMetadata.authorizationServers,
-      authorizationServer
-    )
+    const authorizationServerMetadata = getAuthorizationCodeServerMetadataForOffer(options)
 
     const oauth2Client = new Oauth2Client({ callbacks: this.options.callbacks })
     const { authorizationChallengeResponse, dpop } = await oauth2Client.sendAuthorizationChallengeRequest({
@@ -177,20 +164,7 @@ export class Openid4vciClient {
     issuerMetadata: IssuerMetadataResult
     dpop?: RequestDpopOptions
   }) {
-    const authorizationCodeGrant = options.credentialOffer.grants?.[authorizationCodeGrantIdentifier]
-    if (!authorizationCodeGrant) {
-      throw new Oauth2Error(`Provided credential offer does not include the 'authorization_code' grant.`)
-    }
-
-    const authorizationServer = determineAuthorizationServerForCredentialOffer({
-      issuerMetadata: options.issuerMetadata,
-      grantAuthorizationServer: authorizationCodeGrant.authorization_server,
-    })
-
-    const authorizationServerMetadata = getAuthorizationServerMetadataFromList(
-      options.issuerMetadata.authorizationServers,
-      authorizationServer
-    )
+    const authorizationServerMetadata = getAuthorizationCodeServerMetadataForOffer(options)
 
     if (!authorizationServerMetadata.interactive_authorization_endpoint) {
       throw new Openid4vciError('Authorization server does not support interactive authorization endpoint')
@@ -235,20 +209,7 @@ export class Openid4vciClient {
    * retrieve an authorization code using {@link retrieveAuthorizationCodeUsingPresentation}.
    */
   public async initiateAuthorization(options: InitiateAuthorizationOptions): Promise<AuthorizationFlowReturn> {
-    if (!options.credentialOffer.grants?.[authorizationCodeGrantIdentifier]) {
-      throw new Oauth2Error(`Provided credential offer does not include the 'authorization_code' grant.`)
-    }
-
-    const authorizationCodeGrant = options.credentialOffer.grants[authorizationCodeGrantIdentifier]
-    const authorizationServer = determineAuthorizationServerForCredentialOffer({
-      issuerMetadata: options.issuerMetadata,
-      grantAuthorizationServer: authorizationCodeGrant.authorization_server,
-    })
-
-    const authorizationServerMetadata = getAuthorizationServerMetadataFromList(
-      options.issuerMetadata.authorizationServers,
-      authorizationServer
-    )
+    const authorizationServerMetadata = getAuthorizationCodeServerMetadataForOffer(options)
 
     const oauth2Client = new Oauth2Client({ callbacks: this.options.callbacks })
 
@@ -306,7 +267,7 @@ export class Openid4vciClient {
 
             return {
               authorizationFlow: AuthorizationFlow.Oauth2Redirect,
-              authorizationServer,
+              authorizationServer: authorizationServerMetadata.issuer,
               dpop: result.dpop,
 
               authorizationRequestUrl,
@@ -320,7 +281,7 @@ export class Openid4vciClient {
             // openid4vp_request is guaranteed to be present
             return {
               authorizationFlow: AuthorizationFlow.InteractiveAuthorizationOpenid4vp,
-              authorizationServer,
+              authorizationServer: authorizationServerMetadata.issuer,
               dpop: result.dpop,
 
               openid4vpRequest: response.openid4vp_request,
@@ -394,20 +355,7 @@ export class Openid4vciClient {
       issuerMetadata: IssuerMetadataResult
     }
   ) {
-    if (!options.credentialOffer.grants?.[authorizationCodeGrantIdentifier]) {
-      throw new Oauth2Error(`Provided credential offer does not include the 'authorization_code' grant.`)
-    }
-
-    const authorizationCodeGrant = options.credentialOffer.grants[authorizationCodeGrantIdentifier]
-    const authorizationServer = determineAuthorizationServerForCredentialOffer({
-      issuerMetadata: options.issuerMetadata,
-      grantAuthorizationServer: authorizationCodeGrant.authorization_server,
-    })
-
-    const authorizationServerMetadata = getAuthorizationServerMetadataFromList(
-      options.issuerMetadata.authorizationServers,
-      authorizationServer
-    )
+    const authorizationServerMetadata = getAuthorizationCodeServerMetadataForOffer(options)
 
     const { authorizationRequestUrl, pkce, dpop } = await this.oauth2Client.createAuthorizationRequestUrl({
       authorizationServerMetadata,
@@ -524,19 +472,7 @@ export class Openid4vciClient {
     credentialOffer: CredentialOfferObject
     issuerMetadata: IssuerMetadataResult
   }) {
-    if (!credentialOffer.grants?.[authorizationCodeGrantIdentifier]) {
-      throw new Oauth2Error(`The credential offer does not contain the '${authorizationCodeGrantIdentifier}' grant.`)
-    }
-
-    const authorizationServer = determineAuthorizationServerForCredentialOffer({
-      grantAuthorizationServer: credentialOffer.grants[authorizationCodeGrantIdentifier].authorization_server,
-      issuerMetadata,
-    })
-
-    const authorizationServerMetadata = getAuthorizationServerMetadataFromList(
-      issuerMetadata.authorizationServers,
-      authorizationServer
-    )
+    const authorizationServerMetadata = getAuthorizationCodeServerMetadataForOffer({ credentialOffer, issuerMetadata })
 
     const result = await this.oauth2Client.retrieveAuthorizationCodeAccessToken({
       authorizationServerMetadata,
@@ -550,7 +486,7 @@ export class Openid4vciClient {
 
     return {
       ...result,
-      authorizationServer,
+      authorizationServer: authorizationServerMetadata.issuer,
     }
   }
 
