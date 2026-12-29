@@ -128,13 +128,13 @@ The `vct_values` of a credential query match the `vct` of an SD-JWT VC or one of
 
 ## Issues
 
-`DcqlQuery.parse` throws a `DcqlValidationError` when the input is not a DCQL query. Its `issues` are `ValidationIssue`s of `@owf/identity-common`, with the `path` into the query. The failed claims, claim sets, meta and trusted authorities of a result carry their `issues` the same way, with the `path` into the credential and a code of `DCQL_VALIDATION_CODES`, such as `claims_path_not_found` or `doctype_mismatch`. A mismatch has the `expected` and the `actual` value as `context`.
+`DcqlQuery.parse` throws a `DcqlError` when the input is not a DCQL query. Its `issues` are `ValidationIssue`s of `@owf/identity-common`, with the `path` into the query. The failed claims, claim sets, meta and trusted authorities of a result carry their `issues` the same way, with the `path` into the credential and a code of `DCQL_VALIDATION_CODES`, such as `claims_path_not_found` or `doctype_mismatch`. A mismatch has the `expected` and the `actual` value as `context`.
 
 ```ts
 try {
   DcqlQuery.parse(input)
 } catch (error) {
-  if (error instanceof DcqlValidationError) console.log(error.issues)
+  if (error instanceof DcqlError) console.log(error.issues)
 }
 ```
 
@@ -161,7 +161,7 @@ const presentationQueryResult = DcqlPresentationResult.fromDcqlPresentation(
 )
 ```
 
-A verifier can check the `vp_token` of a response against the query before it verifies the presentations. With the `dcqlQuery`, `DcqlPresentation.parse` throws a `DcqlValidationError` with an issue for each rule of OpenID4VP 1.0 that the `vp_token` breaks:
+A verifier can check the `vp_token` of a response against the query before it verifies the presentations. With the `dcqlQuery`, `DcqlPresentation.parse` throws a `DcqlError` with an issue for each rule of OpenID4VP 1.0 that the `vp_token` breaks:
 
 - a key that is not the id of a credential query (`unknown_credential_query_id`, Section 8.1)
 - more than one presentation for a credential query without `multiple` (`multiple_presentations_not_allowed`, Section 8.1)

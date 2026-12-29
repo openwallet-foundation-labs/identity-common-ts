@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getAesBlockEncrypter } from '../aes'
+import { cryptoIssue } from './context'
 
 const hex = (value: string) => Uint8Array.from(Buffer.from(value, 'hex'))
 const plaintext = hex('00112233445566778899aabbccddeeff')
@@ -32,13 +33,17 @@ describe('getAesBlockEncrypter', () => {
     const gcmKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 128 }, false, ['encrypt'])
     const decryptOnlyKey = await crypto.subtle.generateKey({ name: 'AES-CBC', length: 128 }, false, ['decrypt'])
 
-    await expect(getAesBlockEncrypter(gcmKey)).rejects.toThrow('got AES-GCM with encrypt')
-    await expect(getAesBlockEncrypter(decryptOnlyKey)).rejects.toThrow('got AES-CBC with decrypt')
+    await expect(getAesBlockEncrypter(gcmKey)).rejects.toThrow(cryptoIssue('invalid_argument', { argument: 'key' }))
+    await expect(getAesBlockEncrypter(decryptOnlyKey)).rejects.toThrow(
+      cryptoIssue('invalid_argument', { argument: 'key' })
+    )
   })
 
   it('rejects a block that is not 16 bytes', async () => {
     const encryptBlock = await getAesBlockEncrypter(hex('000102030405060708090a0b0c0d0e0f'))
 
-    await expect(encryptBlock(new Uint8Array(32))).rejects.toThrow('16 bytes')
+    await expect(encryptBlock(new Uint8Array(32))).rejects.toThrow(
+      cryptoIssue('invalid_argument', { argument: 'block' })
+    )
   })
 })

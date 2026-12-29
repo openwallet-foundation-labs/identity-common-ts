@@ -126,9 +126,8 @@ export class StatusListCwtPayload extends CwtPayload<StatusListCwtPayloadDecoded
    * A profile that makes a further claim mandatory — ISO/IEC 18013-5 second edition § 12.3.6.3 does
    * for `exp`, on the revocation list of an MSO — adds it through `requiredClaims`.
    *
-   * @throws StatusListError if a required claim is missing, `sub` is not the referenced URI, or the
-   *   token is outside its validity window. The underlying error is available on the `details`
-   *   property.
+   * @throws StatusListError with an issue for each claim that does not verify: a required claim
+   *   that is missing, a `sub` that is not the referenced URI, or a token outside its validity window.
    *
    * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-16.html#section-5
    */
@@ -142,7 +141,10 @@ export class StatusListCwtPayload extends CwtPayload<StatusListCwtPayloadDecoded
       })
     } catch (error) {
       if (error instanceof CoseError) {
-        throw new StatusListError(`Status list token claim verification failed. ${error.message}`, { cause: error })
+        throw new StatusListError('Error during verification of the Status List Token claims.', {
+          issues: error.issues,
+          cause: error,
+        })
       }
 
       throw error
@@ -152,7 +154,7 @@ export class StatusListCwtPayload extends CwtPayload<StatusListCwtPayloadDecoded
   /**
    * Verifies that the status at `idx` in this token's status list is `Valid`.
    *
-   * @throws StatusListValidationError if the status list cannot be decompressed or inflates to more than
+   * @throws StatusListError if the status list cannot be decompressed or inflates to more than
    *   `maxDecompressedBytes`, 16 MiB by default (`invalid_status_list`), or `idx` is not in it (`index_out_of_range`)
    *   or its status is not `Valid` (`status_not_valid`).
    */

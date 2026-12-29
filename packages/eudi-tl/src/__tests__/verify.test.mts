@@ -1,6 +1,7 @@
 import { base64 } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { loadTrustedList, setTrustedListCrypto, TrustedListSignatureError, verifyTrustedListSignature } from '../index'
+import { loadTrustedList, setTrustedListCrypto, verifyTrustedListSignature } from '../index'
+import { trustedListIssue } from './context.mjs'
 import { LOTL_POINTER_CERT_BASE64, SIGNED_TSL_XML, SIGNER_CERT_BASE64, UNSIGNED_TSL_XML } from './fixtures.mjs'
 
 const trustAnchors = [base64.decode(SIGNER_CERT_BASE64)]
@@ -32,7 +33,7 @@ describe('verifyTrustedListSignature', () => {
       verifyTrustedListSignature(SIGNED_TSL_XML, {
         trustAnchors: [new Uint8Array([1, 2, 3])],
       })
-    ).rejects.toThrow(TrustedListSignatureError)
+    ).rejects.toThrow(trustedListIssue('untrusted_signer'))
   })
 
   // The KeyInfo is not signed, so whoever passes the list can put a pinned certificate in it next to the certificate
@@ -55,7 +56,7 @@ describe('verifyTrustedListSignature', () => {
 
   it('fails closed with an empty list of trust anchors', async () => {
     await expect(verifyTrustedListSignature(SIGNED_TSL_XML, { trustAnchors: [] })).rejects.toThrow(
-      TrustedListSignatureError
+      trustedListIssue('invalid_argument', { argument: 'trustAnchors' })
     )
   })
 
@@ -66,7 +67,9 @@ describe('verifyTrustedListSignature', () => {
       `<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">${EVIL_PROVIDER}</ds:Signature></tsl:TrustServiceStatusList>`
     )
 
-    await expect(verifyTrustedListSignature(wrapped, { trustAnchors })).rejects.toThrow(TrustedListSignatureError)
+    await expect(verifyTrustedListSignature(wrapped, { trustAnchors })).rejects.toThrow(
+      trustedListIssue('invalid_format')
+    )
   })
 
   // XML Signature Best Practices section 2.1: xmldsigjs applies the transforms before it checks the signature value,
@@ -177,11 +180,23 @@ describe('verifyTrustedListSignature', () => {
   it('rejects a tampered document', async () => {
     const tampered = SIGNED_TSL_XML.replace('Test Qualified CA S.A.', 'Evil Qualified CA S.A.')
     expect(tampered).not.toBe(SIGNED_TSL_XML)
-    await expect(verifyTrustedListSignature(tampered)).rejects.toThrow(TrustedListSignatureError)
+    await expect(verifyTrustedListSignature(tampered)).rejects.toThrow(trustedListIssue('invalid_signature'))
   })
 
   it('rejects a list without a signature', async () => {
-    await expect(verifyTrustedListSignature(UNSIGNED_TSL_XML)).rejects.toThrow(TrustedListSignatureError)
+    await expect(verifyTrustedListSignature(UNSIGNED_TSL_XML)).rejects.toThrow(trustedListIssue('missing_value'))
+  })
+
+  it.each([
+    ['an X509Certificate that is not a certificate', /(<ds:X509Certificate>)[^<]*/, '$1AAAA'],
+    ['a SignatureValue that is not base64', /(<ds:SignatureValue[^>]*>)[^<]*/, '$1***'],
+  ])('rejects a signature with %s as invalid_format', async (_, pattern, replacement) => {
+    const malformed = SIGNED_TSL_XML.replace(pattern, replacement)
+    expect(malformed).not.toBe(SIGNED_TSL_XML)
+
+    await expect(verifyTrustedListSignature(malformed, { trustAnchors })).rejects.toThrow(
+      trustedListIssue('invalid_format', { format: 'xmldsig' })
+    )
   })
 
   it('verifies through a caller-installed ("bring your own crypto") engine', async () => {
@@ -230,14 +245,14 @@ describe('loadTrustedList', () => {
   })
 
   it('does not parse when the signature check fails', async () => {
-    await expect(loadTrustedList(UNSIGNED_TSL_XML, { trustAnchors })).rejects.toThrow(TrustedListSignatureError)
+    await expect(loadTrustedList(UNSIGNED_TSL_XML, { trustAnchors })).rejects.toThrow(trustedListIssue('missing_value'))
   })
 
   it('requires trust anchors', async () => {
     // @ts-expect-error trustAnchors is required
     const loading = loadTrustedList(SIGNED_TSL_XML)
 
-    await expect(loading).rejects.toThrow(TrustedListSignatureError)
+    await expect(loading).rejects.toThrow(trustedListIssue('invalid_argument', { argument: 'trustAnchors' }))
   })
 
   // The signature does not cover its own KeyInfo and ds:Object, apart from the signed properties

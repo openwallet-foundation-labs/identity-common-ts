@@ -11,13 +11,21 @@ const QC_TYPE_BY_OID = new Map<string, QcTypeName>(
 
 /** Decode the statementInfo of a statement with its ETSI EN 319 412-5 schema. */
 function statementInfo<T>(statement: QCStatement, type: new () => T): T {
+  const path = ['extensions', 'qcStatements', statement.statementId, 'statementInfo']
   if (!statement.statementInfo) {
-    throw new X509Error(`QCStatement ${statement.statementId} is missing its statementInfo`)
+    throw new X509Error(`QCStatement ${statement.statementId} is missing its statementInfo`, {
+      code: 'missing_value',
+      path,
+      context: { expected: type.name },
+    })
   }
   try {
     return AsnConvert.parse(statement.statementInfo, type)
   } catch (error) {
     throw new X509Error(`Invalid statementInfo for QCStatement ${statement.statementId}`, {
+      code: 'invalid_format',
+      path,
+      context: { format: 'der' },
       cause: error,
     })
   }

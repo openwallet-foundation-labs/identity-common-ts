@@ -94,7 +94,10 @@ export function buildName(attributes: readonly NameAttributeInput[]): Name {
     if (value === undefined || value === '') continue
     const name = nameOrOid in ATTRIBUTE_TYPES ? (nameOrOid as AttributeName) : NAME_BY_OID.get(nameOrOid)
     if (!name && !/^\d+(\.\d+)+$/.test(nameOrOid)) {
-      throw new X509Error(`Unknown name attribute: ${nameOrOid}`)
+      throw new X509Error(`Unknown name attribute: ${nameOrOid}`, {
+        code: 'invalid_argument',
+        context: { argument: 'subject' },
+      })
     }
     const type = name ? ATTRIBUTE_TYPES[name] : nameOrOid
     const attributeValue =

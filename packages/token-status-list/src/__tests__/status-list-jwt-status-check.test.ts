@@ -79,8 +79,9 @@ describe('verifyStatusListJwt with an idx', () => {
   })
 
   it('rejects an idx beyond the end of the list', async () => {
-    await expect(verifyStatusAt(16, statusListWith())).rejects.toEqual(
-      statusListIssue('index_out_of_range', { idx: 16, totalStatuses: 16 })
-    )
+    const verification = verifyStatusAt(16, statusListWith())
+
+    await expect(verification).rejects.toEqual(statusListIssue('index_out_of_range', { idx: 16, totalStatuses: 16 }))
+    await expect(verification).rejects.toThrow('The Referenced Token is not in the status list')
   })
 })

@@ -2,6 +2,7 @@ import { base64url, type MarkOptional, omitUndefined } from '@owf/identity-commo
 import {
   type DecodeJwtResult,
   decodeJwt,
+  JoseError,
   jwsHeaderFromSigner,
   type SignJwtOptions,
   type SignJwtResult,
@@ -21,12 +22,17 @@ import {
   zStatusListJwtPayload,
 } from './jwt-types'
 import { type DecompressStatusListOptions, StatusList, verifyStatusValid } from './status-list'
+import { StatusListError } from './status-list-error'
 
 type StatusListJwtHeaderSchema = typeof zStatusListJwtHeader
 type StatusListJwtPayloadSchema = typeof zStatusListJwtPayload
 
 // Not `typeof zStatusListJwtHeader`, which the schemas `.required(...)` and `.extend(...)` create do not satisfy
 type CustomStatusListJwtHeaderSchema = z.ZodType<StatusListJwtHeaderParameters, StatusListJwtHeaderParameters>
+
+// An error of `@owf/jose` as one of this package, with its issues, so that it says the status list failed
+const asStatusListError = (error: unknown, message: string) =>
+  error instanceof JoseError ? new StatusListError(message, { issues: error.issues, cause: error }) : error
 
 // Only `statuslist+jwt` is signed, while decoding also accepts other forms of it, such as `application/statuslist+jwt`
 const zStatusListJwtHeaderToSign = zStatusListJwtHeader.extend({ typ: z.literal(JWT_STATUS_LIST_TYPE) })
@@ -51,8 +57,8 @@ export type SignStatusListJwtOptions = Omit<
 /**
  * Signs a Status List Token in JWT format carrying `statusList`.
  *
- * @throws JoseError with an issue for each way the header or payload is not valid for a Status List Token, or with
- *   `invalid_argument` if the header identifies another signer than `signer`, see `signCompactJws`.
+ * @throws StatusListError if the header or payload is not valid for a Status List Token.
+ * @throws StatusListError if the header identifies another signer than `signer`, see `signCompactJws`.
  */
 export async function signStatusListJwt({
   statusList,
@@ -74,6 +80,8 @@ export async function signStatusListJwt({
     },
     headerSchema: zStatusListJwtHeaderToSign,
     payloadSchema: zStatusListJwtPayload,
+  }).catch((error: unknown) => {
+    throw asStatusListError(error, 'Unable to sign the Status List Token')
   })
 }
 
@@ -88,7 +96,7 @@ export type DecodeStatusListJwtResult<
   HeaderSchema extends CustomStatusListJwtHeaderSchema = StatusListJwtHeaderSchema,
 > = DecodeJwtResult<HeaderSchema, StatusListJwtPayloadSchema> & {
   /**
-   * Decompressed on first read, so read it only once the token verified. Throws a `StatusListValidationError`
+   * Decompressed on first read, so read it only once the token verified. Throws a `StatusListError`
    * when `lst` is not a compressed status list.
    */
   readonly statusList: StatusList
@@ -99,21 +107,25 @@ export type DecodeStatusListJwtResult<
  *
  * @param options.maxDecompressedBytes - The maximum size the status list may inflate to when it is read, 16 MiB by
  *   default.
- * @throws JoseError with an `invalid_format` issue if the token is not well-formed, or with an issue for each way it
- *   is not a Status List Token.
+ * @throws StatusListError if the token is not well-formed, or not a Status List Token.
  */
 export function decodeStatusListJwt<HeaderSchema extends CustomStatusListJwtHeaderSchema = StatusListJwtHeaderSchema>(
   jwt: string,
   { headerSchema, ...options }: DecodeStatusListJwtOptions<HeaderSchema> = {}
 ): DecodeStatusListJwtResult<HeaderSchema> {
-  const decoded = decodeJwt({
-    jwt,
-    // The pipe outputs what the given schema does, which TypeScript cannot follow for a generic schema
-    headerSchema: (headerSchema
-      ? zStatusListJwtHeader.pipe(headerSchema)
-      : zStatusListJwtHeader) as unknown as HeaderSchema,
-    payloadSchema: zStatusListJwtPayload,
-  })
+  let decoded: DecodeJwtResult<HeaderSchema, StatusListJwtPayloadSchema>
+  try {
+    decoded = decodeJwt({
+      jwt,
+      // The pipe outputs what the given schema does, which TypeScript cannot follow for a generic schema
+      headerSchema: (headerSchema
+        ? zStatusListJwtHeader.pipe(headerSchema)
+        : zStatusListJwtHeader) as unknown as HeaderSchema,
+      payloadSchema: zStatusListJwtPayload,
+    })
+  } catch (error) {
+    throw asStatusListError(error, 'Invalid Status List Token')
+  }
   const { bits, lst, aggregation_uri } = decoded.payload.status_list
 
   let statusList: StatusList | undefined
@@ -135,14 +147,22 @@ export type VerifyStatusListJwtClaimsOptions = Omit<VerifyJwtClaimsOptions, 'exp
 /**
  * Verifies the claims of a Status List Token in JWT format, with `sub` expected to be `uri`.
  *
- * @throws JoseError with an issue for each claim that does not verify.
+ * @throws StatusListError with an issue for each claim that does not verify.
  * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-16.html#section-8.3
  */
 export function verifyStatusListJwtClaims(
   payload: StatusListJwtPayload,
-  { uri, ...options }: VerifyStatusListJwtClaimsOptions
+  {
+    uri,
+    errorMessage = 'Error during verification of the Status List Token claims.',
+    ...options
+  }: VerifyStatusListJwtClaimsOptions
 ): void {
-  verifyJwtClaims(payload, { ...options, expectedSubject: uri })
+  try {
+    verifyJwtClaims(payload, { ...options, expectedSubject: uri, errorMessage })
+  } catch (error) {
+    throw asStatusListError(error, errorMessage)
+  }
 }
 
 export type VerifyStatusListJwtOptions<
@@ -172,10 +192,12 @@ export type VerifyStatusListJwtResult<
  * Verifies a Status List Token in JWT format: the signature, the claims with `sub` expected to be
  * `uri`, and the status at `idx` when given. The list is decompressed only once the token verified.
  *
- * @throws JoseError with its issues if the token does not verify, e.g. `invalid_signature`.
- * @throws StatusListValidationError if the status list cannot be decompressed or inflates to more than
- *   `maxDecompressedBytes`, 16 MiB by default (`invalid_status_list`), or `idx` is not in it (`index_out_of_range`) or
- *   its status is not `Valid` (`status_not_valid`).
+ * @throws StatusListError if the token is not well-formed or its signature does not verify, with the error of
+ *   `@owf/jose` as `cause`.
+ * @throws StatusListError if the token is not a Status List Token, its claims do not verify, the
+ *   status list cannot be decompressed or inflates to more than `maxDecompressedBytes`, 16 MiB by default
+ *   (`invalid_status_list`), or `idx` is not in it (`index_out_of_range`) or its status is not `Valid`
+ *   (`status_not_valid`).
  */
 export async function verifyStatusListJwt<
   HeaderSchema extends CustomStatusListJwtHeaderSchema = StatusListJwtHeaderSchema,
@@ -185,6 +207,7 @@ export async function verifyStatusListJwt<
   idx,
   maxDecompressedBytes,
   headerSchema,
+  errorMessage = 'Error during verification of the Status List Token.',
   ...options
 }: VerifyStatusListJwtOptions<HeaderSchema>): Promise<VerifyStatusListJwtResult<HeaderSchema>> {
   const decoded = decodeStatusListJwt(typeof jwt === 'string' ? jwt : jwt.compact, {
@@ -196,7 +219,9 @@ export async function verifyStatusListJwt<
     ...options,
     jwt: decoded,
     expectedSubject: uri,
-    errorMessage: options.errorMessage ?? 'Error during verification of the Status List Token.',
+    errorMessage,
+  }).catch((error: unknown) => {
+    throw asStatusListError(error, errorMessage)
   })
 
   const statusList = decoded.statusList

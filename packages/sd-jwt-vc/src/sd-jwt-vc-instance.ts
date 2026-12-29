@@ -17,15 +17,7 @@ import {
   validationErrorMessage,
 } from '@owf/identity-common'
 import { JoseError } from '@owf/jose'
-import {
-  type DecodeStatusListJwtResult,
-  decodeStatusListJwt,
-  fetchStatusList,
-  StatusListError,
-  StatusListValidationError,
-  StatusType,
-  verifyStatusListJwt,
-} from '@owf/token-status-list'
+import { fetchStatusList, StatusListError, StatusType, verifyStatusListJwt } from '@owf/token-status-list'
 import {
   createHashMapping,
   type Disclosure,
@@ -44,7 +36,6 @@ import {
   SdJwtInstance,
   type SdJwtIssueOptions,
   type SdJwtIssuePayload,
-  toJwtTimeClaimError,
   unpackObj,
   type VerificationError,
   type VerificationErrorCode,
@@ -58,7 +49,6 @@ import type {
   SdJwtVcVerifierOptions,
   StatusInvalidErrorDetails,
   StatusListFetchFailedErrorDetails,
-  StatusListVerificationErrorDetails,
   StatusValueCheckContext,
 } from './sd-jwt-vc-config'
 import {
@@ -273,7 +263,7 @@ export class SdJwtVcInstance<
     // according to the spec the content type should be application/statuslist+jwt
     if (typeof statusList !== 'string') {
       const message = 'The status list was not served as application/statuslist+jwt'
-      throw new StatusListValidationError(message, {
+      throw new StatusListError(message, {
         issues: [fetchFailedIssue({ type: 'statusList', url: uri }, 'content_type', message)],
       })
     }
@@ -905,37 +895,23 @@ export class SdJwtVcInstance<
 
         // Only the time options of the verification apply to the token: the others are about the credential
         const timeOptions = getJwtTimeValidationOptions(options)
-        let statusListJwt: DecodeStatusListJwtResult | undefined
-        let verified: StatusValueCheckContext['statusListJwt']
-        let status: number
-        try {
-          // Decoded for the claims a failed time check reports
-          statusListJwt = decodeStatusListJwt(encodedStatusListJwt, { maxDecompressedBytes })
-          const { statusList, header, payload } = await verifyStatusListJwt({
-            maxDecompressedBytes,
-            ...instanceStatusListJwtVerification,
-            // An option the verification leaves undefined does not remove the one of the instance
-            ...omitUndefined(statusListJwtVerification),
-            jwt: encodedStatusListJwt,
-            uri,
-            verifyJwsCallback: verifyJws,
-            ...timeOptions,
-          })
-          // Reads the status at `idx` from the decompressed bytes, without decoding the whole list
-          status = statusList.getStatus(idx)
-          verified = { compact: encodedStatusListJwt, header, payload }
-        } catch (error) {
-          const details: StatusListVerificationErrorDetails = { uri }
-          // The original exception stays reachable as `cause`, e.g. a JwtTimeClaimError with the
-          // exp the status list token was rejected for.
-          throw new StatusListError(`Status List JWT verification failed: ${ensureError(error).message}`, {
-            details,
-            cause: toJwtTimeClaimError(error, { payload: statusListJwt?.payload, ...timeOptions }),
-          })
-        }
+        // `verifyStatusListJwt` checks that the token is a Status List Token, by its `typ`, before its
+        // signature is verified, and only decompresses the status list once the token verified.
+        const { statusList, header, payload } = await verifyStatusListJwt({
+          maxDecompressedBytes,
+          ...instanceStatusListJwtVerification,
+          // An option the verification leaves undefined does not remove the one of the instance
+          ...omitUndefined(statusListJwtVerification),
+          jwt: encodedStatusListJwt,
+          uri,
+          verifyJwsCallback: verifyJws,
+          ...timeOptions,
+        })
+        // Reads the status at `idx` from the decompressed bytes, without decoding the whole list
+        const status = statusList.getStatus(idx)
 
         // validate the status
-        await checkStatusValue(status, { uri, idx, statusListJwt: verified })
+        await checkStatusValue(status, { uri, idx, statusListJwt: { compact: encodedStatusListJwt, header, payload } })
       }
     }
   }

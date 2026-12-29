@@ -17,9 +17,8 @@ import { StatusListCwt } from '../../cbor/status-list-cwt'
 import { StatusListCwtProtectedHeaders } from '../../cbor/status-list-cwt-headers'
 import { StatusListCwtClaimKey, StatusListCwtPayload } from '../../cbor/status-list-cwt-payload'
 import { StatusList } from '../../status-list'
-import { StatusListError } from '../../status-list-error'
 import { StatusListMediaTypes, StatusType } from '../../types'
-import { mac0Context, macKey, sign1Context, signKey } from '../context'
+import { coseFailure, mac0Context, macKey, sign1Context, signKey } from '../context'
 
 suite('StatusListCwt', () => {
   suite('constructor', () => {
@@ -431,7 +430,7 @@ suite('StatusListCwt', () => {
 
       // The base Cwt has no opinion on `typ`, a status list CWT does
       expect(() => Cwt.fromToken(token, { payload: CwtPayload })).not.toThrow()
-      expect(() => StatusListCwt.fromToken(token)).toThrow(StatusListError)
+      expect(() => StatusListCwt.fromToken(token)).toThrow(coseFailure('invalid_value', [16]))
       expect(() => StatusListCwt.fromToken(token)).toThrow(/application\/statuslist\+cwt/)
     })
   })
@@ -441,8 +440,7 @@ suite('StatusListCwt', () => {
       // Trailing bytes after a complete cbor value, e.g. a wrongly encoded or truncated token
       const token = new Uint8Array([0x0f, 0x74, 0xa1])
 
-      expect(() => StatusListCwt.fromToken(token)).toThrow(StatusListError)
-      expect(() => StatusListCwt.fromToken(token)).toThrow(/Unable to decode status list CWT.*as CBOR/s)
+      expect(() => StatusListCwt.fromToken(token)).toThrow(coseFailure('invalid_format'))
     })
 
     test.each([
@@ -455,7 +453,7 @@ suite('StatusListCwt', () => {
         /decoded an untagged array with 4 elements/,
       ],
     ])('should report that %s is not a cose token, rather than a missing payload', (_name, token, expected) => {
-      expect(() => StatusListCwt.fromToken(token)).toThrow(StatusListError)
+      expect(() => StatusListCwt.fromToken(token)).toThrow(coseFailure('invalid_format'))
       expect(() => StatusListCwt.fromToken(token)).toThrow(expected)
       // The old behaviour blamed a detached payload for any non-cose input
       expect(() => StatusListCwt.fromToken(token)).not.toThrow(/detached payload/)
@@ -472,8 +470,8 @@ suite('StatusListCwt', () => {
       const notAPayload = cborEncode(new Map([[1, 'not-a-status-list']]))
       const retagged = cborEncode(new Tag([protectedHeaders, unprotectedHeaders, notAPayload, signature], Sign1.tag))
 
-      expect(() => StatusListCwt.fromToken(retagged)).toThrow(StatusListError)
-      expect(() => StatusListCwt.fromToken(retagged)).toThrow(/Unable to decode status list CWT payload/)
+      // The status list is decoded by a structure of its own, whose issues do not have the claim key in their path
+      expect(() => StatusListCwt.fromToken(retagged)).toThrow(coseFailure('missing_value', ['payload']))
     })
 
     test('should still report a genuinely detached payload', async () => {
@@ -486,7 +484,7 @@ suite('StatusListCwt', () => {
       const [protectedHeaders, unprotectedHeaders, , signature] = Sign1.decode(token).encodedStructure
       const detached = cborEncode(new Tag([protectedHeaders, unprotectedHeaders, null, signature], Sign1.tag))
 
-      expect(() => StatusListCwt.fromToken(detached)).toThrow(/detached payload is not supported/)
+      expect(() => StatusListCwt.fromToken(detached)).toThrow(coseFailure('unsupported', ['payload']))
     })
   })
 

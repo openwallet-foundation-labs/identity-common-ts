@@ -1,9 +1,9 @@
-import { VALIDATION_CODES, ValidationError, type ValidationSeverity } from '@owf/identity-common'
+import { VALIDATION_CODES, type ValidationSeverity } from '@owf/identity-common'
 import { parseCertificate, verifyCertificateSignature, X509Error } from '@owf/x509'
 import { describe, expect, it } from 'vitest'
 import {
   type AccessCertificate,
-  AccessCertificateValidationError,
+  AccessCertificateError,
   type AccessCertificateValidationResult,
   ACCESS_CERTIFICATE_VALIDATION_CODES as CODES,
   getAccessCertificateSubjectIdentifier,
@@ -66,7 +66,13 @@ describe('parseAccessCertificate', () => {
   })
 
   it('rejects malformed input', () => {
-    expect(() => parseAccessCertificate('not a certificate!')).toThrow(X509Error)
+    expect(() => parseAccessCertificate('not a certificate!')).toThrow(
+      expect.objectContaining({
+        name: AccessCertificateError.name,
+        issues: [expect.objectContaining({ code: 'invalid_format', context: { format: 'base64' } })],
+        cause: expect.any(X509Error),
+      })
+    )
   })
 })
 
@@ -200,7 +206,7 @@ describe('validateAccessCertificate', () => {
       try {
         getAccessCertificateSubjectIdentifier(accessCertificate)
       } catch (error) {
-        return (error as AccessCertificateValidationError).issues.map((issue) => issue.code)
+        return (error as AccessCertificateError).issues.map((issue) => issue.code)
       }
     }
     expect(subjectIdentifierCode(withSubject(ac, { organizationIdentifier: undefined }))).toEqual([
@@ -232,9 +238,8 @@ describe('validateAccessCertificate', () => {
         return error
       }
     })()
-    expect(error).toBeInstanceOf(AccessCertificateValidationError)
-    expect(error).toBeInstanceOf(ValidationError)
-    expect((error as AccessCertificateValidationError).issues).toEqual(
+    expect(error).toBeInstanceOf(AccessCertificateError)
+    expect((error as AccessCertificateError).issues).toEqual(
       validateAccessCertificate(parseAccessCertificate(CA_CERTIFICATE_PEM), { now: NOW }).issues
     )
     expect(parseAndValidateAccessCertificate(OPENSSL_QCP_L_ACCESS_CERTIFICATE_PEM, { now: NOW }).subjectType).toBe(

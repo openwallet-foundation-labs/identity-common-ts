@@ -1,5 +1,5 @@
-import { JoseError, type JoseValidationIssue } from '@owf/jose'
 import { describe, expect, it } from 'vitest'
+import { StatusListError, type StatusListValidationIssue } from '../status-list-error'
 import { type VerifyStatusListJwtOptions, verifyStatusListJwt } from '../status-list-jwt'
 import { claimIssue, verifyJws } from './context'
 import { now, secondsFromNow, signStatusListToken, uri } from './status-list-jwt-tokens'
@@ -14,9 +14,9 @@ const verify = async (
 const expectRejectedClaim = async (
   verification: Promise<unknown>,
   claim: string,
-  code: JoseValidationIssue['code']
+  code: StatusListValidationIssue['code']
 ) => {
-  await expect(verification).rejects.toThrow(JoseError)
+  await expect(verification).rejects.toThrow(StatusListError)
   await expect(verification).rejects.toEqual(claimIssue(claim, code))
 }
 

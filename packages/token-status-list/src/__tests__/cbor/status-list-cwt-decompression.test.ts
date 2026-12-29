@@ -3,9 +3,8 @@ import { deflate } from 'pako'
 import { describe, expect, test } from 'vitest'
 import { StatusListCwt } from '../../cbor/status-list-cwt'
 import { StatusListCwtClaimKey } from '../../cbor/status-list-cwt-payload'
-import { StatusListError } from '../../status-list-error'
 import { StatusListMediaTypes } from '../../types'
-import { coseIssue, otherSignKey, sign1Context, signKey, statusListIssue } from '../context'
+import { claimIssue, coseFailure, otherSignKey, sign1Context, signKey, statusListIssue } from '../context'
 
 // `lst` is only decompressed once the signature verified, as in status-list-jwt-decompression.test.ts
 
@@ -54,8 +53,8 @@ describe('StatusListCwt', () => {
   test('rejects a token whose signature does not verify before decompressing its status list', async () => {
     const cwt = StatusListCwt.fromToken(await signedToken({ lst: notCompressedLst }))
 
-    await expect(cwt.verify({ key: otherSignKey, uri, now, idx: 0 }, { sign1: sign1Context })).rejects.toThrow(
-      coseIssue('invalid_signature', ['signature'])
+    await expect(cwt.verify({ key: otherSignKey, uri, now, idx: 0 }, { sign1: sign1Context })).rejects.toEqual(
+      coseFailure('invalid_signature', ['signature'])
     )
   })
 
@@ -66,10 +65,7 @@ describe('StatusListCwt', () => {
       { key: signKey, uri: 'https://example.com/other', now, idx: 0 },
       { sign1: sign1Context }
     )
-    await expect(verification).rejects.toThrow(StatusListError)
-    await expect(verification).rejects.toThrow(
-      'Status list token claim verification failed. Invalid CWT claims\n  - Subject (2)'
-    )
+    await expect(verification).rejects.toEqual(claimIssue(RegisteredCwtClaimKey.Subject, 'claim_value_mismatch'))
   })
 
   test('rejects a verified token whose status list cannot be decompressed', async () => {

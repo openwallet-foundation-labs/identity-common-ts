@@ -4,7 +4,7 @@ import {
   StatusListIndexAllocator,
   type StatusListIndexAllocatorContext,
 } from '../status-list-index'
-import { hasher } from './context'
+import { hasher, statusListIssue } from './context'
 
 const ctx: StatusListIndexAllocatorContext = { hasher }
 
@@ -61,13 +61,19 @@ describe('StatusListIndexAllocator', () => {
     const allocator = await createStatusListIndexAllocator({ length: 1, seed }, ctx)
     allocator.next()
 
-    expect(() => allocator.next()).toThrow('No status list indices remain')
+    expect(() => allocator.next()).toThrow(statusListIssue('status_list_full', { totalStatuses: 1 }))
   })
 
   it('rejects invalid input', async () => {
-    await expect(createStatusListIndexAllocator({ length: 0, seed }, ctx)).rejects.toThrow()
-    await expect(createStatusListIndexAllocator({ length: 1, seed: new Uint8Array() }, ctx)).rejects.toThrow()
-    await expect(createStatusListIndexAllocator({ length: 1, seed, position: 2 }, ctx)).rejects.toThrow()
+    await expect(createStatusListIndexAllocator({ length: 0, seed }, ctx)).rejects.toThrow(
+      statusListIssue('invalid_argument', { argument: 'length' })
+    )
+    await expect(createStatusListIndexAllocator({ length: 1, seed: new Uint8Array() }, ctx)).rejects.toThrow(
+      statusListIssue('invalid_argument', { argument: 'seed' })
+    )
+    await expect(createStatusListIndexAllocator({ length: 1, seed, position: 2 }, ctx)).rejects.toThrow(
+      statusListIssue('invalid_argument', { argument: 'position' })
+    )
   })
 
   it('uses the supplied hasher rather than a global crypto implementation', async () => {
@@ -88,6 +94,6 @@ describe('StatusListIndexAllocator', () => {
   it('rejects a hasher that returns too few bytes to make progress', async () => {
     await expect(
       createStatusListIndexAllocator({ length: 10, seed }, { hasher: () => new Uint8Array([1, 2]) })
-    ).rejects.toThrow('expected at least 4')
+    ).rejects.toThrow(statusListIssue('invalid_argument', { argument: 'hasher' }))
   })
 })

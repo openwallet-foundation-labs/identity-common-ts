@@ -1,11 +1,18 @@
-import { RegisteredCwtClaimKey, SignatureAlgorithm } from '@owf/cose'
+import {
+  CoseKey,
+  CoseKeyParameter,
+  Curve,
+  KeyType,
+  RegisteredCwtClaimKey,
+  RegisteredCwtHeaderClaimKey,
+  SignatureAlgorithm,
+} from '@owf/cose'
 import { describe, expect, test } from 'vitest'
 import { StatusListCwt } from '../../cbor/status-list-cwt'
 import { type CreateStatusListCwtPayloadOptions, StatusListCwtPayload } from '../../cbor/status-list-cwt-payload'
 import { StatusList } from '../../status-list'
-import { StatusListError } from '../../status-list-error'
 import { StatusType } from '../../types'
-import { coseIssue, otherSignKey, sign1Context, signKey, statusListIssue } from '../context'
+import { claimIssue, coseFailure, otherSignKey, sign1Context, signKey, statusListIssue } from '../context'
 
 const uri = 'https://example.com/statuslists/1'
 const now = new Date('2026-01-01T12:00:00.000Z')
@@ -31,7 +38,9 @@ describe('StatusListCwtPayload.verifyClaims', () => {
   })
 
   test('rejects a token published for a different uri', () => {
-    expect(() => payload().verifyClaims({ uri: 'https://example.com/statuslists/2', now })).toThrow(StatusListError)
+    expect(() => payload().verifyClaims({ uri: 'https://example.com/statuslists/2', now })).toThrow(
+      claimIssue(RegisteredCwtClaimKey.Subject, 'claim_value_mismatch')
+    )
     expect(() => payload().verifyClaims({ uri: 'https://example.com/statuslists/2', now })).toThrow(
       `The 'Subject (2)' claim '${uri}' does not match the expected value 'https://example.com/statuslists/2'`
     )
@@ -101,8 +110,19 @@ describe('StatusListCwt.verify', () => {
   test('rejects a token that does not verify with the given key, before looking at its claims', async () => {
     const cwt = StatusListCwt.fromToken(await token())
 
-    await expect(cwt.verify({ key: otherSignKey, uri, now }, { sign1: sign1Context })).rejects.toThrow(
-      coseIssue('invalid_signature', ['signature'])
+    await expect(cwt.verify({ key: otherSignKey, uri, now }, { sign1: sign1Context })).rejects.toEqual(
+      coseFailure('invalid_signature', ['signature'])
+    )
+  })
+
+  test('rejects a key that does not fit the algorithm of the token, with the cose error as cause', async () => {
+    const signed = new StatusListCwt({ payload: payload() })
+    signed.protectedHeaders.headers.set(RegisteredCwtHeaderClaimKey.Algorithm, SignatureAlgorithm.ES256)
+    const cwt = StatusListCwt.fromToken(await signed.signAndEncode({ signingKey: signKey }, sign1Context))
+    const okpKey = CoseKey.create({ keyType: KeyType.Okp, curve: Curve.Ed25519, x: new Uint8Array(32) })
+
+    await expect(cwt.verify({ key: okpKey, uri, now }, { sign1: sign1Context })).rejects.toEqual(
+      coseFailure('invalid_value', ['key', CoseKeyParameter.KeyType])
     )
   })
 
@@ -111,7 +131,7 @@ describe('StatusListCwt.verify', () => {
 
     await expect(
       cwt.verify({ key: signKey, uri: 'https://example.com/other', now }, { sign1: sign1Context })
-    ).rejects.toThrow(StatusListError)
+    ).rejects.toEqual(claimIssue(RegisteredCwtClaimKey.Subject, 'claim_value_mismatch'))
   })
 
   test('checks only the status at an index through verifyStatus', async () => {

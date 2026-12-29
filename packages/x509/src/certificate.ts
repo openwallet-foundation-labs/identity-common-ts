@@ -86,10 +86,17 @@ export function parseCertificate(input: CertificateInput, options?: IAsnParseOpt
   try {
     certificate = AsnConvert.parse(toArrayBuffer(der), X509Certificate, options)
   } catch (error) {
-    throw new X509Error('Invalid X.509 certificate', { cause: error })
+    throw new X509Error('Invalid X.509 certificate', {
+      code: 'invalid_format',
+      context: { format: 'certificate' },
+      cause: error,
+    })
   }
   if (!certificate.tbsCertificateRaw) {
-    throw new X509Error('Unable to extract the TBSCertificate')
+    throw new X509Error('Unable to extract the TBSCertificate', {
+      code: 'invalid_format',
+      context: { format: 'certificate' },
+    })
   }
 
   const tbs = certificate.tbsCertificate

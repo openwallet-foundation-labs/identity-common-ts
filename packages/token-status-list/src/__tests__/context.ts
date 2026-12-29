@@ -12,7 +12,7 @@ import {
   type VerifyJwsCallback,
 } from '@owf/jose'
 import { expect } from 'vitest'
-import { StatusListValidationError, type StatusListValidationIssue } from '../status-list-error'
+import { StatusListError, type StatusListValidationIssue } from '../status-list-error'
 
 const jwsKeyPair = p256.keygen()
 // The uncompressed point is 0x04 || x || y
@@ -36,28 +36,38 @@ export const verifyJws: VerifyJwsCallback = (_signer, { signingInputBytes, signa
     ? { verified: true, signerJwk: jwsPublicJwk }
     : { verified: false }
 
-/** Matches a `JoseError` with an issue of `code` at `claim`. */
-export const claimIssue = (claim: string, code: JoseValidationIssue['code']) => joseIssue(code, [claim])
-
-/** Matches a `JoseError` with an issue of `code` at `path`. */
-export const joseIssue = (code: JoseValidationIssue['code'], path: Array<string | number> = []) =>
+/** Matches a `StatusListError` with an issue of `code` at `claim`. */
+export const claimIssue = (claim: string | number, code: StatusListValidationIssue['code']) =>
   expect.objectContaining({
-    name: JoseError.name,
-    issues: expect.arrayContaining([expect.objectContaining({ code, path })]),
+    name: StatusListError.name,
+    issues: expect.arrayContaining([expect.objectContaining({ code, path: [claim] })]),
   })
 
-/** Matches a `CoseError` with an issue of `code` at `path`. */
-export const coseIssue = (code: CoseValidationIssue['code'], path: Array<string | number> = []) =>
+/** Matches a `StatusListError` whose cause is an error of `@owf/jose`, with an issue of `code` at `path`. */
+export const joseFailure = (code: JoseValidationIssue['code'], path: Array<string | number> = []) =>
   expect.objectContaining({
-    name: CoseError.name,
+    name: StatusListError.name,
     issues: expect.arrayContaining([expect.objectContaining({ code, path })]),
+    cause: expect.any(JoseError),
   })
 
-/** Matches a `StatusListValidationError` with an issue of `code`, with `context` when given. */
-export const statusListIssue = (code: StatusListValidationIssue['code'], context?: object) =>
+/** Matches a `StatusListError` whose cause is an error of `@owf/cose`, with an issue of `code` at `path`. */
+export const coseFailure = (code: CoseValidationIssue['code'], path: Array<string | number> = []) =>
   expect.objectContaining({
-    name: StatusListValidationError.name,
-    issues: [expect.objectContaining({ code, ...(context && { context }) })],
+    name: StatusListError.name,
+    issues: expect.arrayContaining([expect.objectContaining({ code, path })]),
+    cause: expect.any(CoseError),
+  })
+
+/** Matches a `StatusListError` with an issue of `code`, with `context` and `path` when given. */
+export const statusListIssue = (
+  code: StatusListValidationIssue['code'],
+  context?: object,
+  path?: Array<string | number>
+) =>
+  expect.objectContaining({
+    name: StatusListError.name,
+    issues: [expect.objectContaining({ code, ...(context && { context }), ...(path && { path }) })],
   })
 
 export const sign1Context: Sign1Context = {

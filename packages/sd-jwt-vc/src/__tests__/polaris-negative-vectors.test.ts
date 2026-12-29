@@ -50,15 +50,12 @@ const reasons: Record<string, string> = {
   'kb-aud-missing': 'Invalid Key Binding JWT',
   'kb-nonce-missing': 'Invalid Key Binding JWT',
   'status-list-unreachable': 'The status list could not be fetched: fetch failed',
-  'status-list-not-a-token':
-    'Status List JWT verification failed: Unable to parse the JWS, a compact JWS must consist of exactly three parts',
-  'status-list-lst-truncated': 'Status List JWT verification failed: The status list cannot be decompressed',
-  'status-list-wrong-key': 'Status List JWT verification failed: Error during verification of the Status List Token.',
-  'status-list-no-authority':
-    'Status List JWT verification failed: Error during verification of the Status List Token.',
-  'status-list-expired': 'Status List JWT verification failed: Error during verification of the Status List Token.',
-  'status-list-index-past-end':
-    'Status List JWT verification failed: Index out of bounds: 16 is not an index of a list of 16 statuses',
+  'status-list-not-a-token': 'Invalid Status List Token',
+  'status-list-lst-truncated': 'The status list cannot be decompressed',
+  'status-list-wrong-key': 'Error during verification of the Status List Token.',
+  'status-list-no-authority': 'Error during verification of the Status List Token.',
+  'status-list-expired': 'Error during verification of the Status List Token.',
+  'status-list-index-past-end': 'The index is not in the status list',
 }
 
 // These share their first line with other vectors: the issue of the error or its causes says what failed
@@ -68,13 +65,9 @@ const issues: Record<string, { code: string; path: Array<string | number> }> = {
   'kb-exp-string': { code: 'invalid_type', path: ['kbJwt', 'exp'] },
   'kb-nonce-missing': { code: 'missing_value', path: ['kbJwt', 'nonce'] },
   'kb-typ-jwt': { code: 'invalid_typ', path: ['kbJwt', 'typ'] },
+  'status-list-expired': { code: 'expired', path: ['exp'] },
   'status-list-wrong-key': { code: 'invalid_signature', path: [] },
   'status-list-no-authority': { code: 'invalid_signature', path: [] },
-}
-
-// And these by the rest of the message
-const details: Record<string, string> = {
-  'status-list-expired': '(expired)',
 }
 
 /** The issues of an error and its causes */
@@ -152,9 +145,6 @@ describe('Polaris negative vectors for SD-JWT VC presentations', () => {
     expect((error as Error).message.split('\n')[0]).toBe(reasons[vector.id])
     if (issues[vector.id]) {
       expect(issuesOf(error)).toContainEqual(expect.objectContaining(issues[vector.id]))
-    }
-    if (details[vector.id]) {
-      expect((error as Error).message).toContain(details[vector.id])
     }
   })
 })

@@ -1,8 +1,8 @@
 import { base64url, stringToBytes } from '@owf/identity-common'
-import { JoseError } from '@owf/jose'
 import { describe, expect, it } from 'vitest'
 import { JWT_STATUS_LIST_TYPE } from '../jwt-types'
 import { StatusList } from '../status-list'
+import { StatusListError } from '../status-list-error'
 import {
   decodeStatusListJwt,
   type VerifyStatusListJwtClaimsOptions,
@@ -48,19 +48,19 @@ describe('verifyStatusListJwtClaims', () => {
 
   // A token without the `statuslist+jwt` typ is rejected when decoded
   it('rejects a token without a typ header', () => {
-    expect(() => decodeStatusListJwt(statusListToken({}, { typ: undefined }))).toThrow(JoseError)
+    expect(() => decodeStatusListJwt(statusListToken({}, { typ: undefined }))).toThrow(StatusListError)
     expect(() => decodeStatusListJwt(statusListToken({}, { typ: undefined }))).toThrow('- typ: ')
   })
 
   it('rejects a token whose typ header is not statuslist+jwt', () => {
-    expect(() => decodeStatusListJwt(statusListToken({}, { typ: 'JWT' }))).toThrow(JoseError)
+    expect(() => decodeStatusListJwt(statusListToken({}, { typ: 'JWT' }))).toThrow(StatusListError)
     expect(() => decodeStatusListJwt(statusListToken({}, { typ: 'JWT' }))).toThrow(
       `typ: typ must be statuslist+jwt (invalid_typ)`
     )
   })
 
   it('rejects a token without an alg header', () => {
-    expect(() => decodeStatusListJwt(statusListToken({}, { alg: undefined }))).toThrow(JoseError)
+    expect(() => decodeStatusListJwt(statusListToken({}, { alg: undefined }))).toThrow(StatusListError)
     expect(() => decodeStatusListJwt(statusListToken({}, { alg: undefined }))).toThrow('- alg: ')
   })
 
@@ -81,12 +81,12 @@ describe('verifyStatusListJwtClaims', () => {
 
   // A token without `sub` or `iat` is rejected when decoded
   it('rejects a token without a subject', () => {
-    expect(() => decodeStatusListJwt(statusListToken({ sub: undefined }))).toThrow(JoseError)
+    expect(() => decodeStatusListJwt(statusListToken({ sub: undefined }))).toThrow(StatusListError)
     expect(() => decodeStatusListJwt(statusListToken({ sub: undefined }))).toThrow('- sub: ')
   })
 
   it('rejects a token without an issued at', () => {
-    expect(() => decodeStatusListJwt(statusListToken({ iat: undefined }))).toThrow(JoseError)
+    expect(() => decodeStatusListJwt(statusListToken({ iat: undefined }))).toThrow(StatusListError)
     expect(() => decodeStatusListJwt(statusListToken({ iat: undefined }))).toThrow('- iat: ')
   })
 

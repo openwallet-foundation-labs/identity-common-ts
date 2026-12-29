@@ -14,7 +14,6 @@ import {
   StatusListError,
   type StatusListInfo,
   type StatusListJwtPayload,
-  StatusListValidationError,
   StatusType,
   type VerifyStatusListJwtOptions,
   verifyStatusListJwt as verifyTokenStatusListJwt,
@@ -50,8 +49,15 @@ async function asMdlRevocationListError<T>(
   try {
     return await verification()
   } catch (error) {
-    if (error instanceof CoseError && error.findIssue('invalid_signature')) {
-      throw new invalidSignatureError(error.message)
+    // token-status-list reports a signature that does not verify with the cose or jose error as its cause
+    const signatureError =
+      error instanceof StatusListError && error.findIssue('invalid_signature') ? error.cause : error
+    if (signatureError instanceof CoseError && signatureError.findIssue('invalid_signature')) {
+      throw new invalidSignatureError(signatureError.message)
+    }
+    // The cause of a jose one is what the verification callback threw, already an mdoc error
+    if (signatureError instanceof JoseError && signatureError.findIssue('invalid_signature')) {
+      throw signatureError.cause ?? new invalidSignatureError(signatureError.message)
     }
     if (
       error instanceof CoseError &&
@@ -59,13 +65,7 @@ async function asMdlRevocationListError<T>(
     ) {
       throw new UnprotectedX5ChainNotBoundError(error.message)
     }
-    // The cause is what the verification callback threw, already an mdoc error
-    if (error instanceof JoseError && error.findIssue('invalid_signature')) {
-      throw error.cause ?? new invalidSignatureError(error.message)
-    }
-    if (error instanceof StatusListError || error instanceof StatusListValidationError || error instanceof JoseError) {
-      throw new InvalidRevocationListError(error.message)
-    }
+    if (error instanceof StatusListError) throw new InvalidRevocationListError(error.message)
     throw error
   }
 }

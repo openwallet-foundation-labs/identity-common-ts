@@ -31,12 +31,7 @@ export {
   type TrustedListPointerFilter,
 } from './parse'
 export { TrustedListProfiles } from './profiles'
-export {
-  TrustedListError,
-  TrustedListParseError,
-  TrustedListSignatureError,
-  TrustedListValidationError,
-} from './trusted-list-error'
+export { TrustedListError } from './trusted-list-error'
 export {
   type DigitalIdentity,
   type ServiceHistoryInstance,
@@ -71,7 +66,7 @@ export {
 } from './verify'
 
 import { type ParseTrustedListOptions, parseTrustedList } from './parse'
-import { TrustedListSignatureError } from './trusted-list-error'
+import { TrustedListError } from './trusted-list-error'
 import type { TrustedList } from './types'
 import { type VerifyTrustedListOptions, verifyTrustedListSignature } from './verify'
 
@@ -80,7 +75,8 @@ import { type VerifyTrustedListOptions, verifyTrustedListSignature } from './ver
  * is valid, parse it. This is the safe entry point: it never returns a
  * {@link TrustedList} whose authenticity has not been established.
  *
- * @throws TrustedListSignatureError when `trustAnchors` is missing or empty, or the signature is not valid.
+ * @throws TrustedListError with an `invalid_argument` issue when `trustAnchors` is missing or empty, or the issue of
+ *   {@link verifyTrustedListSignature} when the signature is not valid.
  */
 export async function loadTrustedList(
   xml: string,
@@ -88,7 +84,10 @@ export async function loadTrustedList(
 ): Promise<TrustedList> {
   // Without them, the signature check would only establish the integrity of the list
   if (!options?.trustAnchors) {
-    throw new TrustedListSignatureError('loadTrustedList needs the trustAnchors of the scheme operator')
+    throw new TrustedListError('loadTrustedList needs the trustAnchors of the scheme operator', {
+      code: 'invalid_argument',
+      context: { argument: 'trustAnchors' },
+    })
   }
   await verifyTrustedListSignature(xml, options)
   return parseTrustedList(xml, options)

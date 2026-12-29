@@ -689,10 +689,10 @@ describe('Revocation', () => {
     const expectedPayload: SdJwtVcPayload = { iat, iss, vct, ...claims }
     const encodedSdjwt = await sdjwt.issue(expectedPayload)
     const error = await sdjwt.verify(encodedSdjwt).catch((e: unknown) => e)
+    // The error of the status list itself, which says the status list failed
     expect(error).toBeInstanceOf(StatusListError)
-    const cause = (error as { cause?: unknown }).cause
-    expect(cause).toBeInstanceOf(JoseError)
-    expect((cause as JoseError).findIssue('claim_value_mismatch')).toMatchObject({ path: ['sub'] })
+    expect(error).toBeInstanceOf(StatusListError)
+    expect((error as StatusListError).findIssue('claim_value_mismatch')).toMatchObject({ path: ['sub'] })
   })
 
   test('Test with a status list token whose typ header is not statuslist+jwt', async () => {
@@ -724,10 +724,10 @@ describe('Revocation', () => {
     const encodedSdjwt = await sdjwtWithWrongTyp.issue(expectedPayload)
 
     const error = await sdjwtWithWrongTyp.verify(encodedSdjwt).catch((e: unknown) => e)
+    // The error of the status list itself, which says the status list failed
     expect(error).toBeInstanceOf(StatusListError)
-    const cause = (error as { cause?: unknown }).cause
-    expect(cause).toBeInstanceOf(JoseError)
-    expect((cause as JoseError).findIssue('invalid_typ')).toBeDefined()
+    expect(error).toBeInstanceOf(StatusListError)
+    expect((error as StatusListError).findIssue('invalid_typ')).toBeDefined()
 
     // The token is rejected for its typ before its signature is verified
     expect(verifyStatusJws).not.toHaveBeenCalled()
@@ -833,19 +833,12 @@ describe('Revocation', () => {
     const encodedSdjwt = await sdjwtWithExpiredList.issue(expectedPayload)
 
     const error = await sdjwtWithExpiredList.verify(encodedSdjwt, { currentDate: 5000 }).catch((e: unknown) => e)
+    // An expired status list, not an expired credential: its own error, with the expired claim as an issue
     expect(error).toBeInstanceOf(StatusListError)
-    expect(error).toMatchObject({
-      message: expect.stringMatching(/^Status List JWT verification failed: [\s\S]*The 'exp' claim/),
-      details: { uri: 'https://example.com/status-list' },
-    })
-
-    // the rejected claim is on the original exception
-    const cause = (error as { cause?: unknown }).cause
-    expect(cause).toBeInstanceOf(JwtTimeClaimError)
-    expect(cause).toBeInstanceOf(JoseError)
-    expect(cause).toMatchObject({
-      code: 'JWT_EXPIRED',
-      details: { claim: 'exp', value: 2000, currentDate: 5000, skewSeconds: 0 },
+    expect(error).not.toBeInstanceOf(JwtTimeClaimError)
+    expect((error as StatusListError).findIssue('expired')).toMatchObject({
+      path: ['exp'],
+      context: { expiredAt: new Date(2000 * 1000) },
     })
 
     // safeVerify reports the status list token, not the credential, as what did not verify

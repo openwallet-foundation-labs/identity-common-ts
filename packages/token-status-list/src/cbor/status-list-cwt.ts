@@ -111,9 +111,9 @@ export class StatusListCwt extends Cwt<StatusListCwtPayload, StatusListCwtProtec
   /**
    * Decodes a status list CWT from a tagged COSE_Sign1 (tag 18) or COSE_Mac0 (tag 17) token.
    *
-   * @throws StatusListError if the token is not a COSE token, has a detached payload, or the
-   *   payload is not a valid status list CWT payload. The underlying error is available on
-   *   the `details` property.
+   * @throws StatusListError with the issues of the `CoseError` that is its `cause`: `invalid_format` if the
+   *   token is not a COSE token, `unsupported` at `payload` for a detached payload, the issues of the
+   *   payload below `payload`, and the issues of a header.
    */
   public static override fromToken<T extends AnyCwt>(this: CwtStaticThis<T>, token: Uint8Array): T {
     try {
@@ -127,29 +127,11 @@ export class StatusListCwt extends Cwt<StatusListCwtPayload, StatusListCwtProtec
         protectedHeaders: StatusListCwtProtectedHeaders,
       } as unknown as CwtStructures<T>) as T
     } catch (error) {
-      // `@owf/cose` reports a detached payload as `unsupported` at `payload`, and a payload that does not decode
-      // with its issues below `payload`
-      const payloadIssue =
-        error instanceof CoseError ? error.issues.find(({ path }) => path[0] === 'payload') : undefined
-      if (payloadIssue?.code === 'unsupported' && payloadIssue.path.length === 1) {
-        throw new StatusListError(
-          'Cwt does not contain payload, detached payload is not supported for status list CWT',
-          { cause: error }
-        )
+      if (error instanceof CoseError) {
+        throw new StatusListError('Invalid Status List Token', { issues: error.issues, cause: error })
       }
 
-      if (payloadIssue) {
-        const cause = (error as CoseError).cause
-        throw new StatusListError(
-          `Unable to decode status list CWT payload: ${cause instanceof Error ? cause.message : String(cause)}`,
-          { cause: error }
-        )
-      }
-
-      throw new StatusListError(
-        `Unable to decode status list CWT: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error }
-      )
+      throw error
     }
   }
 
@@ -159,10 +141,9 @@ export class StatusListCwt extends Cwt<StatusListCwtPayload, StatusListCwtProtec
    * list reference wants, and the only form in which the claims mean anything, since they are only
    * the issuer's if the token verifies.
    *
-   * @throws CoseError with an `invalid_signature` issue if the signature or authentication tag does not verify.
-   * @throws StatusListError if the claims do not.
-   * @throws StatusListValidationError if the status list cannot be decompressed or inflates to more than
-   *   `maxDecompressedBytes`, 16 MiB by default, or the status at `idx` is not Valid.
+   * @throws StatusListError if the signature or authentication tag does not verify (`invalid_signature`,
+   *   with the `CoseError` as `cause`), the claims do not verify, the status list cannot be decompressed
+   *   or inflates to more than `maxDecompressedBytes`, 16 MiB by default, or the status at `idx` is not Valid.
    */
   public override async verify(
     {
@@ -172,7 +153,15 @@ export class StatusListCwt extends Cwt<StatusListCwtPayload, StatusListCwtProtec
     }: CwtVerifyOptions<StatusListCwtPayload> & { idx?: number } & DecompressStatusListOptions,
     ctx: CwtVerifyContext
   ): Promise<void> {
-    await super.verify(options, ctx)
+    try {
+      await super.verify(options, ctx)
+    } catch (error) {
+      if (error instanceof CoseError) {
+        throw new StatusListError('The Status List Token does not verify', { issues: error.issues, cause: error })
+      }
+
+      throw error
+    }
 
     if (idx !== undefined) this.payload.verifyStatus(idx, { maxDecompressedBytes })
   }

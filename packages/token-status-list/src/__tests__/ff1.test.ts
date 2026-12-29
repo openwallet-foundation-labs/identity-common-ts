@@ -1,6 +1,7 @@
 import { createCipheriv } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { type EncryptBlock, ff1Encrypt } from '../ff1'
+import { statusListIssue } from './context'
 
 const aesEncryptBlock =
   (key: string): EncryptBlock =>
@@ -93,20 +94,32 @@ describe('ff1Encrypt', () => {
   it('rejects a domain smaller than 1,000,000', async () => {
     const encryptBlock = aesEncryptBlock(aes128)
 
-    await expect(ff1Encrypt(0n, 5, { radix: 10, encryptBlock })).rejects.toThrow('at least 1,000,000')
-    await expect(ff1Encrypt(0n, 19, { radix: 2, encryptBlock })).rejects.toThrow('at least 1,000,000')
+    await expect(ff1Encrypt(0n, 5, { radix: 10, encryptBlock })).rejects.toThrow(
+      statusListIssue('invalid_argument', { argument: 'length' })
+    )
+    await expect(ff1Encrypt(0n, 19, { radix: 2, encryptBlock })).rejects.toThrow(
+      statusListIssue('invalid_argument', { argument: 'length' })
+    )
     await expect(ff1Encrypt(0n, 20, { radix: 2, encryptBlock })).resolves.toBeTypeOf('bigint')
   })
 
   it('rejects input outside the domain and an invalid radix', async () => {
     const encryptBlock = aesEncryptBlock(aes128)
 
-    await expect(ff1Encrypt(2n ** 20n, 20, { radix: 2, encryptBlock })).rejects.toThrow('outside the domain')
-    await expect(ff1Encrypt(-1n, 20, { radix: 2, encryptBlock })).rejects.toThrow('outside the domain')
-    await expect(ff1Encrypt(0n, 20, { radix: 1, encryptBlock })).rejects.toThrow('radix')
+    await expect(ff1Encrypt(2n ** 20n, 20, { radix: 2, encryptBlock })).rejects.toThrow(
+      statusListIssue('invalid_argument', { argument: 'value' })
+    )
+    await expect(ff1Encrypt(-1n, 20, { radix: 2, encryptBlock })).rejects.toThrow(
+      statusListIssue('invalid_argument', { argument: 'value' })
+    )
+    await expect(ff1Encrypt(0n, 20, { radix: 1, encryptBlock })).rejects.toThrow(
+      statusListIssue('invalid_argument', { argument: 'radix' })
+    )
   })
 
   it('rejects an encryptBlock that returns the wrong length', async () => {
-    await expect(ff1Encrypt(0n, 20, { radix: 2, encryptBlock: () => new Uint8Array(8) })).rejects.toThrow('expected 16')
+    await expect(ff1Encrypt(0n, 20, { radix: 2, encryptBlock: () => new Uint8Array(8) })).rejects.toThrow(
+      statusListIssue('invalid_argument', { argument: 'encryptBlock' })
+    )
   })
 })

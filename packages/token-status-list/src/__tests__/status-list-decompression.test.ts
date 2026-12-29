@@ -69,7 +69,12 @@ describe('decompressStatusListFromBytes', () => {
 
     expect(() =>
       StatusList.decompressStatusListFromBytes(deflate(new Uint8Array(1)), 1, undefined, { maxDecompressedBytes })
-    ).toThrow(new StatusListError(`maxDecompressedBytes must be a number of 0 or more, but is ${maxDecompressedBytes}`))
+    ).toThrow(
+      new StatusListError(`maxDecompressedBytes must be a number of 0 or more, but is ${maxDecompressedBytes}`, {
+        code: 'invalid_argument',
+        context: { argument: 'maxDecompressedBytes' },
+      })
+    )
     expect(inflated.bytes).toBe(0)
   })
 
