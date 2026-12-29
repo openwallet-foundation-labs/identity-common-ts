@@ -6,7 +6,7 @@
   "pnpm": {
     "overrides": {
       "smol-toml": "1.7.1",
-      "vite": "8.4.4"
+      "vite": "8.4.6"
     }
   },
   "repository": {
@@ -48,18 +48,18 @@
     "@sd-jwt/sd-jwt-vc": "workspace:*",
     "@types/node": "^26.6.12",
     "dcql": "workspace:*",
-    "fast-check": "^4.11.1",
+    "fast-check": "^5.0.1",
     "hpke": "^1.1.10",
     "husky": "^9.1.7",
     "jose": "^6.3.1",
-    "lint-staged": "^17.7.0",
+    "lint-staged": "^17.7.1",
     "markdownlint-cli2": "^0.25.0",
-    "msw": "^3.0.11",
+    "msw": "^3.0.13",
     "reflect-metadata": "^0.2.2",
-    "tsdown": "0.23.10",
+    "tsdown": "0.23.12",
     "tsx": "^4.23.16",
     "typescript": "catalog:",
-    "vite": "8.4.4",
+    "vite": "8.4.6",
     "vitest": "catalog:"
   },
   "engines": {

@@ -1,7 +1,9 @@
 import { type CallbackContext, Oauth2Error, Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+import { zHttpsUrl } from '@openid4vc/utils'
 import { parseWithErrorHandling } from '@owf/identity-common'
 import z from 'zod'
 import {
+  getOpenid4vpClientId,
   type ParsedClientIdentifier,
   validateOpenid4vpClientId,
 } from '../client-identifier-prefix/parse-client-identifier-prefix'
@@ -79,7 +81,8 @@ export type ResolvedOpenid4vpAuthorizationRequest = {
 export async function resolveOpenid4vpAuthorizationRequest(
   options: ResolveOpenid4vpAuthorizationRequestOptions
 ): Promise<ResolvedOpenid4vpAuthorizationRequest> {
-  const { wallet, callbacks } = options
+  const { callbacks, wallet } = options
+  let expectedWalletNonce = wallet?.nonce
 
   const parsed = parseWithErrorHandling(
     z.union([zOpenid4vpAuthorizationRequestPayload, zOpenid4vpJarAuthorizationRequest]),
@@ -99,6 +102,12 @@ export async function resolveOpenid4vpAuthorizationRequest(
       now: options.now,
       allowedSkewInSeconds: options.allowedSkewInSeconds,
     })
+
+    // The verifier only receives the wallet_nonce in a POST request (OpenID4VP 1.0 Section 5.10), so the request object
+    // is not expected to contain it otherwise
+    if (parsed.request_uri && parsed.request_uri_method !== 'post') {
+      expectedWalletNonce = undefined
+    }
 
     authorizationRequestPayload = parseWithErrorHandling(
       zOpenid4vpAuthorizationRequestPayload,
@@ -148,9 +157,10 @@ export async function resolveOpenid4vpAuthorizationRequest(
 
   let payloadValidationError: Oauth2ServerErrorResponseError | undefined
   try {
+    authorizationRequestPayload = withResponseUriFromClientId(authorizationRequestPayload)
     validateAuthorizationRequestPayloadForResponseMode({
       authorizationRequestPayload,
-      wallet,
+      wallet: { ...wallet, nonce: expectedWalletNonce },
       jar: jar !== undefined,
       responseMode: options.responseMode,
     })
@@ -216,6 +226,25 @@ export async function resolveOpenid4vpAuthorizationRequest(
     }
     throw error
   }
+}
+
+/**
+ * With the client identifier prefix `redirect_uri`, the client identifier is the Response URI of a `direct_post` request,
+ * and the verifier may omit the `response_uri` (OpenID4VP 1.0 Section 5.9.3).
+ */
+function withResponseUriFromClientId(payload: Openid4vpAuthorizationRequestPayload) {
+  if (isOpenid4vpAuthorizationRequestDcApi(payload) || isOpenid4vpAuthorizationRequestIae(payload)) return payload
+  if (payload.response_uri || payload.redirect_uri || !payload.response_mode) return payload
+
+  const { clientIdPrefix, clientIdIdentifier } = getOpenid4vpClientId({
+    clientId: payload.client_id,
+    legacyClientIdScheme: payload.client_id_scheme,
+    responseMode: payload.response_mode,
+  })
+  const responseUri = zHttpsUrl.safeParse(clientIdIdentifier)
+  if (clientIdPrefix !== 'redirect_uri' || !responseUri.success) return payload
+
+  return { ...payload, response_uri: responseUri.data }
 }
 
 type ExpectedResponseMode =

@@ -1,5 +1,6 @@
 import z from 'zod'
 import { CoseError } from '../cose/error'
+import { customInspectSymbol } from '../utils/loggable'
 import { addExtension } from './cbor-x'
 import { cborDecode, cborEncode } from './parser'
 
@@ -53,6 +54,17 @@ export class DataItem<T = unknown> {
 
   public get buffer(): Uint8Array {
     return this.#buffer
+  }
+
+  /**
+   * A description for logging. It has none of the bytes, as they may be those of a private key.
+   */
+  public toJSON(): string {
+    return `DataItem(${this.#buffer.length} bytes)`
+  }
+
+  public [customInspectSymbol](): string {
+    return this.toJSON()
   }
 
   public static fromData<T>(data: T): DataItem<T> {
