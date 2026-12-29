@@ -19,11 +19,12 @@ export {
   type CertificateProfileValidationResult,
   validateCertificateProfile,
 } from './certificate-profile'
-export type { AttributeName, CrlReason, QcType, SignatureAlgorithm } from './constants'
+export type { AttributeName, CrlReason, ExtensionType, QcType, SignatureAlgorithm } from './constants'
 export {
   ACCESS_METHODS,
   ATTRIBUTE_TYPES,
   CRL_REASONS,
+  EXTENSION_TYPES,
   KEY_ALGORITHMS,
   POLICY_QUALIFIERS,
   QC_STATEMENTS,

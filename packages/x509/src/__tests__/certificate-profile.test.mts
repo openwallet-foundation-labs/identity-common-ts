@@ -80,7 +80,7 @@ describe('validateCertificateProfile', () => {
         {
           severity: 'error',
           code: 'missing_subject_attribute',
-          path: ['subject', 'attributes'],
+          path: ['subject', 'givenName'],
           message: 'Subject has no givenName',
           context: { attribute: 'givenName' },
         },
@@ -118,7 +118,7 @@ describe('validateCertificateProfile', () => {
 
   it('always checks the version and the serial number (RFC 5280 clauses 4.1.2.1 and 4.1.2.2)', () => {
     expect(codes({ ...leaf, version: 1 })).toEqual([['unsupported_version', 'version']])
-    for (const serialNumber of ['00', '0000', '80', `01${'00'.repeat(20)}`]) {
+    for (const serialNumber of ['00', '0000', '80', '', '0', 'zz', `01${'00'.repeat(20)}`]) {
       expect(codes({ ...leaf, serialNumber })).toEqual([['invalid_serial_number', 'serialNumber']])
     }
     for (const serialNumber of ['01', '0080', `7f${'ff'.repeat(19)}`]) {
@@ -176,22 +176,22 @@ describe('validateCertificateProfile', () => {
   })
 
   it('checks the attributes of the subject', () => {
-    const missing = [['missing_subject_attribute', 'subject.attributes']]
-    const mismatch = [['subject_attribute_mismatch', 'subject.attributes']]
-    expect(codes(withSubject('commonName'))).toEqual(missing)
-    expect(codes(withSubject('countryName'))).toEqual(missing)
-    expect(codes(withSubject('countryName', 'FR'))).toEqual(mismatch)
-    expect(codes(withIssuer('countryName'))).toEqual(mismatch)
+    const missing = (attribute: string) => [['missing_subject_attribute', `subject.${attribute}`]]
+    const mismatch = (attribute: string) => [['subject_attribute_mismatch', `subject.${attribute}`]]
+    expect(codes(withSubject('commonName'))).toEqual(missing('commonName'))
+    expect(codes(withSubject('countryName'))).toEqual(missing('countryName'))
+    expect(codes(withSubject('countryName', 'FR'))).toEqual(mismatch('countryName'))
+    expect(codes(withIssuer('countryName'))).toEqual(mismatch('countryName'))
     // Not required, so it only has to be the same when the issuer has it
     expect(codes(withSubject('stateOrProvinceName', 'DE-BE'))).toEqual([])
-    expect(codes(withIssuer('stateOrProvinceName', 'DE-BE'))).toEqual(mismatch)
+    expect(codes(withIssuer('stateOrProvinceName', 'DE-BE'))).toEqual(mismatch('stateOrProvinceName'))
   })
 
   it('checks that the country name is two upper case letters', () => {
     const subject = { countryName: { required: true } }
     for (const countryName of ['de', 'DEU', 'D1']) {
       expect(codes(withSubject('countryName', countryName), { subject })).toEqual([
-        ['invalid_country_name', 'subject.attributes'],
+        ['invalid_country_name', 'subject.countryName'],
       ])
       expect(codes(withSubject('countryName', countryName), { subject: {} })).toEqual([])
     }
@@ -202,6 +202,16 @@ describe('validateCertificateProfile', () => {
     expect(codes({ ...leaf, extensions })).toEqual([['missing_extension', 'subjectKeyIdentifier']])
     expect(codes(withExtension('2.5.29.14', true))).toEqual([['invalid_extension_criticality', 'subjectKeyIdentifier']])
     expect(codes(withExtension('2.5.29.15', false))).toEqual([['invalid_extension_criticality', 'keyUsage']])
+  })
+
+  it('allows an optional extension to be absent, and checks it when it is present', () => {
+    const extensions = leaf.extensions.filter((e) => e.oid !== '2.5.29.14')
+    const optional = { subjectKeyIdentifier: { critical: false, required: false } }
+    expect(codes({ ...leaf, extensions }, optional)).toEqual([])
+    expect(codes(withExtension('2.5.29.14', true), optional)).toEqual([
+      ['invalid_extension_criticality', 'subjectKeyIdentifier'],
+    ])
+    expect(codes(leaf, optional)).toEqual([])
   })
 
   it('does not allow an extension that is not in the profile to be critical', () => {

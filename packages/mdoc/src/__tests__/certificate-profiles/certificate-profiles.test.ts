@@ -59,8 +59,8 @@ const commonCases = (certificate: Certificate): Case[] => [
     { publicKey: { ...certificate.publicKey, namedCurve: '1.3.132.0.10' } },
     ['unsupported_public_key', 'publicKey'],
   ],
-  ['no country name', withSubject(certificate, 'countryName'), ['missing_subject_attribute', 'subject.attributes']],
-  ['no common name', withSubject(certificate, 'commonName'), ['missing_subject_attribute', 'subject.attributes']],
+  ['no country name', withSubject(certificate, 'countryName'), ['missing_subject_attribute', 'subject.countryName']],
+  ['no common name', withSubject(certificate, 'commonName'), ['missing_subject_attribute', 'subject.commonName']],
   ['no subject key identifier', without(certificate, '2.5.29.14'), ['missing_extension', 'subjectKeyIdentifier']],
   [
     'a key usage that is not critical',
@@ -175,12 +175,12 @@ describe('MDL_DOCUMENT_SIGNER_CERTIFICATE_PROFILE (ISO/IEC 18013-5:2021 B.1.4)',
     [
       'the country name of another country',
       withSubject(documentSigner, 'countryName', 'FR'),
-      ['subject_attribute_mismatch', 'subject.attributes'],
+      ['subject_attribute_mismatch', 'subject.countryName'],
     ],
     [
       'no stateOrProvinceName when the issuer has one',
       withSubject(documentSigner, 'stateOrProvinceName'),
-      ['subject_attribute_mismatch', 'subject.attributes'],
+      ['subject_attribute_mismatch', 'subject.stateOrProvinceName'],
     ],
     [
       'the nonRepudiation key usage',

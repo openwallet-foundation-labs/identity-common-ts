@@ -1,22 +1,19 @@
 import { type ValidationIssueOf, ValidationIssues, type ValidationResult } from '@owf/identity-common'
 import { AsnConvert } from '@peculiar/asn1-schema'
-import {
-  id_ce_authorityKeyIdentifier,
-  id_ce_basicConstraints,
-  id_ce_cRLDistributionPoints,
-  id_ce_extKeyUsage,
-  id_ce_issuerAltName,
-  id_ce_keyUsage,
-  id_ce_subjectKeyIdentifier,
-  SubjectPublicKeyInfo,
-} from '@peculiar/asn1-x509'
-import type { AttributeName, SignatureAlgorithm } from './constants'
+import { SubjectPublicKeyInfo } from '@peculiar/asn1-x509'
+import { type AttributeName, EXTENSION_TYPES, type SignatureAlgorithm } from './constants'
 import { toArrayBuffer } from './encoding'
 import type { Certificate, DistinguishedName, KeyUsageType, ParsedPublicKey } from './types'
 
-/** An extension that a certificate must have, and whether it must be critical or must not be */
+/** An extension of a certificate profile, and whether it must be critical or must not be */
 export interface CertificateProfileExtension {
   critical: boolean
+  /**
+   * The certificate must have the extension. Defaults to `true`. With `false` the extension is optional: it may be
+   * absent, and when it is present its criticality and value are still checked. An extension that a profile does
+   * not list at all is allowed as long as it is not critical.
+   */
+  required?: boolean
 }
 
 /** An attribute of the subject. An attribute that is neither `required` nor `sameAsIssuer` does not have to be listed */
@@ -31,6 +28,8 @@ export interface CertificateProfileSubjectAttribute {
  * checked, except that an extension that is not listed must not be critical.
  */
 export interface CertificateProfile {
+  /** The signature algorithm of the certificate. For ECDSA this names the hash, not the curve, see
+   * `SIGNATURE_ALGORITHMS`: check the curve through `publicKey` */
   signatureAlgorithms?: SignatureAlgorithm[]
   publicKey?: {
     /** OIDs of the allowed named curves for EC keys, and of the allowed algorithms for other keys */
@@ -111,13 +110,13 @@ type Issues = ValidationIssues<CertificateProfileValidationCode, CertificateProf
 
 /** The extensions a profile can list, by their property in the {@link Certificate} */
 const PROFILE_EXTENSIONS = {
-  subjectKeyIdentifier: { oid: id_ce_subjectKeyIdentifier, name: 'subject key identifier' },
-  authorityKeyIdentifier: { oid: id_ce_authorityKeyIdentifier, name: 'authority key identifier' },
-  keyUsage: { oid: id_ce_keyUsage, name: 'key usage' },
-  extendedKeyUsage: { oid: id_ce_extKeyUsage, name: 'extended key usage' },
-  basicConstraints: { oid: id_ce_basicConstraints, name: 'basic constraints' },
-  issuerAlternativeNames: { oid: id_ce_issuerAltName, name: 'issuer alternative name' },
-  crlDistributionPoints: { oid: id_ce_cRLDistributionPoints, name: 'CRL distribution points' },
+  subjectKeyIdentifier: { oid: EXTENSION_TYPES.subjectKeyIdentifier, name: 'subject key identifier' },
+  authorityKeyIdentifier: { oid: EXTENSION_TYPES.authorityKeyIdentifier, name: 'authority key identifier' },
+  keyUsage: { oid: EXTENSION_TYPES.keyUsage, name: 'key usage' },
+  extendedKeyUsage: { oid: EXTENSION_TYPES.extendedKeyUsage, name: 'extended key usage' },
+  basicConstraints: { oid: EXTENSION_TYPES.basicConstraints, name: 'basic constraints' },
+  issuerAlternativeNames: { oid: EXTENSION_TYPES.issuerAlternativeName, name: 'issuer alternative name' },
+  crlDistributionPoints: { oid: EXTENSION_TYPES.cRLDistributionPoints, name: 'CRL distribution points' },
 } as const
 
 type ProfileExtensionName = keyof typeof PROFILE_EXTENSIONS
@@ -143,8 +142,7 @@ export function validateCertificateProfile(
     })
   }
 
-  // The hex encoded DER value of the serial number, which is negative when its first bit is set
-  if (!/^(?=.*[1-9a-f])[0-7]/.test(certificate.serialNumber) || certificate.serialNumber.length > 40) {
+  if (!isPositiveSerialNumber(certificate.serialNumber)) {
     issues.add({
       code: C.INVALID_SERIAL_NUMBER,
       path: ['serialNumber'],
@@ -194,6 +192,27 @@ export function validateCertificateProfile(
   return issues.result()
 }
 
+/** A positive serial number of at most 20 octets (RFC 5280 clause 4.1.2.2), as the hex of its DER value, which
+ * is negative when its first bit is set. One linear scan, so untrusted input cannot make it backtrack. */
+function isPositiveSerialNumber(serialNumber: string): boolean {
+  if (serialNumber.length === 0 || serialNumber.length > 40 || serialNumber.length % 2 !== 0) return false
+  let nonZero = false
+  for (let index = 0; index < serialNumber.length; index++) {
+    const char = serialNumber[index]
+    const isDigit = char >= '0' && char <= '9'
+    const isHexLetter = (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')
+    if (!isDigit && !isHexLetter) return false
+    if (index === 0 && char > '7') return false
+    if (char !== '0') nonZero = true
+  }
+  return nonZero
+}
+
+/** Two upper case letters (ISO 3166-1 alpha-2), without a regular expression on untrusted input */
+function isCountryName(value: string): boolean {
+  return value.length === 2 && [...value].every((char) => char >= 'A' && char <= 'Z')
+}
+
 function isAllowedPublicKey(
   { algorithm, namedCurve, spki }: ParsedPublicKey,
   { algorithms, uncompressed }: NonNullable<CertificateProfile['publicKey']>
@@ -227,23 +246,23 @@ function validateSubject(
     if (required && !value) {
       issues.add({
         code: C.MISSING_SUBJECT_ATTRIBUTE,
-        path: ['subject', 'attributes'],
+        path: ['subject', attribute],
         message: `Subject has no ${attribute}`,
         context: { attribute },
       })
     } else if (sameAsIssuer && value !== issuerValue && (required || issuerValue)) {
       issues.add({
         code: C.SUBJECT_ATTRIBUTE_MISMATCH,
-        path: ['subject', 'attributes'],
+        path: ['subject', attribute],
         message: `Subject ${attribute} must be the ${attribute} of the issuer`,
         context: { attribute },
       })
     }
     // X.520 clause 6.3.1, with the ISO 3166-1 alpha-2 codes
-    if (attribute === 'countryName' && value && !/^[A-Z]{2}$/.test(value)) {
+    if (attribute === 'countryName' && value && !isCountryName(value)) {
       issues.add({
         code: C.INVALID_COUNTRY_NAME,
-        path: ['subject', 'attributes'],
+        path: ['subject', attribute],
         message: 'Subject countryName must be two upper case letters (ISO 3166-1 alpha-2)',
       })
     }
@@ -258,6 +277,7 @@ function validateExtensions(issues: Issues, certificate: Certificate, profile: C
     const critical = profile[property]?.critical
     const extension = certificate.extensions.find((e) => e.oid === oid)
     if (!extension) {
+      if (profile[property]?.required === false) continue
       issues.add({
         code: C.MISSING_EXTENSION,
         path: [property],
