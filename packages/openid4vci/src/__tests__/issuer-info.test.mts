@@ -1,5 +1,5 @@
 import { nowInSeconds, ValidationError } from '@owf/identity-common'
-import { JoseValidationError, signJwt } from '@owf/jose'
+import { JoseError, signJwt } from '@owf/jose'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
@@ -101,8 +101,6 @@ describe('Issuer info metadata', () => {
     })
     server.use(http.get(metadataUrl, () => HttpResponse.text(jwt, { headers: { 'Content-Type': 'application/jwt' } })))
 
-    await expect(client.resolveIssuerMetadata(credentialIssuerMetadata.credential_issuer)).rejects.toThrow(
-      JoseValidationError
-    )
+    await expect(client.resolveIssuerMetadata(credentialIssuerMetadata.credential_issuer)).rejects.toThrow(JoseError)
   })
 })

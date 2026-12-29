@@ -1,5 +1,5 @@
 import { base64url, stringToBytes } from '@owf/identity-common'
-import { JoseSignatureVerificationError, JoseValidationError, signJwt } from '@owf/jose'
+import { JoseError, signJwt } from '@owf/jose'
 import { describe, expect, it, vi } from 'vitest'
 import z from 'zod'
 import { JWT_STATUS_LIST_TYPE, zStatusListJwtHeader } from '../jwt-types'
@@ -12,7 +12,7 @@ import {
   verifyStatusListJwt,
 } from '../status-list-jwt'
 import { type BitsPerStatus, StatusType } from '../types'
-import { jwsSigner, signJws, verifyJws } from './context'
+import { joseIssue, jwsSigner, signJws, verifyJws } from './context'
 import { signStatusListToken } from './status-list-jwt-tokens'
 
 const uri = 'https://example.com/statuslists/1'
@@ -136,7 +136,7 @@ describe('signStatusListJwt', () => {
         signer: jwsSigner,
         signJwsCallback,
       })
-    ).rejects.toThrow(JoseValidationError)
+    ).rejects.toThrow(JoseError)
     expect(signJwsCallback).not.toHaveBeenCalled()
   })
 
@@ -173,7 +173,7 @@ describe('decodeStatusListJwt', () => {
     const [, payload, signature] = (await signToken()).split('.')
 
     expect(() => decodeStatusListJwt(`${encode({ alg: 'ES256', typ: 'JWT' })}.${payload}.${signature}`)).toThrow(
-      JoseValidationError
+      JoseError
     )
   })
 
@@ -203,7 +203,7 @@ describe('decodeStatusListJwt', () => {
   it('rejects a token without a status_list claim', async () => {
     const jwt = await signStatusListToken({ status_list: undefined })
 
-    expect(() => decodeStatusListJwt(jwt)).toThrow(JoseValidationError)
+    expect(() => decodeStatusListJwt(jwt)).toThrow(JoseError)
     expect(() => decodeStatusListJwt(jwt)).toThrow('- status_list: ')
   })
 
@@ -211,7 +211,7 @@ describe('decodeStatusListJwt', () => {
   it('rejects a status list of 3 bits per status', async () => {
     const jwt = await signStatusListToken({ status_list: { bits: 3, lst: 'eNrbuRgAAhcBXQ' } })
 
-    expect(() => decodeStatusListJwt(jwt)).toThrow(JoseValidationError)
+    expect(() => decodeStatusListJwt(jwt)).toThrow(JoseError)
     expect(() => decodeStatusListJwt(jwt)).toThrow('- status_list.bits: ')
   })
 
@@ -221,7 +221,7 @@ describe('decodeStatusListJwt', () => {
   ])('rejects a %s lst', async (_name, lst) => {
     const jwt = await signStatusListToken({ status_list: { bits: 1, lst } })
 
-    expect(() => decodeStatusListJwt(jwt)).toThrow(JoseValidationError)
+    expect(() => decodeStatusListJwt(jwt)).toThrow(JoseError)
     expect(() => decodeStatusListJwt(jwt)).toThrow('- status_list.lst: ')
   })
 
@@ -235,7 +235,7 @@ describe('decodeStatusListJwt', () => {
   it('rejects a ttl that is not a number', async () => {
     const jwt = await signStatusListToken({ ttl: '300' })
 
-    expect(() => decodeStatusListJwt(jwt)).toThrow(JoseValidationError)
+    expect(() => decodeStatusListJwt(jwt)).toThrow(JoseError)
     expect(() => decodeStatusListJwt(jwt)).toThrow('- ttl: ')
   })
 })
@@ -271,7 +271,7 @@ describe('verifyStatusListJwt', () => {
 
     await expect(
       verifyStatusListJwt({ jwt: `${header}.${payload}.${otherSignature}`, uri, verifyJwsCallback: verifyJws })
-    ).rejects.toThrow(JoseSignatureVerificationError)
+    ).rejects.toThrow(joseIssue('invalid_signature'))
   })
 
   // A JWT the issuer signed for another purpose with the same key must not be accepted as a status list
@@ -283,7 +283,7 @@ describe('verifyStatusListJwt', () => {
     await expect(verifyStatusListJwt({ jwt, uri, verifyJwsCallback })).rejects.toThrow(
       `typ: typ must be statuslist+jwt (invalid_typ)`
     )
-    await expect(verifyStatusListJwt({ jwt, uri, verifyJwsCallback })).rejects.toThrow(JoseValidationError)
+    await expect(verifyStatusListJwt({ jwt, uri, verifyJwsCallback })).rejects.toThrow(JoseError)
     // the token is rejected before its signature is verified
     expect(verifyJwsCallback).not.toHaveBeenCalled()
   })

@@ -1,5 +1,5 @@
 import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
-import { JoseValidationError, verifyJwtClaims } from '@owf/jose'
+import { JoseError, verifyJwtClaims } from '@owf/jose'
 import {
   type JarmAuthorizationResponse,
   type JarmAuthorizationResponseEncryptedOnly,
@@ -29,7 +29,7 @@ export const jarmAuthorizationResponseValidate = (options: {
       skewSeconds: options.allowedSkewInSeconds,
     })
   } catch (error) {
-    if (!(error instanceof JoseValidationError)) throw error
+    if (!(error instanceof JoseError) || error.findIssue('invalid_argument')) throw error
 
     throw new Oauth2ServerErrorResponseError(
       {

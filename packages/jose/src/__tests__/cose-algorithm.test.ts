@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest'
-import { JoseNotSupportedError } from '../error'
 import {
   type CoseAlgorithmIdentifier,
   coseAlgorithmsToJwaSignatureAlgorithms,
@@ -7,6 +6,7 @@ import {
   jwaSignatureAlgorithmsToCoseAlgorithms,
   jwaSignatureAlgorithmToCoseAlgorithm,
 } from '../jwa/cose-algorithm'
+import { validationIssue } from './context'
 
 describe('algorithm-transform', () => {
   describe('jwaSignatureAlgorithmToCoseAlgorithm', () => {
@@ -105,7 +105,7 @@ describe('algorithm-transform', () => {
 
     test('should throw error for unknown algorithms if enabled', () => {
       const jwaAlgs = ['Ed25519', 'UnknownAlg', 'ES256']
-      expect(() => jwaSignatureAlgorithmsToCoseAlgorithms(jwaAlgs, true)).toThrow(JoseNotSupportedError)
+      expect(() => jwaSignatureAlgorithmsToCoseAlgorithms(jwaAlgs, true)).toThrow(validationIssue([], 'unsupported'))
     })
 
     test('should handle empty array', () => {
@@ -140,7 +140,7 @@ describe('algorithm-transform', () => {
 
     test('should throw error for unknown algorithms if enabled', () => {
       const coseAlgs = [-19, 999, -9]
-      expect(() => coseAlgorithmsToJwaSignatureAlgorithms(coseAlgs, true)).toThrow(JoseNotSupportedError)
+      expect(() => coseAlgorithmsToJwaSignatureAlgorithms(coseAlgs, true)).toThrow(validationIssue([], 'unsupported'))
     })
 
     test('should handle empty array', () => {

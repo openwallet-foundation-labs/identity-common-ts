@@ -1,5 +1,5 @@
 import { type BaseSchema, base64url, parseWithErrorHandling, stringToBytes, zBase64Url } from '@owf/identity-common'
-import { JoseParseError, JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import {
   decodeBase64UrlBytes,
   decodeBase64UrlJsonObject,
@@ -20,6 +20,10 @@ import {
 } from './z-jws'
 
 export type JwsSerialization = 'compact' | 'flattened' | 'general'
+
+/** A JWS that is not well-formed, with the issue at the part that is not */
+const malformedJws = (message: string, path: (string | number)[] = []) =>
+  new JoseError(message, { code: 'invalid_format', path, context: { format: 'jws' } })
 
 export interface ParseJwsOptions<
   ProtectedHeaderSchema extends BaseSchema | undefined,
@@ -111,7 +115,7 @@ interface JwsParts {
 /** Whether a compact JWS header sets `b64` to false, as then a '.' in the payload split it into more parts. */
 const isUnencodedPayloadHeader = (encodedProtectedHeader: string): boolean => {
   try {
-    return decodeBase64UrlJsonObject(encodedProtectedHeader, 'JWS protected header').b64 === false
+    return decodeBase64UrlJsonObject(encodedProtectedHeader, 'JWS protected header', ['protected']).b64 === false
   } catch {
     return false
   }
@@ -122,25 +126,33 @@ function compactJwsParts(jws: string): JwsParts {
   if (parts.length > 3 && isUnencodedPayloadHeader(parts[0])) {
     // The header and the signature are base64url, so the payload is everything between them
     const issue = unencodedCompactPayloadIssue(parts.slice(1, -1).join('.'))
-    throw new JoseParseError(`Unable to parse the JWS. ${issue}`)
+    throw malformedJws(`Unable to parse the JWS. ${issue}`, ['payload'])
   }
   if (parts.length !== 3) {
-    throw new JoseParseError('Unable to parse the JWS, a compact JWS must consist of exactly three parts')
+    throw malformedJws('Unable to parse the JWS, a compact JWS must consist of exactly three parts')
   }
 
   // The signature goes to the callback undecoded, so it is checked here. The payload is not: with
   // `b64` false it is not base64url.
   if (!zBase64Url.safeParse(parts[0]).success) {
-    throw new JoseParseError('Unable to parse the JWS, the protected header of a compact JWS must be base64url')
+    throw new JoseError('Unable to parse the JWS, the protected header of a compact JWS must be base64url', {
+      code: 'invalid_format',
+      path: ['protected'],
+      context: { format: 'base64url' },
+    })
   }
   if (!zBase64Url.safeParse(parts[2]).success) {
-    throw new JoseParseError('Unable to parse the JWS, the signature of a compact JWS must be base64url')
+    throw new JoseError('Unable to parse the JWS, the signature of a compact JWS must be base64url', {
+      code: 'invalid_format',
+      path: ['signature'],
+      context: { format: 'base64url' },
+    })
   }
 
   if (parts[2] === '') {
-    throw new JoseParseError(
-      'Unable to parse the JWS, it does not have a signature. An unsecured JWS is not supported.'
-    )
+    throw malformedJws('Unable to parse the JWS, it does not have a signature. An unsecured JWS is not supported.', [
+      'signature',
+    ])
   }
 
   const isPayloadDetached = parts[1] === ''
@@ -158,7 +170,10 @@ function compactJwsParts(jws: string): JwsParts {
 function jsonJwsParts(jws: FlattenedJws | GeneralJws, signatureIndex: number): JwsParts {
   // Often what `JSON.parse` returned for an untrusted body, which can be any JSON value
   if (typeof jws !== 'object' || jws === null || Array.isArray(jws)) {
-    throw new JoseParseError('Unable to parse the JWS, a JSON serialized JWS must be an object')
+    throw new JoseError('Unable to parse the JWS, a JSON serialized JWS must be an object', {
+      code: 'invalid_format',
+      context: { format: 'json' },
+    })
   }
 
   if ('signatures' in jws) {
@@ -166,13 +181,14 @@ function jsonJwsParts(jws: FlattenedJws | GeneralJws, signatureIndex: number): J
       zGeneralJws,
       jws,
       'Unable to parse the general JSON serialized JWS',
-      JoseValidationError
+      JoseError
     )
     const signature = general.signatures[signatureIndex]
 
     if (!signature) {
-      throw new JoseParseError(
-        `Unable to parse the JWS, it does not contain a signature at index ${signatureIndex}. It contains ${general.signatures.length} signature(s).`
+      throw malformedJws(
+        `Unable to parse the JWS, it does not contain a signature at index ${signatureIndex}. It contains ${general.signatures.length} signature(s).`,
+        ['signatures', signatureIndex]
       )
     }
 
@@ -189,7 +205,7 @@ function jsonJwsParts(jws: FlattenedJws | GeneralJws, signatureIndex: number): J
     zFlattenedJws,
     jws,
     'Unable to parse the flattened JSON serialized JWS',
-    JoseValidationError
+    JoseError
   )
 
   return {
@@ -205,12 +221,14 @@ function jsonJwsParts(jws: FlattenedJws | GeneralJws, signatureIndex: number): J
  * Parses and validates a JWS, without verifying the signature. A JWS without a protected header, so
  * without an integrity protected `alg`, is not supported.
  *
- * @throws JoseParseError if the JWS is not well-formed, which includes a compact JWS that carries an
- *   unencoded payload (`b64` is false) with a '.' or a character outside printable ASCII.
- * @throws JoseValidationError if a header does not validate against its schema.
- * @throws JoseValidationError with an `invalid_crit` or `unsupported_crit` issue if `crit` is invalid
+ * @throws JoseError with an `invalid_format` issue at the part if the JWS is not well-formed, which
+ *   includes a compact JWS that carries an unencoded payload (`b64` is false) with a '.' or a character
+ *   outside printable ASCII.
+ * @throws JoseError with an issue for each way a header does not validate against its schema.
+ * @throws JoseError with an `invalid_crit` or `unsupported_crit` issue if `crit` is invalid
  * or names a parameter that is not understood.
- * @throws JoseNotSupportedError if the payload is unencoded (`b64` is false) and not valid UTF-8.
+ * @throws JoseError with a `unsupported` issue if the payload is unencoded (`b64` is false) and not
+ *   valid UTF-8.
  */
 export function parseJws<
   ProtectedHeaderSchema extends BaseSchema | undefined = undefined,
@@ -224,18 +242,22 @@ export function parseJws<
       : jsonJwsParts(options.jws, options.signatureIndex ?? 0)
 
   if (!parts.encodedProtectedHeader) {
-    throw new JoseParseError(
-      'Unable to parse the JWS, it does not have a protected header. A JWS without a protected header does not integrity protect its own algorithm, and is not supported.'
+    throw malformedJws(
+      'Unable to parse the JWS, it does not have a protected header. A JWS without a protected header does not integrity protect its own algorithm, and is not supported.',
+      ['protected']
     )
   }
 
-  const protectedHeaderJson = decodeBase64UrlJsonObject(parts.encodedProtectedHeader, 'JWS protected header')
+  const protectedHeaderJson = decodeBase64UrlJsonObject(parts.encodedProtectedHeader, 'JWS protected header', [
+    'protected',
+  ])
 
   if (parts.unprotectedHeader) {
     const duplicates = Object.keys(parts.unprotectedHeader).filter((name) => hasOwn(protectedHeaderJson, name))
     if (duplicates.length > 0) {
-      throw new JoseParseError(
-        `Unable to parse the JWS, the header parameter(s) ${duplicates.map((name) => `'${name}'`).join(', ')} are present in both the protected and the unprotected header, which must be disjoint`
+      throw malformedJws(
+        `Unable to parse the JWS, the header parameter(s) ${duplicates.map((name) => `'${name}'`).join(', ')} are present in both the protected and the unprotected header, which must be disjoint`,
+        ['header']
       )
     }
   }
@@ -245,13 +267,13 @@ export function parseJws<
     zJwsProtectedHeader,
     protectedHeaderJson,
     'Invalid JWS protected header',
-    JoseValidationError
+    JoseError
   )
   const protectedHeader = parseWithErrorHandling(
     options.protectedHeaderSchema ?? zJwsProtectedHeader,
     protectedHeaderJson,
     'Invalid JWS protected header',
-    JoseValidationError
+    JoseError
   )
 
   const unprotectedHeader = parts.unprotectedHeader
@@ -259,7 +281,7 @@ export function parseJws<
         options.unprotectedHeaderSchema ?? zJwsUnprotectedHeader,
         parts.unprotectedHeader,
         'Invalid JWS unprotected header',
-        JoseValidationError
+        JoseError
       )
     : undefined
 
@@ -278,7 +300,7 @@ export function parseJws<
     parts.serialization === 'compact' && !isBase64UrlEncoded && parts.serializedPayload !== undefined
       ? unencodedCompactPayloadIssue(parts.serializedPayload)
       : undefined
-  if (compactPayloadIssue) throw new JoseParseError(`Unable to parse the JWS. ${compactPayloadIssue}`)
+  if (compactPayloadIssue) throw malformedJws(`Unable to parse the JWS. ${compactPayloadIssue}`, ['payload'])
 
   const { payload, encodedPayload } = resolvePayload({
     serializedPayload: parts.serializedPayload,
@@ -313,14 +335,16 @@ function resolvePayload({
   isBase64UrlEncoded: boolean
 }): { payload: Uint8Array; encodedPayload: string } {
   if (serializedPayload !== undefined && detachedPayload !== undefined) {
-    throw new JoseParseError(
-      'A detached payload was provided, but the JWS carries a payload. Only one of the two can be the payload that was signed.'
+    throw malformedJws(
+      'A detached payload was provided, but the JWS carries a payload. Only one of the two can be the payload that was signed.',
+      ['payload']
     )
   }
 
   if (serializedPayload === undefined && detachedPayload === undefined) {
-    throw new JoseParseError(
-      'The JWS does not carry a payload and no detached payload was provided, so there is nothing to verify. Pass the payload as `detachedPayload`.'
+    throw malformedJws(
+      'The JWS does not carry a payload and no detached payload was provided, so there is nothing to verify. Pass the payload as `detachedPayload`.',
+      ['payload']
     )
   }
 
@@ -334,7 +358,9 @@ function resolvePayload({
 
   const serialized = serializedPayload as string
   return {
-    payload: isBase64UrlEncoded ? decodeBase64UrlBytes(serialized, 'JWS payload') : stringToBytes(serialized),
+    payload: isBase64UrlEncoded
+      ? decodeBase64UrlBytes(serialized, 'JWS payload', ['payload'])
+      : stringToBytes(serialized),
     encodedPayload: serialized,
   }
 }

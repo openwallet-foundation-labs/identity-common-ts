@@ -1,5 +1,5 @@
 import { nowInSeconds, secondsToDate } from '@owf/identity-common'
-import { JoseParseError, JoseSignatureVerificationError, JoseValidationError } from '@owf/jose'
+import { JoseError } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { Jwt } from '../jwt'
 import { base64urlEncode, JwtTimeClaimError, SdJwtError } from '../utils'
@@ -31,12 +31,12 @@ describe('JWT', () => {
 
   test('throws an error when JWT string is not correctly formed', () => {
     const jwt = 'abc.def'
-    expect(() => Jwt.decodeJwt(jwt)).toThrow(JoseParseError)
+    expect(() => Jwt.decodeJwt(jwt)).toThrow(validationIssue([], 'invalid_format'))
   })
 
   test('throws an error when JWT parts are missing', () => {
     const jwt = `${base64urlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}`
-    expect(() => Jwt.decodeJwt(jwt)).toThrow(JoseParseError)
+    expect(() => Jwt.decodeJwt(jwt)).toThrow(validationIssue([], 'invalid_format'))
   })
 
   test('set', async () => {
@@ -84,7 +84,7 @@ describe('JWT', () => {
       signer: { ...signer, publicJwk },
     })
     await expect(newJwt.verify({ verifyJws: () => ({ verified: false }), signer })).rejects.toThrow(
-      JoseSignatureVerificationError
+      validationIssue([], 'invalid_signature')
     )
   })
 
@@ -107,7 +107,7 @@ describe('JWT', () => {
       payload: { foo: 'bar' },
     })
     const newJwt = Jwt.fromEncode(await jwt.sign({ signJws, signer }))
-    await expect(newJwt.verify({ verifyJws, signer })).rejects.toThrow(JoseValidationError)
+    await expect(newJwt.verify({ verifyJws, signer })).rejects.toThrow(JoseError)
     await expect(newJwt.verify({ verifyJws, signer })).rejects.toEqual(validationIssue(['crit', 0], 'unsupported_crit'))
   })
 
@@ -170,7 +170,7 @@ describe('JWT', () => {
     await jwt.sign({ signJws, signer })
 
     const error = await jwt.verify({ verifyJws, signer }).catch((e) => e)
-    expect(error).toBeInstanceOf(JoseValidationError)
+    expect(error).toBeInstanceOf(JoseError)
     expect(error.message).toContain(message)
     expect(error.message).toContain('is in the future')
   })
@@ -240,7 +240,7 @@ describe('JWT', () => {
       .catch((e: unknown) => e)
     expect(error).toBeInstanceOf(JwtTimeClaimError)
     // A claim that does not verify is a `@owf/jose` claim error, whichever claim it is
-    expect(error).toBeInstanceOf(JoseValidationError)
+    expect(error).toBeInstanceOf(JoseError)
     expect(error).toMatchObject({
       name: 'JwtTimeClaimError',
       message: expect.stringContaining(`The 'exp' claim`),
@@ -334,7 +334,7 @@ describe('JWT', () => {
 
     // mismatching string
     const mismatch = jwt.verify({ verifyJws, signer }, { expectedIssuer: 'https://other.example.com' })
-    await expect(mismatch).rejects.toThrow(JoseValidationError)
+    await expect(mismatch).rejects.toThrow(JoseError)
     await expect(mismatch).rejects.toEqual(claimIssue('iss', 'claim_value_mismatch'))
 
     // missing iss claim
@@ -344,7 +344,7 @@ describe('JWT', () => {
     })
     await jwtNoIss.sign({ signJws, signer })
     const missing = jwtNoIss.verify({ verifyJws, signer }, { expectedIssuer: 'https://issuer.example.com' })
-    await expect(missing).rejects.toThrow(JoseValidationError)
+    await expect(missing).rejects.toThrow(JoseError)
     await expect(missing).rejects.toEqual(claimIssue('iss', 'claim_missing'))
   })
 
@@ -367,7 +367,7 @@ describe('JWT', () => {
 
     // mismatching string
     const mismatch = jwt.verify({ verifyJws, signer }, { expectedSubject: 'user-456' })
-    await expect(mismatch).rejects.toThrow(JoseValidationError)
+    await expect(mismatch).rejects.toThrow(JoseError)
     await expect(mismatch).rejects.toEqual(claimIssue('sub', 'claim_value_mismatch'))
 
     // missing sub claim
@@ -377,7 +377,7 @@ describe('JWT', () => {
     })
     await jwtNoSub.sign({ signJws, signer })
     const missing = jwtNoSub.verify({ verifyJws, signer }, { expectedSubject: 'user-123' })
-    await expect(missing).rejects.toThrow(JoseValidationError)
+    await expect(missing).rejects.toThrow(JoseError)
     await expect(missing).rejects.toEqual(claimIssue('sub', 'claim_missing'))
   })
 
@@ -424,7 +424,7 @@ describe('JWT', () => {
       { verifyJws, signer },
       { now: secondsToDate(1000), maxAgeSeconds: 60, skewSeconds: 0 }
     )
-    await expect(missing).rejects.toThrow(JoseValidationError)
+    await expect(missing).rejects.toThrow(JoseError)
     await expect(missing).rejects.toEqual(claimIssue('iat', 'claim_missing'))
   })
 })

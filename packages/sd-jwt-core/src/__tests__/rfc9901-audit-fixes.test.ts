@@ -1,5 +1,5 @@
 import { hasher as digest, generateSalt } from '@owf/crypto'
-import { JoseValidationError } from '@owf/jose'
+import { JoseError } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { unpackObj } from '../decode'
 import { GeneralJson, Jwt, KbJwt, SdJwtInstance } from '../index'
@@ -160,12 +160,12 @@ describe('RFC 9901 audit fixes', () => {
         signJws,
         signer,
       })
-    ).rejects.toThrow(JoseValidationError)
+    ).rejects.toThrow(JoseError)
 
     const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
     expect(() =>
       KbJwt.fromKbEncode(`${encode({ typ: 'kb+jwt', alg: 'EdDSA' })}.${encode(invalidPayload)}.c2lnbmF0dXJl`)
-    ).toThrow(JoseValidationError)
+    ).toThrow(JoseError)
   })
 
   test('rejects insecure disclosure hash algorithms by default', () => {

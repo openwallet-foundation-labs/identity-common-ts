@@ -51,10 +51,9 @@ export interface VerifyJwtProfileAccessTokenOptions {
 /**
  * Verify an access token as a JWT Profile access token.
  *
- * @throws {@link ValidationError} if the JWT header or payload does not align with JWT Profile rules
- * @throws {@link JoseParseError} if the jwt is not a valid jwt format, or the jwt header/payload cannot be parsed as JSON
- * @throws {@link JoseVerificationError} if the signature does not verify
- * @throws {@link JoseValidationError} if a claim does not verify, e.g. an expired token or one for another audience
+ * @throws {@link JoseError} with its issues if the jwt is not well-formed (`invalid_format`), the signature does
+ *   not verify (`invalid_signature`), the JWT header or payload does not align with JWT Profile rules, or a claim
+ *   does not verify, e.g. an expired token or one for another audience
  */
 export async function verifyJwtProfileAccessToken(options: VerifyJwtProfileAccessTokenOptions) {
   const decodedJwt = decodeJwt({

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { JoseSignatureVerificationError } from '../error'
 import { signJwt } from '../jwt/sign-jwt'
 import { verifyJwt } from '../jwt/verify-jwt'
 import { verifyJwtClaims } from '../jwt/verify-jwt-claims'
@@ -309,8 +308,8 @@ describe('verifyJwt', () => {
       verifyJwt({ jwt, verifyJwsCallback: verifyWithAnotherKey, now, errorMessage: 'Unable to verify the DPoP proof.' })
     ).rejects.toThrow(
       expect.objectContaining({
-        name: JoseSignatureVerificationError.name,
         message: 'Unable to verify the DPoP proof.',
+        issues: [expect.objectContaining({ code: 'invalid_signature' })],
       })
     )
   })

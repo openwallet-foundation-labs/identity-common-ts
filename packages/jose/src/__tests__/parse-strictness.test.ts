@@ -1,7 +1,7 @@
-import { base64, base64url, concatBytes, stringToBytes, ValidationError, zTyp } from '@owf/identity-common'
+import { base64, base64url, concatBytes, stringToBytes, zTyp } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
 import z from 'zod'
-import { JoseError, JoseParseError, JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import { parseJws } from '../jws/parse-jws'
 import { zJwsProtectedHeader } from '../jws/z-jws'
 import { decodeJwt } from '../jwt/decode-jwt'
@@ -15,6 +15,9 @@ import { validationIssue } from './context'
 /** Matches a thrown error by its class and a part of its message. */
 const joseError = (type: { name: string }, message: string) =>
   expect.objectContaining({ name: type.name, message: expect.stringContaining(message) })
+
+/** Matches a `JoseError` for a token that is not well-formed at `path`, which is not of `format`. */
+const malformed = (path: string[], format: string) => validationIssue(path, 'invalid_format', { format })
 
 const encodeJson = (value: unknown) => base64url.encode(stringToBytes(JSON.stringify(value)))
 const encodeText = (text: string) => base64url.encode(stringToBytes(text))
@@ -46,7 +49,7 @@ describe('the base64url alphabet', () => {
     expect(standardHeader).toContain('/')
 
     expect(() => decodeJwt({ jwt: `${standardHeader}.${payload}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'the protected header of a compact JWS must be base64url')
+      malformed(['protected'], 'base64url')
     )
   })
 
@@ -55,27 +58,25 @@ describe('the base64url alphabet', () => {
     expect(standardPayload).toContain('+')
 
     expect(() => decodeJwt({ jwt: `${header}.${standardPayload}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWS payload, it is not valid base64url')
+      malformed(['payload'], 'base64url')
     )
   })
 
   it('rejects a signature with characters of the standard base64 alphabet', () => {
-    expect(() => decodeJwt({ jwt: `${header}.${payload}.c2ln+/` })).toThrow(
-      joseError(JoseParseError, 'the signature of a compact JWS must be base64url')
-    )
+    expect(() => decodeJwt({ jwt: `${header}.${payload}.c2ln+/` })).toThrow(malformed(['signature'], 'base64url'))
   })
 })
 
 describe('padding', () => {
   it('rejects a padded payload', () => {
     expect(() => decodeJwt({ jwt: `${header}.${encodeJson({ a: 1 })}=.${signature}` })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWS payload, it is not valid base64url')
+      malformed(['payload'], 'base64url')
     )
   })
 
   it('rejects a padded signature', () => {
     expect(() => decodeJwt({ jwt: `${header}.${payload}.c2lnbmF0dXJlMQ==` })).toThrow(
-      joseError(JoseParseError, 'the signature of a compact JWS must be base64url')
+      malformed(['signature'], 'base64url')
     )
   })
 
@@ -83,7 +84,7 @@ describe('padding', () => {
     expect(header.length % 4).toBe(0)
 
     expect(() => decodeJwt({ jwt: `${header}A.${payload}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'the protected header of a compact JWS must be base64url')
+      malformed(['protected'], 'base64url')
     )
   })
 })
@@ -98,23 +99,21 @@ describe('UTF-8', () => {
     const invalidHeader = encodeWithBytes('{"alg":"ES256","kid":"%s"}', bytes)
 
     expect(() => decodeJwt({ jwt: `${invalidHeader}.${payload}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWS protected header, it is not valid base64url encoded JSON')
+      malformed(['protected'], 'json')
     )
   })
 
   it('rejects a payload with a lead byte without its continuation byte', () => {
     const invalidPayload = encodeWithBytes('{"iss":"%s"}', [0xc3, 0x28])
 
-    expect(() => decodeJwt({ jwt: `${header}.${invalidPayload}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWT payload, it is not valid base64url encoded JSON')
-    )
+    expect(() => decodeJwt({ jwt: `${header}.${invalidPayload}.${signature}` })).toThrow(malformed(['payload'], 'json'))
   })
 
   it('rejects a header that starts with a byte order mark', () => {
     const headerWithBom = encodeWithBytes('%s{"alg":"ES256"}', [0xef, 0xbb, 0xbf])
 
     expect(() => decodeJwt({ jwt: `${headerWithBom}.${payload}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWS protected header, it is not valid base64url encoded JSON')
+      malformed(['protected'], 'json')
     )
   })
 
@@ -136,7 +135,7 @@ describe('JSON', () => {
     ['an array', [{ alg: 'ES256' }]],
   ])('rejects a header that is %s rather than an object', (_description, value) => {
     expect(() => decodeJwt({ jwt: `${encodeJson(value)}.${payload}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWS protected header, it is not a JSON object')
+      malformed(['protected'], 'json')
     )
   })
 
@@ -147,13 +146,13 @@ describe('JSON', () => {
     ['an array', [{ iss: 'https://issuer.example' }]],
   ])('rejects a JWT payload that is %s rather than an object', (_description, value) => {
     expect(() => decodeJwt({ jwt: `${header}.${encodeJson(value)}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWT payload, it is not a JSON object')
+      malformed(['payload'], 'json')
     )
   })
 
   it('rejects a JWT payload that is not JSON', () => {
     expect(() => decodeJwt({ jwt: `${header}.${encodeText('{not json')}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWT payload, it is not valid base64url encoded JSON')
+      malformed(['payload'], 'json')
     )
   })
 
@@ -175,7 +174,7 @@ describe('JSON', () => {
 
   it('rejects an exp that JSON reads as Infinity', () => {
     expect(() => decodeJwt({ jwt: `${header}.${encodeText('{"exp":1e400}')}.${signature}` })).toThrow(
-      joseError(JoseValidationError, 'Invalid JWT payload')
+      joseError(JoseError, 'Invalid JWT payload')
     )
   })
 })
@@ -187,38 +186,34 @@ describe('the compact serialization', () => {
     ['four parts', `${header}.${payload}.${signature}.${signature}`],
     ['the five parts of a compact JWE', `${header}..aXY.Y3Q.dGFn`],
   ])('rejects %s', (_description, jwt) => {
-    expect(() => decodeJwt({ jwt })).toThrow(
-      joseError(JoseParseError, 'a compact JWS must consist of exactly three parts')
-    )
+    expect(() => decodeJwt({ jwt })).toThrow(malformed([], 'jws'))
   })
 
   it('rejects a token whose header part is empty', () => {
-    expect(() => decodeJwt({ jwt: `.${payload}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'it does not have a protected header')
-    )
+    expect(() => decodeJwt({ jwt: `.${payload}.${signature}` })).toThrow(malformed(['protected'], 'jws'))
   })
 
   it('rejects leading whitespace', () => {
     expect(() => decodeJwt({ jwt: ` ${header}.${payload}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'the protected header of a compact JWS must be base64url')
+      malformed(['protected'], 'base64url')
     )
   })
 
   it('rejects a trailing line break', () => {
     expect(() => decodeJwt({ jwt: `${header}.${payload}.${signature}\n` })).toThrow(
-      joseError(JoseParseError, 'the signature of a compact JWS must be base64url')
+      malformed(['signature'], 'base64url')
     )
   })
 
   it('rejects whitespace inside the payload part', () => {
     expect(() => decodeJwt({ jwt: `${header}.${payload.slice(0, 4)} ${payload.slice(4)}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWS payload, it is not valid base64url')
+      malformed(['payload'], 'base64url')
     )
   })
 
   it('rejects a character outside ASCII in the header part', () => {
     expect(() => decodeJwt({ jwt: `${header}é.${payload}.${signature}` })).toThrow(
-      joseError(JoseParseError, 'the protected header of a compact JWS must be base64url')
+      malformed(['protected'], 'base64url')
     )
   })
 
@@ -267,7 +262,7 @@ describe('crit', () => {
     ['a string rather than an array', 'b64'],
   ])('rejects a crit that is %s', (_description, crit) => {
     expect(() => parseJws({ jws: `${encodeJson({ alg: 'ES256', crit })}.${payload}.${signature}` })).toThrow(
-      joseError(JoseValidationError, 'Invalid JWS protected header')
+      joseError(JoseError, 'Invalid JWS protected header')
     )
   })
 
@@ -314,7 +309,7 @@ describe('crit', () => {
     const jws = `${encodeJson({ alg: 'ES256', b64: 'false', crit: ['b64'] })}.${payload}.${signature}`
 
     expect(() => parseJws({ jws, understoodCriticalParameters: ['b64'] })).toThrow(
-      joseError(JoseValidationError, 'Invalid JWS protected header')
+      joseError(JoseError, 'Invalid JWS protected header')
     )
   })
 })
@@ -328,27 +323,20 @@ describe('the protected and the unprotected header', () => {
       signature,
     }
 
-    expect(() => parseJws({ jws })).toThrow(
-      joseError(
-        JoseParseError,
-        `the header parameter(s) 'typ', 'kid' are present in both the protected and the unprotected header`
-      )
-    )
+    expect(() => parseJws({ jws })).toThrow(malformed(['header'], 'jws'))
   })
 
   it('rejects a JWS whose alg is only in the unprotected header', () => {
     const jws = { protected: encodeJson({ typ: 'example+jwt' }), header: { alg: 'ES256' }, payload, signature }
 
-    expect(() => parseJws({ jws })).toThrow(joseError(JoseValidationError, 'Invalid JWS protected header'))
+    expect(() => parseJws({ jws })).toThrow(joseError(JoseError, 'Invalid JWS protected header'))
   })
 
   it('does not satisfy a protected header schema with a typ that is only in the unprotected header', () => {
     const protectedHeaderSchema = z.object({ ...zJwsProtectedHeader.shape, typ: zTyp('example+jwt') }).loose()
     const jws = { protected: header, header: { typ: 'example+jwt' }, payload, signature }
 
-    expect(() => parseJws({ jws, protectedHeaderSchema })).toThrow(
-      joseError(JoseValidationError, 'Invalid JWS protected header')
-    )
+    expect(() => parseJws({ jws, protectedHeaderSchema })).toThrow(joseError(JoseError, 'Invalid JWS protected header'))
   })
 
   it('ignores a b64 of false that is only in the unprotected header', () => {
@@ -359,7 +347,7 @@ describe('the protected and the unprotected header', () => {
 
   it('rejects a flattened JWS whose protected header is empty', () => {
     expect(() => parseJws({ jws: { protected: '', header: { alg: 'ES256' }, payload, signature } })).toThrow(
-      joseError(JoseParseError, 'it does not have a protected header')
+      malformed(['protected'], 'jws')
     )
   })
 })
@@ -410,25 +398,25 @@ describe('typ, compared as a media type', () => {
 describe('the errors a malformed token raises', () => {
   const tokenWithNumericAlg = `${encodeJson({ alg: 256 })}.${payload}.${signature}`
 
-  it('carries the issues of the schema on a validation error', () => {
+  it('carries the issues of the schema', () => {
     const error = errorThrownBy(() => decodeJwt({ jwt: tokenWithNumericAlg }))
 
     expect(error).toMatchObject({ issues: [expect.objectContaining({ code: 'invalid_type', path: ['alg'] })] })
   })
 
-  it('raises a validation error that is the ValidationError of identity-common rather than a JoseError', () => {
+  it('raises a JoseError with the code of the schema, not as a token that is not well-formed', () => {
     const error = errorThrownBy(() => decodeJwt({ jwt: tokenWithNumericAlg }))
 
-    expect(error).toBeInstanceOf(ValidationError)
-    expect(error).not.toBeInstanceOf(JoseError)
+    expect(error).toBeInstanceOf(JoseError)
+    expect((error as JoseError).findIssue('invalid_format')).toBeUndefined()
   })
 
-  it('raises a critical parameter that is not understood as a validation error', () => {
+  it('raises a critical parameter that is not understood as an unsupported_crit issue', () => {
     const jwt = `${encodeJson({ alg: 'ES256', crit: ['sigD'], sigD: {} })}.${payload}.${signature}`
     const error = errorThrownBy(() => decodeJwt({ jwt }))
 
-    expect(error).toBeInstanceOf(JoseValidationError)
-    expect((error as JoseValidationError).findIssue('unsupported_crit')?.context).toEqual({
+    expect(error).toBeInstanceOf(JoseError)
+    expect((error as JoseError).findIssue('unsupported_crit')?.context).toEqual({
       parameter: 'sigD',
       understood: [],
     })

@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { JoseAlgorithmNotAllowedError } from '../error'
 import { isJwaSignatureAlgorithm, isSymmetricSignatureAlgorithm, JwaSignatureAlgorithm } from '../jwa/algorithms'
 import { assertKeyAllowedForSignatureAlgorithm } from '../jwa/key-compatibility'
 import type { Jwk } from '../jwk/z-jwk'
 import { parseJws } from '../jws/parse-jws'
 import { assertJwsAlgorithmAllowed, verifyJwsSignature } from '../jws/verify-jws'
-import { unsignedCompactJws } from './context'
+import { unsignedCompactJws, validationIssue } from './context'
 
-/** Matches a thrown error by its class and a part of its message. */
-const joseError = (type: { name: string }, message: string) =>
-  expect.objectContaining({ name: type.name, message: expect.stringContaining(message) })
+/** Matches a `JoseError` for a member of the key that does not fit the algorithm, with the `allowed` values. */
+const keyMemberNotAllowed = (member: string, allowed?: string[]) =>
+  validationIssue(['jwk', member], 'invalid_value', allowed && { allowed })
+
+/** Matches a `JoseError` for an `alg` that is not allowed. */
+const algNotAllowed = validationIssue(['alg'], 'invalid_value')
 
 const keys = {
   oct: { kty: 'oct', k: 'c2VjcmV0' },
@@ -90,12 +92,9 @@ describe('assertKeyAllowedForSignatureAlgorithm', () => {
         .map(([kty, key]) => ({ alg, key, kty, expectedKty: expectedKeys[alg].kty }))
     )
 
-    it.each(keysOfAnotherType)('rejects the $key key for $alg', ({ alg, key, kty, expectedKty }) => {
+    it.each(keysOfAnotherType)('rejects the $key key for $alg', ({ alg, key, expectedKty }) => {
       expect(() => assertKeyAllowedForSignatureAlgorithm({ jwk: keys[key], alg })).toThrow(
-        joseError(
-          JoseAlgorithmNotAllowedError,
-          `Algorithm '${alg}' requires a key with kty '${expectedKty}', but the key has kty '${kty}'.`
-        )
+        keyMemberNotAllowed('kty', [expectedKty])
       )
     })
 
@@ -109,24 +108,16 @@ describe('assertKeyAllowedForSignatureAlgorithm', () => {
         .map((key) => ({ alg, key, crv: (keys[key] as { crv: string }).crv, expectedCrv: crv }))
     })
 
-    it.each(keysOnAnotherCurve)('rejects the $key key for $alg', ({ alg, key, crv, expectedCrv }) => {
+    it.each(keysOnAnotherCurve)('rejects the $key key for $alg', ({ alg, key, expectedCrv }) => {
       expect(() => assertKeyAllowedForSignatureAlgorithm({ jwk: keys[key], alg })).toThrow(
-        joseError(
-          JoseAlgorithmNotAllowedError,
-          `Algorithm '${alg}' requires a key with crv '${expectedCrv}', but the key has crv '${crv}'.`
-        )
+        keyMemberNotAllowed('crv', [expectedCrv])
       )
     })
 
     it('rejects an EC key without a curve for ES256', () => {
       expect(() =>
         assertKeyAllowedForSignatureAlgorithm({ jwk: { kty: 'EC', x: 'eA', y: 'eQ' }, alg: 'ES256' })
-      ).toThrow(
-        joseError(
-          JoseAlgorithmNotAllowedError,
-          `Algorithm 'ES256' requires a key with crv 'P-256', but the key has no crv.`
-        )
-      )
+      ).toThrow(keyMemberNotAllowed('crv', ['P-256']))
     })
 
     it('leaves the key type of an unregistered algorithm to the verification callback', () => {
@@ -146,16 +137,14 @@ describe('assertKeyAllowedForSignatureAlgorithm', () => {
 
     it('rejects a key that declares another alg of the same key type', () => {
       expect(() => assertKeyAllowedForSignatureAlgorithm({ jwk: { ...keys.rsa, alg: 'RS256' }, alg: 'PS256' })).toThrow(
-        joseError(JoseAlgorithmNotAllowedError, `The key declares alg 'RS256', but the token uses alg 'PS256'.`)
+        keyMemberNotAllowed('alg', ['PS256'])
       )
     })
 
     it('rejects a key that declares another alg for an unregistered algorithm', () => {
       expect(() =>
         assertKeyAllowedForSignatureAlgorithm({ jwk: { kty: 'AKP', alg: 'ML-DSA-65' }, alg: 'ML-DSA-44' })
-      ).toThrow(
-        joseError(JoseAlgorithmNotAllowedError, `The key declares alg 'ML-DSA-65', but the token uses alg 'ML-DSA-44'.`)
-      )
+      ).toThrow(keyMemberNotAllowed('alg', ['ML-DSA-44']))
     })
   })
 
@@ -168,27 +157,27 @@ describe('assertKeyAllowedForSignatureAlgorithm', () => {
 
     it('rejects a key that declares use enc', () => {
       expect(() => assertKeyAllowedForSignatureAlgorithm({ jwk: { ...keys.p256, use: 'enc' }, alg: 'ES256' })).toThrow(
-        joseError(JoseAlgorithmNotAllowedError, `The key declares use 'enc' instead of 'sig'.`)
+        keyMemberNotAllowed('use', ['sig'])
       )
     })
 
     it('rejects a key that declares a use that is not registered', () => {
       expect(() =>
         assertKeyAllowedForSignatureAlgorithm({ jwk: { ...keys.p256, use: 'signing' }, alg: 'ES256' })
-      ).toThrow(joseError(JoseAlgorithmNotAllowedError, `The key declares use 'signing' instead of 'sig'.`))
+      ).toThrow(keyMemberNotAllowed('use', ['sig']))
     })
 
     it('rejects an encryption key for an unregistered algorithm', () => {
       expect(() =>
         assertKeyAllowedForSignatureAlgorithm({ jwk: { kty: 'AKP', use: 'enc' }, alg: 'ML-DSA-44' })
-      ).toThrow(joseError(JoseAlgorithmNotAllowedError, `The key declares use 'enc' instead of 'sig'.`))
+      ).toThrow(keyMemberNotAllowed('use', ['sig']))
     })
 
     // The key of a token, e.g. the jwk of a DPoP proof, comes from whoever sent it
     it('escapes the control characters of the use in the message', () => {
       expect(() =>
         assertKeyAllowedForSignatureAlgorithm({ jwk: { ...keys.p256, use: 'enc\r\nsig' }, alg: 'ES256' })
-      ).toThrow(joseError(JoseAlgorithmNotAllowedError, `The key declares use 'enc\\r\\nsig' instead of 'sig'.`))
+      ).toThrow(`The key declares use 'enc\\r\\nsig' instead of 'sig'.`)
     })
   })
 
@@ -205,17 +194,12 @@ describe('assertKeyAllowedForSignatureAlgorithm', () => {
     it('rejects a key whose key_ops are only for encryption', () => {
       expect(() =>
         assertKeyAllowedForSignatureAlgorithm({ jwk: { ...keys.p256, key_ops: ['encrypt', 'decrypt'] }, alg: 'ES256' })
-      ).toThrow(
-        joseError(
-          JoseAlgorithmNotAllowedError,
-          `The key declares key_ops 'encrypt', 'decrypt', which does not include 'sign' or 'verify'.`
-        )
-      )
+      ).toThrow(keyMemberNotAllowed('key_ops', ['sign', 'verify']))
     })
 
     it('rejects a key whose key_ops are empty', () => {
       expect(() => assertKeyAllowedForSignatureAlgorithm({ jwk: { ...keys.p256, key_ops: [] }, alg: 'ES256' })).toThrow(
-        joseError(JoseAlgorithmNotAllowedError, `which does not include 'sign' or 'verify'.`)
+        keyMemberNotAllowed('key_ops', ['sign', 'verify'])
       )
     })
   })
@@ -242,16 +226,12 @@ describe('assertJwsAlgorithmAllowed', () => {
   })
 
   it.each(symmetricAlgorithms)('rejects %s while symmetric algorithms are not allowed', (alg) => {
-    expect(() => assertJwsAlgorithmAllowed({ alg })).toThrow(
-      joseError(JoseAlgorithmNotAllowedError, `The JWS uses the symmetric algorithm '${alg}'.`)
-    )
+    expect(() => assertJwsAlgorithmAllowed({ alg })).toThrow(algNotAllowed)
   })
 
   it('rejects a symmetric algorithm on the allowed list while symmetric algorithms are not allowed', () => {
     // Listing an algorithm does not opt in to what it implies: that is said separately
-    expect(() => assertJwsAlgorithmAllowed({ alg: 'HS256', allowedAlgorithms: ['HS256'] })).toThrow(
-      joseError(JoseAlgorithmNotAllowedError, `The JWS uses the symmetric algorithm 'HS256'.`)
-    )
+    expect(() => assertJwsAlgorithmAllowed({ alg: 'HS256', allowedAlgorithms: ['HS256'] })).toThrow(algNotAllowed)
   })
 
   it('accepts a symmetric algorithm on the allowed list when symmetric algorithms are allowed', () => {
@@ -263,15 +243,11 @@ describe('assertJwsAlgorithmAllowed', () => {
   it('rejects an algorithm missing from the allowed list even when symmetric algorithms are allowed', () => {
     expect(() =>
       assertJwsAlgorithmAllowed({ alg: 'HS384', allowedAlgorithms: ['HS256'], allowSymmetricAlgorithms: true })
-    ).toThrow(
-      joseError(JoseAlgorithmNotAllowedError, `The JWS uses alg 'HS384', but the allowed algorithms are 'HS256'.`)
-    )
+    ).toThrow(algNotAllowed)
   })
 
   it('rejects every algorithm when the allowed list is empty', () => {
-    expect(() => assertJwsAlgorithmAllowed({ alg: 'ES256', allowedAlgorithms: [] })).toThrow(
-      joseError(JoseAlgorithmNotAllowedError, `The JWS uses alg 'ES256', but the allowed algorithms are .`)
-    )
+    expect(() => assertJwsAlgorithmAllowed({ alg: 'ES256', allowedAlgorithms: [] })).toThrow(algNotAllowed)
   })
 
   it('starts the error with the given errorMessage', () => {
@@ -299,22 +275,14 @@ describe('verifyJwsSignature with the key the callback verified with', () => {
 
     await expect(
       verifyJwsSignature({ jws, verifyJwsCallback: verifiedWith({ ...keys.p256, use: 'enc' }) })
-    ).rejects.toThrow(
-      joseError(
-        JoseAlgorithmNotAllowedError,
-        `Error during verification of the JWS. The key the JWS was verified with cannot be used with its algorithm. The key declares use 'enc' instead of 'sig'.`
-      )
-    )
+    ).rejects.toThrow(keyMemberNotAllowed('use', ['sig']))
   })
 
   it('rejects an ES384 token that the callback verified with a P-256 key', async () => {
     const jws = parseJws({ jws: unsignedCompactJws({ alg: 'ES384' }, {}) })
 
     await expect(verifyJwsSignature({ jws, verifyJwsCallback: verifiedWith(keys.p256) })).rejects.toThrow(
-      joseError(
-        JoseAlgorithmNotAllowedError,
-        `Algorithm 'ES384' requires a key with crv 'P-384', but the key has crv 'P-256'.`
-      )
+      keyMemberNotAllowed('crv', ['P-384'])
     )
   })
 

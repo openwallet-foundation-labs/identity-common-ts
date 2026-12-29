@@ -1,5 +1,5 @@
 import { parseWithErrorHandling } from '@owf/identity-common'
-import { JoseValidationError, jwsHeaderFromSigner, signFlattenedJws } from '@owf/jose'
+import { JoseError, jwsHeaderFromSigner, signFlattenedJws } from '@owf/jose'
 import { splitSdJwt } from './decode'
 import type { JwtSigning } from './jwt'
 import { SD_SEPARATOR } from './types'
@@ -163,7 +163,7 @@ export class GeneralJson {
       zSdJwtHeader,
       { ...jwsHeaderFromSigner(signer), ...protectedHeader, alg: signer.alg },
       'Unable to add the signature, invalid protected header',
-      JoseValidationError
+      JoseError
     )
 
     const { jws } = await signFlattenedJws({

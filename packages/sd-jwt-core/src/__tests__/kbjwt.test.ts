@@ -1,11 +1,4 @@
-import {
-  JoseAlgorithmNotAllowedError,
-  JoseSignatureVerificationError,
-  JoseValidationError,
-  type Jwk,
-  type SignJwsCallback,
-  type VerifyJwsCallback,
-} from '@owf/jose'
+import { JoseError, type Jwk, type SignJwsCallback, type VerifyJwsCallback } from '@owf/jose'
 import { describe, expect, test, vi } from 'vitest'
 import { Jwt } from '../jwt'
 import { KbJwt } from '../kbjwt'
@@ -89,14 +82,14 @@ describe('KB JWT', () => {
       header: { typ: KB_JWT_TYP },
       payload: { ...kbPayload, sd_hash: '' },
     })
-    await expect(kbJwt.sign({ signJws: key.signJws, signer: key.signer })).rejects.toThrow(JoseValidationError)
+    await expect(kbJwt.sign({ signJws: key.signJws, signer: key.signer })).rejects.toThrow(JoseError)
 
     // A token with an empty sd_hash, signed without the key binding schemas
     const encoded = await new Jwt({ header: { typ: KB_JWT_TYP }, payload: { ...kbPayload, sd_hash: '' } }).sign({
       signJws: key.signJws,
       signer: key.signer,
     })
-    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseValidationError)
+    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseError)
   })
 
   test('rejects a token that is not a key binding JWT when decoding', async () => {
@@ -106,7 +99,7 @@ describe('KB JWT', () => {
       signer: key.signer,
     })
 
-    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseValidationError)
+    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseError)
   })
 
   test.each(['application/kb+jwt', 'KB+JWT'])('verify accepts the typ %s (RFC 7515 Section 4.1.9)', async (typ) => {
@@ -141,7 +134,7 @@ describe('KB JWT', () => {
     const verifyJws: VerifyJwsCallback = () => ({ verified: false })
 
     const error = await decoded.verifyKb({ verifyJws, cnf, nonce: 'nonce' }).catch((e) => e)
-    expect(error).toBeInstanceOf(JoseSignatureVerificationError)
+    expect(error).toEqual(validationIssue([], 'invalid_signature'))
     expect(error.message).toContain('Verify Error: Invalid Key Binding JWT.')
   })
 
@@ -220,7 +213,7 @@ describe('KB JWT', () => {
     const verify = (jwk: Jwk) => decoded.verifyKb({ verifyJws, cnf: { jwk }, nonce: 'nonce' })
 
     await expect(verify(akpJwk)).resolves.toHaveProperty('payload')
-    await expect(verify({ ...akpJwk, pub: 'b3RoZXIta2V5' })).rejects.toThrow(JoseSignatureVerificationError)
+    await expect(verify({ ...akpJwk, pub: 'b3RoZXIta2V5' })).rejects.toThrow(validationIssue([], 'invalid_signature'))
   })
 
   test('verify fails with a different nonce', async () => {
@@ -262,7 +255,7 @@ describe('KB JWT', () => {
         now: new Date(1000 * 1000),
       })
       .catch((e) => e)
-    expect(error).toBeInstanceOf(JoseValidationError)
+    expect(error).toBeInstanceOf(JoseError)
     expect(error.message).toContain('is in the future')
     expect(error).toMatchObject({
       message: expect.stringContaining('Key Binding JWT'),
@@ -323,14 +316,14 @@ describe('KB JWT', () => {
         header: { typ: KB_JWT_TYP },
         payload: draftPayload as unknown as typeof kbPayload,
       }).sign({ signJws: key.signJws, signer: key.signer })
-    ).rejects.toThrow(JoseValidationError)
+    ).rejects.toThrow(JoseError)
 
     // And refused when decoded, when signed without the key binding schemas
     const encoded = await new Jwt({ header: { typ: KB_JWT_TYP }, payload: draftPayload }).sign({
       signJws: key.signJws,
       signer: key.signer,
     })
-    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseValidationError)
+    expect(() => KbJwt.fromKbEncode(encoded)).toThrow(JoseError)
   })
 
   test('verify checks keyBinding.allowedAlgorithms instead of allowedIssuerAlgorithms', async () => {
@@ -344,7 +337,7 @@ describe('KB JWT', () => {
     await expect(verifyKb()).resolves.toBeDefined()
     await expect(verifyKb(['EdDSA'])).resolves.toBeDefined()
     const disallowed = verifyKb(['ES256'])
-    await expect(disallowed).rejects.toThrow(JoseAlgorithmNotAllowedError)
+    await expect(disallowed).rejects.toThrow(validationIssue(['alg'], 'invalid_value'))
     await expect(disallowed).rejects.toThrow("The JWS uses alg 'EdDSA', but the allowed algorithms are 'ES256'.")
   })
 })

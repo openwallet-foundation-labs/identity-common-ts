@@ -3,7 +3,7 @@ import { IdentityError, zNonEmptyString, zNumericDate, zTyp } from '@owf/identit
 import {
   type DecodeJwtResult,
   decodeJwt,
-  JoseInvalidArgumentError,
+  JoseError,
   type JwsSignerWithJwk,
   verifyJwt,
   zJwtHeader,
@@ -104,7 +104,9 @@ export async function verifyVerifierAttestation(
     verifierAttestation = { ...jwt, signer }
   } catch (error) {
     // An invalid option, such as a `now` that is not a date, is a mistake of the caller, not of the attestation
-    if (!(error instanceof IdentityError) || error instanceof JoseInvalidArgumentError) throw error
+    if (!(error instanceof IdentityError) || (error instanceof JoseError && error.findIssue('invalid_argument'))) {
+      throw error
+    }
 
     throw new Oauth2ServerErrorResponseError(
       {

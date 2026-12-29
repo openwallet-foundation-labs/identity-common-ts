@@ -1,7 +1,6 @@
 import { bytesToString } from '@owf/identity-common'
 import * as referenceJose from 'jose'
 import { describe, expect, it } from 'vitest'
-import { JoseInvalidArgumentError } from '../error'
 import { parseJws } from '../jws/parse-jws'
 import { signFlattenedJws, signGeneralJws } from '../jws/sign-jws'
 import type { JwsSigner } from '../jws/signer'
@@ -78,7 +77,7 @@ describe('signFlattenedJws', () => {
         signer,
         signJwsCallback: signJws,
       })
-    ).rejects.toThrow(JoseInvalidArgumentError)
+    ).rejects.toThrow(validationIssue(['payload'], 'invalid_argument', { argument: 'payload' }))
   })
 
   it('leaves out an empty unprotected header (RFC 7515 section 7.2.1)', async () => {
@@ -103,7 +102,7 @@ describe('signFlattenedJws', () => {
         signJwsCallback: signJws,
       })
 
-    await expect(sign({ kid: 'key-2' })).rejects.toThrow(JoseInvalidArgumentError)
+    await expect(sign({ kid: 'key-2' })).rejects.toThrow(validationIssue(['kid'], 'invalid_argument'))
     await expect(sign({ crit: ['example'] })).rejects.toThrow(validationIssue(['crit'], 'invalid_crit'))
     // RFC 7797 section 3
     await expect(sign({ b64: false })).rejects.toThrow("'b64' has to be in the protected header")
@@ -154,6 +153,6 @@ describe('signGeneralJws', () => {
   it('rejects an empty list of signatures', async () => {
     await expect(
       signGeneralJws({ payload: 'payload', signJwsCallback: signJws, signatures: [] as never })
-    ).rejects.toThrow(JoseInvalidArgumentError)
+    ).rejects.toThrow(validationIssue(['signatures'], 'invalid_argument', { argument: 'signatures' }))
   })
 })

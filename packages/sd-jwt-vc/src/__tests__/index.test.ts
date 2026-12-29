@@ -1,7 +1,7 @@
 import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt } from '@owf/crypto'
 import { base64url } from '@owf/identity-common'
-import { JoseValidationError } from '@owf/jose'
+import { JoseError } from '@owf/jose'
 import { decodeStatusListJwt, StatusList, StatusListError, signStatusListJwt } from '@owf/token-status-list'
 import { type DisclosureFrame, JwtTimeClaimError, SdJwtError, SdJwtInstance } from '@sd-jwt/core'
 import { SignJWT } from 'jose'
@@ -139,7 +139,7 @@ describe('App', () => {
     const sdjwt = new SdJwtVcInstance(config)
     const credential = await issuer.issue({ iat, iss, vct }, { _sd: ['vct'] })
 
-    await expect(sdjwt.verify(credential)).rejects.toThrow(JoseValidationError)
+    await expect(sdjwt.verify(credential)).rejects.toThrow(JoseError)
     const result = await sdjwt.safeVerify(credential)
     expect(result.success).toBe(false)
     expect(result.errors?.map((e) => e.code)).toEqual(['INVALID_JWT_FORMAT'])
@@ -691,8 +691,8 @@ describe('Revocation', () => {
     const error = await sdjwt.verify(encodedSdjwt).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(StatusListError)
     const cause = (error as { cause?: unknown }).cause
-    expect(cause).toBeInstanceOf(JoseValidationError)
-    expect((cause as JoseValidationError).findIssue('claim_value_mismatch')).toMatchObject({ path: ['sub'] })
+    expect(cause).toBeInstanceOf(JoseError)
+    expect((cause as JoseError).findIssue('claim_value_mismatch')).toMatchObject({ path: ['sub'] })
   })
 
   test('Test with a status list token whose typ header is not statuslist+jwt', async () => {
@@ -726,8 +726,8 @@ describe('Revocation', () => {
     const error = await sdjwtWithWrongTyp.verify(encodedSdjwt).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(StatusListError)
     const cause = (error as { cause?: unknown }).cause
-    expect(cause).toBeInstanceOf(JoseValidationError)
-    expect((cause as JoseValidationError).findIssue('invalid_typ')).toBeDefined()
+    expect(cause).toBeInstanceOf(JoseError)
+    expect((cause as JoseError).findIssue('invalid_typ')).toBeDefined()
 
     // The token is rejected for its typ before its signature is verified
     expect(verifyStatusJws).not.toHaveBeenCalled()
@@ -842,7 +842,7 @@ describe('Revocation', () => {
     // the rejected claim is on the original exception
     const cause = (error as { cause?: unknown }).cause
     expect(cause).toBeInstanceOf(JwtTimeClaimError)
-    expect(cause).toBeInstanceOf(JoseValidationError)
+    expect(cause).toBeInstanceOf(JoseError)
     expect(cause).toMatchObject({
       code: 'JWT_EXPIRED',
       details: { claim: 'exp', value: 2000, currentDate: 5000, skewSeconds: 0 },

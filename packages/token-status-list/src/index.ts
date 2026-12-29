@@ -1,13 +1,6 @@
-// Signing, parsing and verifying a Status List Token in JWT format raises `@owf/jose`'s errors,
-// re-exported here so they can be caught without depending on `@owf/jose` directly.
-export {
-  JoseError,
-  JoseInvalidArgumentError,
-  JoseParseError,
-  JoseSignatureVerificationError,
-  JoseValidationError,
-  JoseVerificationError,
-} from '@owf/jose'
+// Signing, parsing and verifying a Status List Token in JWT format raises the error of `@owf/jose`,
+// re-exported here so it can be caught without depending on `@owf/jose` directly.
+export { JoseError } from '@owf/jose'
 export type { CreateStatusListCborOptions, StatusListCborWithStatusListOptions } from './cbor/status-list-cbor'
 export { StatusListCbor } from './cbor/status-list-cbor'
 export type { StatusListCwtOptions } from './cbor/status-list-cwt'

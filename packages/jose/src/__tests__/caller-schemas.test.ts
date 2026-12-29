@@ -2,19 +2,13 @@ import { base64url, dateToSeconds, stringToBytes } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
 import z from 'zod'
 import type { VerifyJwsCallback, VerifyJwsCallbackContext } from '../callbacks'
-import {
-  JoseAlgorithmNotAllowedError,
-  JoseNotSupportedError,
-  JoseParseError,
-  JoseSignerError,
-  JoseValidationError,
-} from '../error'
+import { JoseError } from '../error'
 import { jwsHeaderFromSigner } from '../jws/signer'
 import { type DecodeJwtResult, decodeJwt, decodeJwtHeader } from '../jwt/decode-jwt'
 import { signJwt } from '../jwt/sign-jwt'
 import { verifyJwt } from '../jwt/verify-jwt'
 import { zJwtPayload } from '../jwt/z-jwt'
-import { claimIssue, createEs256Context, unsignedCompactJws } from './context'
+import { claimIssue, createEs256Context, unsignedCompactJws, validationIssue } from './context'
 
 const now = new Date('2026-09-15T12:00:00Z')
 const hourAgo = dateToSeconds(now) - 3600
@@ -38,11 +32,7 @@ describe('verifyJwt with a header schema that drops the registered parameters', 
 
     await expect(
       verifyJwt({ jwt, headerSchema: zTypOnlyHeader, verifyJwsCallback: verifiedWith(ecJwk), now })
-    ).rejects.toThrow(
-      new JoseAlgorithmNotAllowedError(
-        `Error during verification of the JWT. The JWS uses the symmetric algorithm 'HS256'. Set 'allowSymmetricAlgorithms' if a MAC is expected here.`
-      )
-    )
+    ).rejects.toThrow(validationIssue(['alg'], 'invalid_value'))
   })
 
   it('rejects a key that cannot be used with the algorithm of the token', async () => {
@@ -131,7 +121,7 @@ describe('verifyJwt with a payload schema that drops the registered claims', () 
 
     await expect(
       verifyJwt({ jwt, payloadSchema: zNoIssPayload, verifyJwsCallback: verifiedWith(ecJwk), now })
-    ).rejects.toThrow(JoseSignerError)
+    ).rejects.toThrow(validationIssue(['kid'], 'claim_value_mismatch'))
   })
 
   it('gives the verification callback the claims as they were signed', async () => {
@@ -199,7 +189,7 @@ describe('decodeJwt with schemas that drop the registered parameters and claims'
 
     expect(() =>
       decodeJwt({ jwt: unencodedJwt(), headerSchema: zCritOnlyHeader, understoodCriticalParameters: ['b64'] })
-    ).toThrow(JoseNotSupportedError)
+    ).toThrow(validationIssue(['b64'], 'unsupported'))
   })
 
   it('returns the header and payload as validated against the registered schemas', () => {
@@ -240,7 +230,7 @@ describe('verifyJwt with a decoded JWT that was not returned by decodeJwt', () =
 
     await expect(verifyJwt({ jwt, verifyJwsCallback: verifiedWith(ecJwk), now })).rejects.toThrow(
       expect.objectContaining({
-        name: JoseValidationError.name,
+        name: JoseError.name,
         message: expect.stringContaining(`value may not be 'none'`),
       })
     )
@@ -249,7 +239,7 @@ describe('verifyJwt with a decoded JWT that was not returned by decodeJwt', () =
   it('rejects claims that are not valid registered claims', async () => {
     const jwt = decoded({ alg: 'ES256' }, { exp: 'tomorrow' }) as unknown as DecodeJwtResult
 
-    await expect(verifyJwt({ jwt, verifyJwsCallback: verifiedWith(ecJwk), now })).rejects.toThrow(JoseValidationError)
+    await expect(verifyJwt({ jwt, verifyJwsCallback: verifiedWith(ecJwk), now })).rejects.toThrow(JoseError)
   })
 
   it('does not apply the schemas passed next to a decoded JWT', async () => {
@@ -277,7 +267,7 @@ describe('verifyJwt with a decoded JWT that was not returned by decodeJwt', () =
     }
 
     await expect(verifyJwt({ jwt, verifyJwsCallback: verifiedWith(ecJwk), now })).rejects.toThrow(
-      JoseAlgorithmNotAllowedError
+      validationIssue(['alg'], 'invalid_value')
     )
   })
 })
@@ -311,13 +301,13 @@ describe('decodeJwtHeader of a compact JWE', () => {
   const jwe = (header: Record<string, unknown>) => `${encode(header)}..aXY.Y3Q.dGFn`
 
   it('rejects a header without enc', () => {
-    expect(() => decodeJwtHeader({ jwt: jwe({ alg: 'ECDH-ES' }) })).toThrow(JoseValidationError)
+    expect(() => decodeJwtHeader({ jwt: jwe({ alg: 'ECDH-ES' }) })).toThrow(JoseError)
   })
 
   it('rejects a header without enc when a header schema of its own is given', () => {
     expect(() =>
       decodeJwtHeader({ jwt: jwe({ alg: 'ECDH-ES', kid: 'key-1' }), headerSchema: z.object({ kid: z.string() }) })
-    ).toThrow(JoseValidationError)
+    ).toThrow(JoseError)
   })
 
   it('rejects an ephemeral public key that carries private key material', () => {
@@ -339,10 +329,6 @@ describe('decodeJwtHeader of a compact JWE', () => {
 
 describe('decodeJwtHeader of something that is neither a JWS nor a JWE', () => {
   it('rejects a token with four parts', () => {
-    expect(() => decodeJwtHeader({ jwt: 'a.b.c.d' })).toThrow(
-      new JoseParseError(
-        'Unable to decode the header, the token is neither a compact JWS (three parts) nor a compact JWE (five parts)'
-      )
-    )
+    expect(() => decodeJwtHeader({ jwt: 'a.b.c.d' })).toThrow(validationIssue([], 'invalid_format', { format: 'jwt' }))
   })
 })

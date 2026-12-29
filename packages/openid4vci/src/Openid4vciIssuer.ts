@@ -1,8 +1,6 @@
 import {
   type CallbackContext,
-  JoseInvalidArgumentError,
-  JoseValidationError,
-  JoseVerificationError,
+  JoseError,
   Oauth2AuthorizationServer,
   Oauth2ErrorCodes,
   Oauth2ServerErrorResponseError,
@@ -185,15 +183,17 @@ export class Openid4vciIssuer {
       })
     } catch (error) {
       // A wrong option, such as a negative skew, is a mistake of the issuer, not of the proof
-      if (error instanceof JoseInvalidArgumentError || error instanceof Oauth2ServerErrorResponseError) throw error
+      if (
+        (error instanceof JoseError && error.findIssue('invalid_argument')) ||
+        error instanceof Oauth2ServerErrorResponseError
+      )
+        throw error
       throw new Oauth2ServerErrorResponseError(
         {
           error: Oauth2ErrorCodes.InvalidProof,
           error_description:
             // TODO: error should have a internalErrorMessage and a publicErrorMessage
-            error instanceof JoseVerificationError ||
-            error instanceof JoseValidationError ||
-            error instanceof Openid4vciError
+            (error instanceof JoseError && !error.findIssue('unsupported')) || error instanceof Openid4vciError
               ? error.message
               : 'Invalid proof',
         },
@@ -237,15 +237,17 @@ export class Openid4vciIssuer {
       })
     } catch (error) {
       // A wrong option, such as a negative skew, is a mistake of the issuer, not of the proof
-      if (error instanceof JoseInvalidArgumentError || error instanceof Oauth2ServerErrorResponseError) throw error
+      if (
+        (error instanceof JoseError && error.findIssue('invalid_argument')) ||
+        error instanceof Oauth2ServerErrorResponseError
+      )
+        throw error
       throw new Oauth2ServerErrorResponseError(
         {
           error: Oauth2ErrorCodes.InvalidProof,
           error_description:
             // TODO: error should have a internalErrorMessage and a publicErrorMessage
-            error instanceof JoseVerificationError ||
-            error instanceof JoseValidationError ||
-            error instanceof Openid4vciError
+            (error instanceof JoseError && !error.findIssue('unsupported')) || error instanceof Openid4vciError
               ? error.message
               : 'Invalid proof',
         },

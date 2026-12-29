@@ -1,11 +1,11 @@
 import { base64url } from '@owf/identity-common'
-import { JoseSignatureVerificationError, JoseValidationError } from '@owf/jose'
+import { JoseError } from '@owf/jose'
 import { deflate } from 'pako'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StatusList } from '../status-list'
 import { decodeStatusListJwt, verifyStatusListJwt } from '../status-list-jwt'
 import { StatusType } from '../types'
-import { claimIssue, statusListIssue, verifyJws } from './context'
+import { claimIssue, joseIssue, statusListIssue, verifyJws } from './context'
 import {
   notCompressedLst,
   now,
@@ -32,7 +32,7 @@ describe('verifyStatusListJwt', () => {
     )
 
     await expect(verifyStatusListJwt({ jwt, uri, now, verifyJwsCallback: verifyJws })).rejects.toThrow(
-      JoseSignatureVerificationError
+      joseIssue('invalid_signature')
     )
   })
 
@@ -41,7 +41,7 @@ describe('verifyStatusListJwt', () => {
     const jwt = await withInvalidSignature(await signStatusListToken({ status_list: { bits: 1, lst: largeListLst } }))
 
     await expect(verifyStatusListJwt({ jwt, uri, now, verifyJwsCallback: verifyJws })).rejects.toThrow(
-      JoseSignatureVerificationError
+      joseIssue('invalid_signature')
     )
     expect(decompress).not.toHaveBeenCalled()
   })
@@ -53,7 +53,7 @@ describe('verifyStatusListJwt', () => {
     )
 
     await expect(verifyStatusListJwt({ jwt: decoded, uri, now, verifyJwsCallback: verifyJws })).rejects.toThrow(
-      JoseSignatureVerificationError
+      joseIssue('invalid_signature')
     )
   })
 
@@ -67,7 +67,7 @@ describe('verifyStatusListJwt', () => {
       verifyJwsCallback: verifyJws,
     })
 
-    await expect(verification).rejects.toThrow(JoseValidationError)
+    await expect(verification).rejects.toThrow(JoseError)
     await expect(verification).rejects.toEqual(claimIssue('sub', 'claim_value_mismatch'))
   })
 
@@ -76,7 +76,7 @@ describe('verifyStatusListJwt', () => {
 
     const verification = verifyStatusListJwt({ jwt, uri, now, verifyJwsCallback: verifyJws })
 
-    await expect(verification).rejects.toThrow(JoseValidationError)
+    await expect(verification).rejects.toThrow(JoseError)
     await expect(verification).rejects.toThrow('- typ: ')
   })
 

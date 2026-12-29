@@ -61,20 +61,30 @@ const reasons: Record<string, string> = {
     'Status List JWT verification failed: Index out of bounds: 16 is not an index of a list of 16 statuses',
 }
 
-// These share their first line with other vectors: the issue of the error says what failed
+// These share their first line with other vectors: the issue of the error or its causes says what failed
 const issues: Record<string, { code: string; path: Array<string | number> }> = {
   'kb-aud-array': { code: 'invalid_type', path: ['kbJwt', 'aud'] },
   'kb-aud-missing': { code: 'missing_value', path: ['kbJwt', 'aud'] },
   'kb-exp-string': { code: 'invalid_type', path: ['kbJwt', 'exp'] },
   'kb-nonce-missing': { code: 'missing_value', path: ['kbJwt', 'nonce'] },
   'kb-typ-jwt': { code: 'invalid_typ', path: ['kbJwt', 'typ'] },
+  'status-list-wrong-key': { code: 'invalid_signature', path: [] },
+  'status-list-no-authority': { code: 'invalid_signature', path: [] },
 }
 
-// And these by the rest of the message or the cause
+// And these by the rest of the message
 const details: Record<string, string> = {
-  'status-list-wrong-key': 'JoseSignatureVerificationError',
-  'status-list-no-authority': 'JoseSignatureVerificationError',
   'status-list-expired': '(expired)',
+}
+
+/** The issues of an error and its causes */
+const issuesOf = (error: unknown) => {
+  const found: unknown[] = []
+  for (let current = error as { issues?: unknown[]; cause?: unknown } | undefined; current; ) {
+    found.push(...(current.issues ?? []))
+    current = current.cause as typeof current
+  }
+  return found
 }
 
 // Each status list vector states what its uri answers: a Status List Token, another body, or nothing
@@ -141,11 +151,10 @@ describe('Polaris negative vectors for SD-JWT VC presentations', () => {
     expect(error).toBeInstanceOf(Error)
     expect((error as Error).message.split('\n')[0]).toBe(reasons[vector.id])
     if (issues[vector.id]) {
-      expect((error as { issues?: unknown[] }).issues).toContainEqual(expect.objectContaining(issues[vector.id]))
+      expect(issuesOf(error)).toContainEqual(expect.objectContaining(issues[vector.id]))
     }
     if (details[vector.id]) {
-      const { message, cause } = error as Error & { cause?: Error }
-      expect(`${message} ${cause?.name}`).toContain(details[vector.id])
+      expect((error as Error).message).toContain(details[vector.id])
     }
   })
 })

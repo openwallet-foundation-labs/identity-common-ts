@@ -1,6 +1,5 @@
 import { base64url, stringToBytes } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { JoseNotSupportedError } from '../error'
 import {
   coseAlgorithmsToJwaSignatureAlgorithms,
   coseAlgorithmToJwaSignatureAlgorithm,
@@ -9,7 +8,7 @@ import {
 } from '../jwa/cose-algorithm'
 import { parseJws } from '../jws/parse-jws'
 import { verifyJwtClaims } from '../jwt/verify-jwt-claims'
-import { claimIssue, unsignedCompactJws } from './context'
+import { claimIssue, unsignedCompactJws, validationIssue } from './context'
 
 /**
  * Names such as `constructor` and `toString` are properties of every object through its prototype.
@@ -83,7 +82,7 @@ describe('mapping algorithm names named after Object.prototype members', () => {
 
   it.each(inheritedNames)('throws for the JWA algorithm %s when unknown values are not allowed', (name) => {
     expect(() => jwaSignatureAlgorithmsToCoseAlgorithms(['ES256', name], true)).toThrow(
-      new JoseNotSupportedError(`Found unknown JWA signature algorithm '${name}'. Unable to map to COSE.`)
+      validationIssue([], 'unsupported')
     )
   })
 
@@ -94,7 +93,7 @@ describe('mapping algorithm names named after Object.prototype members', () => {
 
   it('throws for a COSE algorithm named after an Object.prototype member when unknown values are not allowed', () => {
     expect(() => coseAlgorithmsToJwaSignatureAlgorithms([-9, 'constructor' as unknown as number], true)).toThrow(
-      JoseNotSupportedError
+      validationIssue([], 'unsupported')
     )
   })
 })

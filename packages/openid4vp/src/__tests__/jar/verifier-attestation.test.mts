@@ -1,6 +1,6 @@
 import type { VerifyJwsCallback } from '@openid4vc/oauth2'
 import { isJwtTyp } from '@owf/identity-common'
-import { JoseInvalidArgumentError, type Jwk, signJwt } from '@owf/jose'
+import { type Jwk, signJwt } from '@owf/jose'
 import * as jose from 'jose'
 import { beforeAll, describe, expect, test } from 'vitest'
 import { callbacks, getSignJwsCallback } from '../../../../oauth2/src/__tests__/util.mjs'
@@ -152,8 +152,8 @@ describe('verifyJarRequest with the verifier_attestation client identifier prefi
   })
 
   test('throws an invalid allowed skew as is, not as an attestation that does not verify', async () => {
-    await expect(verify(await createRequest({ jwt: await createAttestation() }), Number.NaN)).rejects.toBeInstanceOf(
-      JoseInvalidArgumentError
+    await expect(verify(await createRequest({ jwt: await createAttestation() }), Number.NaN)).rejects.toThrow(
+      expect.objectContaining({ name: 'JoseError', issues: [expect.objectContaining({ code: 'invalid_argument' })] })
     )
   })
 

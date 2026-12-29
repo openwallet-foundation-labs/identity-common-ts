@@ -1,4 +1,4 @@
-import { decodeJwt, JoseValidationError, signJwt } from '@owf/jose'
+import { decodeJwt, JoseError, signJwt } from '@owf/jose'
 import { describe, expect, it } from 'vitest'
 import { zReferencedTokenJwtPayload } from '../jwt-types'
 import { jwsSigner, signJws } from './context'
@@ -33,7 +33,7 @@ describe('zReferencedTokenJwtPayload', () => {
   it('rejects a token whose status claim has no status list entry', async () => {
     const jwt = await referencedToken({ other_mechanism: { id: 7 } })
 
-    expect(() => decodeReferencedToken(jwt)).toThrow(JoseValidationError)
+    expect(() => decodeReferencedToken(jwt)).toThrow(JoseError)
     expect(() => decodeReferencedToken(jwt)).toThrow('- status.status_list: ')
   })
 
@@ -44,14 +44,14 @@ describe('zReferencedTokenJwtPayload', () => {
   ])('rejects a %s idx', async (_name, idx) => {
     const jwt = await referencedToken({ status_list: { idx, uri } })
 
-    expect(() => decodeReferencedToken(jwt)).toThrow(JoseValidationError)
+    expect(() => decodeReferencedToken(jwt)).toThrow(JoseError)
     expect(() => decodeReferencedToken(jwt)).toThrow('- status.status_list.idx: ')
   })
 
   it('rejects a status list entry without a uri', async () => {
     const jwt = await referencedToken({ status_list: { idx: 42 } })
 
-    expect(() => decodeReferencedToken(jwt)).toThrow(JoseValidationError)
+    expect(() => decodeReferencedToken(jwt)).toThrow(JoseError)
     expect(() => decodeReferencedToken(jwt)).toThrow('- status.status_list.uri: ')
   })
 })

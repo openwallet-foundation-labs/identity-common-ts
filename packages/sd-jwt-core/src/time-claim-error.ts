@@ -1,5 +1,5 @@
 import { dateToSeconds } from '@owf/identity-common'
-import { JoseValidationError, type JoseValidationIssue } from '@owf/jose'
+import { JoseError, type JoseValidationIssue } from '@owf/jose'
 import type { JwtTimeClaimErrorCode, JwtTimeClaimErrorDetails } from './types'
 import { JwtTimeClaimError } from './utils'
 
@@ -62,7 +62,7 @@ const timeClaimFailure = (
  * @param context - what the claims were verified against.
  */
 export function toJwtTimeClaimError(error: unknown, context: JwtTimeClaimContext): unknown {
-  if (!(error instanceof JoseValidationError) || error instanceof JwtTimeClaimError) return error
+  if (!(error instanceof JoseError) || error instanceof JwtTimeClaimError) return error
 
   const timeClaim = timeClaimFailure(error.issues)
   const value = timeClaim && context.payload?.[timeClaim.claim]

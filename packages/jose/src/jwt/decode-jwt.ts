@@ -1,5 +1,5 @@
 import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
-import { JoseNotSupportedError, JoseParseError, JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import { zJweHeader } from '../jwe/z-jwe'
 import { parseJws } from '../jws/parse-jws'
 import { decodeBase64UrlJsonObject } from '../utils/encoding'
@@ -74,8 +74,9 @@ export interface DecodeJwtResult<
  * alphabet, invalid UTF-8 or invalid JSON is rejected rather than being decoded into something that
  * looks close enough.
  *
- * @throws JoseParseError if the JWT is not well-formed.
- * @throws JoseValidationError if the header or payload does not validate.
+ * @throws JoseError with an `invalid_format` issue at the part if the JWT is not well-formed.
+ * @throws JoseError with a `unsupported` issue at `b64` if the header sets `b64` to false.
+ * @throws JoseError with an issue for each way the header or payload does not validate.
  */
 export function decodeJwt<
   HeaderSchema extends BaseSchema | undefined = undefined,
@@ -90,25 +91,30 @@ export function decodeJwt<
   // RFC 7519 defines the claims set as base64url encoded JSON, so RFC 7797's unencoded payload is
   // not a JWT. Allowing it would mean a token whose claims are not where a JWT's claims are.
   if (jws.registeredProtectedHeader.b64 === false) {
-    throw new JoseNotSupportedError(
-      `Unable to decode the JWT, its header sets 'b64' to false. An unencoded payload is not valid for a JWT.`
+    throw new JoseError(
+      `Unable to decode the JWT, its header sets 'b64' to false. An unencoded payload is not valid for a JWT.`,
+      { code: 'unsupported', path: ['b64'] }
     )
   }
 
   if (jws.encodedPayload === '') {
-    throw new JoseParseError('Unable to decode the JWT, it does not contain a payload')
+    throw new JoseError('Unable to decode the JWT, it does not contain a payload', {
+      code: 'invalid_format',
+      path: ['payload'],
+      context: { format: 'jwt' },
+    })
   }
 
-  const payloadJson = decodeBase64UrlJsonObject(jws.encodedPayload, 'JWT payload')
+  const payloadJson = decodeBase64UrlJsonObject(jws.encodedPayload, 'JWT payload', ['payload'])
 
   // Always validated against the registered claims, and only then against the caller's schema: a
   // schema describing a profile's own claims must not be able to leave `exp` unchecked as a number.
-  const registeredPayload = parseWithErrorHandling(zJwtPayload, payloadJson, 'Invalid JWT payload', JoseValidationError)
+  const registeredPayload = parseWithErrorHandling(zJwtPayload, payloadJson, 'Invalid JWT payload', JoseError)
   const payload = parseWithErrorHandling(
     options.payloadSchema ?? zJwtPayload,
     payloadJson,
     'Invalid JWT payload',
-    JoseValidationError
+    JoseError
   )
 
   return {
@@ -140,8 +146,8 @@ export interface DecodeJwtHeaderOptions<HeaderSchema extends BaseSchema | undefi
  * Useful when the header decides what to do next — which key to look up, or how to decrypt — and the
  * rest of the token cannot be read yet.
  *
- * @throws JoseParseError if the token is not well-formed.
- * @throws JoseValidationError if the header does not validate.
+ * @throws JoseError with an `invalid_format` issue at the part if the token is not well-formed.
+ * @throws JoseError with an issue for each way the header does not validate.
  */
 export function decodeJwtHeader<HeaderSchema extends BaseSchema | undefined = undefined>(
   options: DecodeJwtHeaderOptions<HeaderSchema>
@@ -150,21 +156,22 @@ export function decodeJwtHeader<HeaderSchema extends BaseSchema | undefined = un
 
   // Three parts for a JWS, five for a JWE.
   if (parts.length !== 3 && parts.length !== 5) {
-    throw new JoseParseError(
-      'Unable to decode the header, the token is neither a compact JWS (three parts) nor a compact JWE (five parts)'
+    throw new JoseError(
+      'Unable to decode the header, the token is neither a compact JWS (three parts) nor a compact JWE (five parts)',
+      { code: 'invalid_format', context: { format: 'jwt' } }
     )
   }
 
-  const headerJson = decodeBase64UrlJsonObject(parts[0], 'header')
+  const headerJson = decodeBase64UrlJsonObject(parts[0], 'header', ['protected'])
 
   // Always validated against the registered header parameters, and only then against the caller's
   // schema, the way `decodeJwt` validates a header: a schema of the caller's must not be able to let
   // `alg: none` or a private `jwk` through. A JWE is held to the JWE header parameters as well, which
   // require `enc` and an `epk` that is a public key.
-  const registeredHeader = parseWithErrorHandling(zJwtHeader, headerJson, 'Invalid header', JoseValidationError)
-  if (parts.length === 5) parseWithErrorHandling(zJweHeader, headerJson, 'Invalid JWE header', JoseValidationError)
+  const registeredHeader = parseWithErrorHandling(zJwtHeader, headerJson, 'Invalid header', JoseError)
+  if (parts.length === 5) parseWithErrorHandling(zJweHeader, headerJson, 'Invalid JWE header', JoseError)
   const header = options.headerSchema
-    ? parseWithErrorHandling(options.headerSchema, headerJson, 'Invalid header', JoseValidationError)
+    ? parseWithErrorHandling(options.headerSchema, headerJson, 'Invalid header', JoseError)
     : registeredHeader
 
   return { header: header as InferSchemaOrDefaultOutput<HeaderSchema, typeof zJwtHeader> }

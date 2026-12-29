@@ -1,4 +1,4 @@
-import { JoseInvalidArgumentError } from '../error'
+import { JoseError } from '../error'
 import { zJwkThumbprintComponents } from '../jwk/thumbprint'
 import type { Jwk } from '../jwk/z-jwk'
 import { isDid, isRelativeDidUrl } from '../utils/did-url'
@@ -31,11 +31,16 @@ type SignerHeaderParameters = {
   trust_chain?: ReadonlyArray<string>
 }
 
+/** The header of a JWS to sign contradicts the signer at `parameter` */
+const otherSigner = (message: string, parameter: string) =>
+  new JoseError(message, { code: 'invalid_argument', path: [parameter], context: { argument: 'signer' } })
+
 /**
  * Rejects a header that contradicts the signer, or that also identifies a signer of another method, as
  * `jwsSignerFromHeader` would establish another signer from it. The header doesn't have to identify the signer.
  *
- * @throws JoseInvalidArgumentError if the header identifies another signer.
+ * @throws JoseError with an `invalid_argument` issue at the header parameter if the header identifies
+ *   another signer.
  */
 export function assertHeaderIdentifiesSigner(
   header: SignerHeaderParameters,
@@ -48,14 +53,16 @@ export function assertHeaderIdentifiesSigner(
   const kid =
     signer.method === 'did' && isRelativeDidUrl(header.kid) && isDid(issuer) ? `${issuer}${header.kid}` : header.kid
   if (kid !== undefined && signerHeader.kid !== undefined && kid !== signerHeader.kid) {
-    throw new JoseInvalidArgumentError(
-      `Unable to sign the JWS, the kid in the header is '${header.kid}', but the signer is identified by kid '${signerHeader.kid}'.`
+    throw otherSigner(
+      `Unable to sign the JWS, the kid in the header is '${header.kid}', but the signer is identified by kid '${signerHeader.kid}'.`,
+      'kid'
     )
   }
 
   if (header.x5c !== undefined && signerHeader.x5c !== undefined && !isSameList(header.x5c, signerHeader.x5c)) {
-    throw new JoseInvalidArgumentError(
-      'Unable to sign the JWS, the x5c in the header is not the certificate chain of the signer.'
+    throw otherSigner(
+      'Unable to sign the JWS, the x5c in the header is not the certificate chain of the signer.',
+      'x5c'
     )
   }
 
@@ -64,15 +71,14 @@ export function assertHeaderIdentifiesSigner(
     signerHeader.trust_chain !== undefined &&
     !isSameList(header.trust_chain, signerHeader.trust_chain)
   ) {
-    throw new JoseInvalidArgumentError(
-      'Unable to sign the JWS, the trust_chain in the header is not the trust chain of the signer.'
+    throw otherSigner(
+      'Unable to sign the JWS, the trust_chain in the header is not the trust chain of the signer.',
+      'trust_chain'
     )
   }
 
   if (header.jwk !== undefined && signerHeader.jwk !== undefined && !isSameJwk(header.jwk, signerHeader.jwk)) {
-    throw new JoseInvalidArgumentError(
-      'Unable to sign the JWS, the jwk in the header is not the public key of the signer.'
-    )
+    throw otherSigner('Unable to sign the JWS, the jwk in the header is not the public key of the signer.', 'jwk')
   }
 
   // A custom signer is established out of band, so the header can identify it in any way
@@ -89,8 +95,9 @@ export function assertHeaderIdentifiesSigner(
   const otherMethod = identifiedMethods.find(([, method, present]) => present && method !== signer.method)
   if (otherMethod) {
     const [parameter, method] = otherMethod
-    throw new JoseInvalidArgumentError(
-      `Unable to sign the JWS, the '${parameter}' in the header identifies a signer with method '${method}', but the signer has method '${signer.method}'.`
+    throw otherSigner(
+      `Unable to sign the JWS, the '${parameter}' in the header identifies a signer with method '${method}', but the signer has method '${signer.method}'.`,
+      parameter
     )
   }
 }
