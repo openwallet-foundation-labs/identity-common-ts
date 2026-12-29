@@ -86,6 +86,15 @@ describe('zPublicJwk', () => {
       issues: [{ code: 'not_allowed', path: ['k'] }],
     })
   })
+
+  it('rejects the private key of an AKP key', () => {
+    const publicKey = { kty: 'AKP', alg: 'ML-DSA-44', pub: 'pub' }
+    expect(parseWithSchema(zPublicJwk, publicKey).success).toBe(true)
+    expect(parseWithSchema(zPublicJwk, { ...publicKey, priv: 'priv' })).toMatchObject({
+      success: false,
+      issues: [{ code: 'not_allowed', path: ['priv'] }],
+    })
+  })
 })
 
 describe('jwks', () => {

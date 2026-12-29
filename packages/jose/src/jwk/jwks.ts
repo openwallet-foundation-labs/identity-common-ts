@@ -62,7 +62,7 @@ export function extractJwkFromJwkSet(options: ExtractJwkFromJwkSetOptions): Jwk 
 
 /**
  * Whether `jwk` is one of `jwks`, compared by JWK thumbprint. Keys in the set without a thumbprint,
- * such as an ML-DSA `AKP` key, are skipped.
+ * such as one of an unknown key type, are skipped.
  *
  * @throws JoseError if the thumbprint of `jwk` itself cannot be computed.
  */

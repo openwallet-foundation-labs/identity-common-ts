@@ -1722,3 +1722,109 @@ describe('DCQL presentation for a credential query with a format that is not sup
     expect(DcqlPresentationResult.fromDcqlPresentation({ mdl }, { dcqlQuery }).can_be_satisfied).toBe(true)
   })
 })
+
+describe('DCQL presentation with disableTrustedAuthoritiesMatch, OpenID4VP 1.0 Section 6.1.1', () => {
+  const pidQuery = {
+    id: 'pid',
+    format: 'dc+sd-jwt',
+    meta: { vct_values: ['https://example.com/pid'] },
+    claims: [{ path: ['age'], values: [18] }],
+    trusted_authorities: [
+      { type: 'aki', values: ['issuer-key'] },
+      { type: 'etsi_tl', values: ['https://tl.example.com'] },
+    ],
+  } satisfies DcqlQuery.Input['credentials'][number]
+  const dcqlQuery = DcqlQuery.parse({ credentials: [pidQuery] })
+  const pid = {
+    credential_format: 'dc+sd-jwt' as const,
+    vct: 'https://example.com/pid',
+    claims: { age: 18 },
+    cryptographic_holder_binding: true,
+  }
+  const otherAuthority = { type: 'aki' as const, values: ['other-key'] as [string] }
+  const matchingAuthority = { type: 'aki' as const, values: ['issuer-key'] as [string] }
+
+  test.each([
+    ['a missing', undefined],
+    ['another', otherAuthority],
+  ])('by default rejects a presentation with %s authority', (_, authority) => {
+    for (const options of [{}, { disableTrustedAuthoritiesMatch: false }]) {
+      const result = DcqlPresentationResult.fromDcqlPresentation(
+        { pid: { ...pid, authority } },
+        { dcqlQuery, ...options }
+      )
+
+      expect(result.can_be_satisfied).toBe(false)
+      expect(() => DcqlPresentationResult.validate(result, { dcqlQuery })).toThrow(
+        expect.objectContaining({ issues: [expect.objectContaining({ code: 'unsatisfied_trusted_authorities' })] })
+      )
+    }
+  })
+
+  test.each([
+    ['a missing', undefined],
+    ['another', otherAuthority],
+    ['a matching', matchingAuthority],
+  ])('accepts a presentation with %s authority, without a matched authority in the result', (_, authority) => {
+    const result = DcqlPresentationResult.fromDcqlPresentation(
+      { pid: { ...pid, authority } },
+      { dcqlQuery, disableTrustedAuthoritiesMatch: true }
+    )
+
+    expect(result.can_be_satisfied).toBe(true)
+    expect(result.credential_matches.pid.valid_credentials?.[0].trusted_authorities).toStrictEqual({ success: true })
+    expect(DcqlPresentationResult.validate(result, { dcqlQuery })).toBe(result)
+    expect(DcqlPresentationResult.parse(result)).toEqual(result)
+  })
+
+  test.each([
+    ['format', { ...pid, credential_format: 'vc+sd-jwt' as const }, 'credential_format_mismatch'],
+    ['meta', { ...pid, vct: 'https://example.com/other' }, 'vct_mismatch'],
+    ['claims', { ...pid, claims: { age: 17 } }, 'claim_values_mismatch'],
+    ['holder binding', { ...pid, cryptographic_holder_binding: false }, 'cryptographic_holder_binding_required'],
+  ])(
+    'still rejects a presentation that does not match the %s, with only the issue of that check',
+    (_, presentation, code) => {
+      const result = DcqlPresentationResult.fromDcqlPresentation(
+        { pid: presentation },
+        { dcqlQuery, disableTrustedAuthoritiesMatch: true }
+      )
+
+      expect(result.can_be_satisfied).toBe(false)
+      expect(result.credential_matches.pid.failed_credentials?.[0].trusted_authorities).toStrictEqual({ success: true })
+      expect(DcqlPresentationResult.parse(result)).toEqual(result)
+      expect(() => DcqlPresentationResult.validate(result, { dcqlQuery })).toThrow(
+        expect.objectContaining({ issues: [expect.objectContaining({ code })] })
+      )
+    }
+  )
+
+  test('still rejects a presentation for a format that is not supported', () => {
+    const zkQuery = DcqlQuery.parse({
+      credentials: [{ id: 'zk', format: 'mso_mdoc_zk', trusted_authorities: pidQuery.trusted_authorities }],
+    })
+    const result = DcqlPresentationResult.fromDcqlPresentation(
+      { zk: { ...pid, credential_format: 'mso_mdoc_zk' } as never },
+      { dcqlQuery: zkQuery, disableTrustedAuthoritiesMatch: true }
+    )
+
+    expect(result.can_be_satisfied).toBe(false)
+    expect(() => DcqlPresentationResult.validate(result, { dcqlQuery: zkQuery })).toThrow(
+      expect.objectContaining({ issues: [expect.objectContaining({ code: 'unsupported' })] })
+    )
+  })
+
+  test('still rejects a presentation that leaves a required credential set unsatisfied', () => {
+    const setsQuery = DcqlQuery.parse({
+      credentials: [pidQuery, { ...pidQuery, id: 'other' }],
+      credential_sets: [{ options: [['pid', 'other']] }],
+    })
+    const options = { dcqlQuery: setsQuery, disableTrustedAuthoritiesMatch: true }
+
+    const result = DcqlPresentationResult.fromDcqlPresentation({ pid }, options)
+    expect(result.can_be_satisfied).toBe(false)
+    expect(() => DcqlPresentationResult.validate(result, { dcqlQuery: setsQuery })).toThrow(DcqlValidationError)
+
+    expect(DcqlPresentationResult.fromDcqlPresentation({ pid, other: pid }, options).can_be_satisfied).toBe(true)
+  })
+})

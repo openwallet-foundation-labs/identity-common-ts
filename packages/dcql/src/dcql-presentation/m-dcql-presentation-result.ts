@@ -35,13 +35,20 @@ export namespace DcqlPresentationResult {
    * presentations keep the positions of the credential, also those without `DcqlNotDisclosed`, such as an array of
    * which every element was disclosed.
    *
+   * With `disableTrustedAuthoritiesMatch`, the `trusted_authorities` of the query are not matched and the `authority`
+   * of a presentation is ignored. The caller then has to check itself that each presentation matches one of the
+   * `trusted_authorities` of its credential query, as `can_be_satisfied` and {@link validate} do not cover it. The
+   * `trusted_authorities` result of a presentation is then `{ success: true }` without a `valid_trusted_authority`, as
+   * for a query without `trusted_authorities`, which does not mean that an authority matched. All other checks still
+   * apply. Default `false`.
+   *
    * @throws {DcqlValidationError} with the issue of a presentation that the query does not allow
    */
   export const fromDcqlPresentation = (
     dcqlPresentation: Record<string, DcqlCredentialPresentation | DcqlCredentialPresentation[]>,
-    ctx: { dcqlQuery: DcqlQuery; strictArrayIndices?: boolean }
+    ctx: { dcqlQuery: DcqlQuery; strictArrayIndices?: boolean; disableTrustedAuthoritiesMatch?: boolean }
   ): Output => {
-    const { dcqlQuery, strictArrayIndices } = ctx
+    const { dcqlQuery, strictArrayIndices, disableTrustedAuthoritiesMatch } = ctx
 
     const queriesResults = Object.entries(dcqlPresentation).map(([credentialQueryId, presentations]) => {
       const { credentialQuery, issue } = getCredentialQueryById(dcqlQuery, credentialQueryId)
@@ -68,6 +75,7 @@ export namespace DcqlPresentationResult {
       return runCredentialQuery(credentialQuery, {
         presentation: true,
         strictArrayIndices,
+        disableTrustedAuthoritiesMatch,
         credentials: presentations ? (Array.isArray(presentations) ? presentations : [presentations]) : [],
       })
     })
