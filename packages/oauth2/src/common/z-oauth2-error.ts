@@ -14,6 +14,7 @@ export enum Oauth2ErrorCodes {
   InvalidClient = 'invalid_client',
   UnauthorizedClient = 'unauthorized_client',
   UnsupportedGrantType = 'unsupported_grant_type',
+  UnsupportedResponseType = 'unsupported_response_type',
   InvalidScope = 'invalid_scope',
 
   // DPoP

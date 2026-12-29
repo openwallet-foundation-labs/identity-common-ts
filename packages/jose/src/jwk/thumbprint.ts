@@ -36,11 +36,18 @@ export const zJwkThumbprintComponents = z
       kty: z.literal('oct'),
       k: zNonEmptyString,
     }),
+    // RFC 9964 Section 6
+    z.object({
+      kty: z.literal('AKP'),
+      alg: zNonEmptyString,
+      pub: zNonEmptyString,
+    }),
   ])
   .transform((jwk) => {
     if (jwk.kty === 'EC') return { crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y }
     if (jwk.kty === 'OKP') return { crv: jwk.crv, kty: jwk.kty, x: jwk.x }
     if (jwk.kty === 'RSA') return { e: jwk.e, kty: jwk.kty, n: jwk.n }
+    if (jwk.kty === 'AKP') return { alg: jwk.alg, kty: jwk.kty, pub: jwk.pub }
     return { k: jwk.k, kty: jwk.kty }
   })
 
