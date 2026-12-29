@@ -97,6 +97,21 @@ describe('validateHaipIssuerMetadata', () => {
     expect(issuePaths({}, server)).toEqual([`authorizationServers.0.${member}`])
   })
 
+  test.each([
+    ['dpop_signing_alg_values_supported', []],
+    ['code_challenge_methods_supported', ['plain']],
+    ['authorization_response_iss_parameter_supported', false],
+  ])('tells an absent %s from one with an invalid value', (member, invalid) => {
+    const codes = (value: unknown) =>
+      validateHaipIssuerMetadata({
+        credentialIssuer,
+        authorizationServers: [{ ...authorizationServer, [member]: value }],
+      }).issues.map(({ code }) => code)
+
+    expect(codes(undefined)).toEqual(['missing_value'])
+    expect(codes(invalid)).toEqual(['invalid_value'])
+  })
+
   test('does not require PAR and iss without an authorization endpoint', () => {
     expect(
       issuePaths(

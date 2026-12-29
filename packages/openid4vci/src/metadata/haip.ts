@@ -96,11 +96,10 @@ function validateAuthorizationServer(
 
   if (!metadata.dpop_signing_alg_values_supported?.length) {
     issues.add({
-      code: 'missing_value',
+      ...missingOrInvalid(metadata.dpop_signing_alg_values_supported, 'array'),
       path: [...path, 'dpop_signing_alg_values_supported'],
       message: `The authorization server must support DPoP and list its 'dpop_signing_alg_values_supported'`,
       requirement: 'HAIP 1.0 Section 4',
-      context: { expected: 'array' },
     })
   }
 
@@ -124,11 +123,10 @@ function validateAuthorizationServer(
 
   if (!metadata.code_challenge_methods_supported?.includes('S256')) {
     issues.add({
-      code: 'invalid_value',
+      ...missingOrInvalid(metadata.code_challenge_methods_supported, 'array', ['S256']),
       path: [...path, 'code_challenge_methods_supported'],
       message: `The authorization server must support PKCE with 'S256'`,
       requirement: 'HAIP 1.0 Section 4',
-      context: { allowed: ['S256'] },
     })
   }
 
@@ -148,13 +146,19 @@ function validateAuthorizationServer(
   // RFC 9207 Section 3: `false` if omitted
   if (!metadata.authorization_response_iss_parameter_supported) {
     issues.add({
-      code: 'invalid_value',
+      ...missingOrInvalid(metadata.authorization_response_iss_parameter_supported, 'boolean', [true]),
       path: [...path, 'authorization_response_iss_parameter_supported'],
       message: `The authorization server must return 'iss' in the authorization response`,
       requirement: 'HAIP 1.0 Section 4',
-      context: { allowed: [true] },
     })
   }
+}
+
+/** The code and context for a value that is either absent or not what HAIP requires */
+function missingOrInvalid(value: unknown, expected: string, allowed?: unknown[]) {
+  return value === undefined
+    ? ({ code: 'missing_value', context: { expected } } as const)
+    : ({ code: 'invalid_value', context: { allowed } } as const)
 }
 
 function validateIncludesEs256(algs: string[], path: (string | number)[], issues: HaipIssues) {
