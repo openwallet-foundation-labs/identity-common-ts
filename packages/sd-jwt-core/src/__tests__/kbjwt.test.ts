@@ -203,17 +203,17 @@ describe('KB JWT', () => {
     expect(verifyJws.mock.calls[0][0]).toEqual({ method: 'custom', alg: 'EdDSA', kid: 'holder-key' })
   })
 
-  test('verify compares a cnf key of a type RFC 7638 has no thumbprint members for by all its members', async () => {
-    const akpJwk = { kty: 'AKP', alg: 'ML-DSA-44', pub: 'bWwtZHNhLXB1YmxpYy1rZXk' }
-    // The callbacks stand in for ML-DSA, which only the callback implements
-    const signJws: SignJwsCallback = () => ({ signature: 'c2lnbmF0dXJl', signerJwk: akpJwk })
-    const verifyJws: VerifyJwsCallback = () => ({ verified: true, signerJwk: akpJwk })
+  test('verify compares a cnf key of a type without thumbprint members by all its members', async () => {
+    const unknownJwk = { kty: 'example', x: 'eA' }
+    // The callbacks stand in for an algorithm that only the callback implements
+    const signJws: SignJwsCallback = () => ({ signature: 'c2lnbmF0dXJl', signerJwk: unknownJwk })
+    const verifyJws: VerifyJwsCallback = () => ({ verified: true, signerJwk: unknownJwk })
     const kbJwt = new KbJwt({ header: { typ: KB_JWT_TYP }, payload: kbPayload })
-    const decoded = KbJwt.fromKbEncode(await kbJwt.sign({ signJws, signer: { method: 'custom', alg: 'ML-DSA-44' } }))
+    const decoded = KbJwt.fromKbEncode(await kbJwt.sign({ signJws, signer: { method: 'custom', alg: 'example' } }))
     const verify = (jwk: Jwk) => decoded.verifyKb({ verifyJws, cnf: { jwk }, nonce: 'nonce' })
 
-    await expect(verify(akpJwk)).resolves.toHaveProperty('payload')
-    await expect(verify({ ...akpJwk, pub: 'b3RoZXIta2V5' })).rejects.toThrow(validationIssue([], 'invalid_signature'))
+    await expect(verify(unknownJwk)).resolves.toHaveProperty('payload')
+    await expect(verify({ ...unknownJwk, x: 'eQ' })).rejects.toThrow(validationIssue([], 'invalid_signature'))
   })
 
   test('verify fails with a different nonce', async () => {
