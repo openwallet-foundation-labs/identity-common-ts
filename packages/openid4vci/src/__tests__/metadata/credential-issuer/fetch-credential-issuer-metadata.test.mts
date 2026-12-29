@@ -78,11 +78,6 @@ describe('fetchCredentialIssuerMetadata', () => {
     test.each([
       ['a 403', () => new HttpResponse(null, { status: 403 })],
       ['an HTML page', () => HttpResponse.html('<html></html>')],
-      ['invalid metadata', () => HttpResponse.json({})],
-      [
-        'the metadata of another issuer',
-        () => HttpResponse.json({ ...credentialIssuerMetadata, credential_issuer: 'https://issuer.example' }),
-      ],
     ])('tries the well-known url without the trailing slash when the first one returns %s', async (_, respond) => {
       const requestedUrls: string[] = []
       server.resetHandlers(
@@ -98,6 +93,28 @@ describe('fetchCredentialIssuerMetadata', () => {
 
       expect(result?.credentialIssuerMetadata.credential_issuer).toEqual(issuerWithSlash)
       expect(requestedUrls).toEqual([urlWithSlash, urlWithoutSlash])
+    })
+
+    test.each([
+      ['invalid metadata', () => HttpResponse.json({}), `Validation of metadata from '${urlWithSlash}' failed`],
+      [
+        'the metadata of another issuer',
+        () => HttpResponse.json({ ...credentialIssuerMetadata, credential_issuer: 'https://issuer.example' }),
+        `metadata at '${urlWithSlash}' does not match`,
+      ],
+    ])('throws when the well-known url with the trailing slash returns %s', async (_, respond, message) => {
+      const requestedUrls: string[] = []
+      server.resetHandlers(
+        http.get('https://issuer.example/*', ({ request }) => {
+          requestedUrls.push(request.url)
+          return request.url === urlWithSlash
+            ? respond()
+            : HttpResponse.json({ ...credentialIssuerMetadata, credential_issuer: issuerWithSlash })
+        })
+      )
+
+      await expect(fetchCredentialIssuerMetadata(issuerWithSlash, { callbacks: { fetch } })).rejects.toThrow(message)
+      expect(requestedUrls).toEqual([urlWithSlash])
     })
 
     test.each([404, 500])('throws the first error when the other urls return a %s', async (status) => {
