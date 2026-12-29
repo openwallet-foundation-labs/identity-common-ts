@@ -1,15 +1,9 @@
+import { prefixIssuePaths } from '@owf/identity-common'
 import type { AnyCborStructure, EncodedStructureType } from '../cbor'
 import { cborDecode, describeCborValue } from '../cbor'
 import { Tag } from '../cbor/cbor-x'
 import type { AnyCwtPayload, CwtPayload } from './claims/cwt-payload'
-import {
-  CoseInvalidSignatureError,
-  CosePayloadInvalidStructureError,
-  CwtDetachedPayloadError,
-  CwtMissingVerifyContextError,
-  CwtNotSignedError,
-  CwtPayloadDecodeError,
-} from './error'
+import { CoseError } from './error'
 import {
   type ProtectedHeaderOptions,
   ProtectedHeaders,
@@ -259,9 +253,10 @@ export class Cwt<
     ) as UnprotectedHeadersStructure
 
     if (options.signature && options.tag) {
-      throw new CosePayloadInvalidStructureError(
-        'A CWT carries either a COSE_Sign1 signature or a COSE_Mac0 authentication tag, not both'
-      )
+      throw new CoseError('A CWT carries either a COSE_Sign1 signature or a COSE_Mac0 authentication tag, not both', {
+        code: 'invalid_argument',
+        context: { argument: 'tag' },
+      })
     }
 
     this.signature = options.signature
@@ -279,13 +274,13 @@ export class Cwt<
   /**
    * Decodes a CWT from a tagged COSE_Sign1 (tag 18) or COSE_Mac0 (tag 17) token.
    *
-   * @throws CborDecodeError if the token is not valid CBOR.
-   * @throws CosePayloadInvalidStructureError if the token is valid CBOR but not a COSE_Sign1/COSE_Mac0.
-   * @throws CwtDetachedPayloadError if the token carries a detached (null) payload.
-   * @throws CwtPayloadDecodeError if the payload is not a valid claims set for this CWT type. The
-   *   underlying error is available on the `cause` property.
-   * @throws CoseValidationError if a header map is not valid for this CWT
-   *   type's header structures.
+   * @throws CoseError with an `invalid_format` issue if the token is not CBOR, or not a COSE_Sign1 or
+   *   COSE_Mac0.
+   * @throws CoseError with a `unsupported` issue at `payload` if the token carries a detached (null) payload.
+   * @throws CoseError with the issues of the payload below `payload` if it is not a valid claims set for
+   *   this CWT type, or `invalid_format` at `payload` if it is not CBOR.
+   * @throws CoseError with an issue for each way a header map is not valid for this CWT type's header
+   *   structures.
    */
   public static fromToken<T extends AnyCwt>(
     this: CwtStaticThis<T>,
@@ -296,8 +291,9 @@ export class Cwt<
 
     const payloadBytes = coseStructure.payload
     if (!payloadBytes) {
-      throw new CwtDetachedPayloadError(
-        'Cwt does not contain a payload, a detached payload is not supported for a CWT as the claims set cannot be decoded'
+      throw new CoseError(
+        'Cwt does not contain a payload, a detached payload is not supported for a CWT as the claims set cannot be decoded',
+        { code: 'unsupported', path: ['payload'] }
       )
     }
 
@@ -305,10 +301,18 @@ export class Cwt<
     try {
       payload = decodeStructure(structures.payload, cborDecode(payloadBytes))
     } catch (error) {
-      throw new CwtPayloadDecodeError(
-        `Unable to decode CWT payload: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error }
-      )
+      // The message lists the issues, so the message of the payload error would repeat them
+      throw error instanceof CoseError
+        ? new CoseError('Unable to decode CWT payload', {
+            issues: prefixIssuePaths('payload', error.issues),
+            cause: error,
+          })
+        : new CoseError(`Unable to decode CWT payload: ${error instanceof Error ? error.message : String(error)}`, {
+            code: 'invalid_format',
+            path: ['payload'],
+            context: { format: 'cbor' },
+            cause: error,
+          })
     }
 
     // The COSE structure only knows the base header classes, so the maps are re-read through this
@@ -340,8 +344,8 @@ export class Cwt<
   /**
    * Decodes the COSE structure wrapping the CWT claims set.
    *
-   * @throws CborDecodeError if the token is not valid CBOR.
-   * @throws CosePayloadInvalidStructureError if the token is valid CBOR but not a COSE_Sign1/COSE_Mac0.
+   * @throws CoseError with an `invalid_format` issue if the token is not CBOR, or not a COSE_Sign1 or
+   *   COSE_Mac0.
    */
   public static decodeCoseStructure(token: Uint8Array): Sign1 | Mac0 {
     const decoded = cborDecode<unknown>(token)
@@ -353,9 +357,10 @@ export class Cwt<
       const cwtTagHint =
         decoded instanceof Tag && decoded.tag === CWT_TAG ? ' (the CWT tag, which must be unwrapped first)' : ''
 
-      throw new CosePayloadInvalidStructureError(
+      throw new CoseError(
         `Expected a tagged COSE_Sign1 (tag ${Sign1.tag}) or COSE_Mac0 (tag ${Mac0.tag}) structure, but decoded ${describeCborValue(decoded)}${cwtTagHint}. ` +
-          'An untagged COSE structure is not supported; decode it with Sign1.decode or Mac0.decode instead.'
+          'An untagged COSE structure is not supported; decode it with Sign1.decode or Mac0.decode instead.',
+        { code: 'invalid_format', context: { format: 'COSE_Sign1 or COSE_Mac0' } }
       )
     }
 
@@ -469,8 +474,7 @@ export class Cwt<
    * and is what a verifier wants: the claims of a token whose issuer has not been established mean
    * nothing.
    *
-   * @throws CwtClaimVerificationError if a required claim is missing, a claim does not match what
-   *   was expected, or the token is outside its validity window.
+   * @throws CoseError with an issue for each claim that does not verify, see `CwtPayload.verifyClaims`.
    */
   public verifyClaims(options: CwtClaimsOptionsFor<Payload>): void {
     this.payload.verifyClaims(options)
@@ -484,10 +488,10 @@ export class Cwt<
    * {@link tag}, and the matching entry of `ctx` is used, so a caller does not have to know which
    * of the two structures a token turned out to be.
    *
-   * @throws CwtNotSignedError if the CWT carries neither, and so has nothing to verify.
-   * @throws CwtMissingVerifyContextError if `ctx` has no entry for the structure this CWT is.
-   * @throws CoseInvalidSignatureError if the signature or authentication tag does not verify.
-   * @throws CwtClaimVerificationError if the claims do not, see {@link verifyClaims}.
+   * @throws CoseError with a `missing_value` issue if the CWT carries neither, and so has nothing to verify.
+   * @throws CoseError with an `invalid_argument` issue if `ctx` has no entry for the structure this CWT is.
+   * @throws CoseError with an `invalid_signature` issue at `signature` or `tag` if it does not verify.
+   * @throws CoseError if the claims do not, see {@link verifyClaims}.
    */
   public async verify(
     { key, externalAad, ...claimsOptions }: CwtVerifyOptions<Payload>,
@@ -495,30 +499,40 @@ export class Cwt<
   ): Promise<void> {
     if (this.tag !== undefined) {
       if (!ctx.mac0) {
-        throw new CwtMissingVerifyContextError(
-          'The CWT carries a COSE_Mac0 authentication tag, but no `mac0` verification context was provided'
+        throw new CoseError(
+          'The CWT carries a COSE_Mac0 authentication tag, but no `mac0` verification context was provided',
+          { code: 'invalid_argument', context: { argument: 'ctx.mac0' } }
         )
       }
 
       if (!(await this.verifyAuthenticationCode({ key, externalAad }, ctx.mac0))) {
-        throw new CoseInvalidSignatureError(
-          'The authentication tag of the CWT could not be verified with the provided key'
-        )
+        throw new CoseError('The authentication tag of the CWT could not be verified with the provided key', {
+          code: 'invalid_signature',
+          path: ['tag'],
+        })
       }
     } else if (this.signature !== undefined) {
       if (!ctx.sign1) {
-        throw new CwtMissingVerifyContextError(
-          'The CWT carries a COSE_Sign1 signature, but no `sign1` verification context was provided'
+        throw new CoseError(
+          'The CWT carries a COSE_Sign1 signature, but no `sign1` verification context was provided',
+          {
+            code: 'invalid_argument',
+            context: { argument: 'ctx.sign1' },
+          }
         )
       }
 
       if (!(await this.verifySignature({ key, externalAad }, ctx.sign1))) {
-        throw new CoseInvalidSignatureError('The signature of the CWT could not be verified with the provided key')
+        throw new CoseError('The signature of the CWT could not be verified with the provided key', {
+          code: 'invalid_signature',
+          path: ['signature'],
+        })
       }
     } else {
-      throw new CwtNotSignedError(
+      throw new CoseError(
         'The CWT carries neither a signature nor an authentication tag, so there is nothing to verify. ' +
-          'Decode a signed or authenticated token with `fromToken` to verify it.'
+          'Decode a signed or authenticated token with `fromToken` to verify it.',
+        { code: 'missing_value', context: { expected: 'a signature or an authentication tag' } }
       )
     }
 

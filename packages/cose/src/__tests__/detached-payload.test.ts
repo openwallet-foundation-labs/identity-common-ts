@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { CoseKey, KeyType, Mac0, MacAlgorithm, Sign1, SignatureAlgorithm } from '../../src'
-import { mac0Context, sign1Context } from './context'
+import { coseIssue, mac0Context, sign1Context } from './context'
+
+const detachedPayloadArgument = coseIssue([], 'invalid_argument', { argument: 'detachedPayload' })
 
 const key = CoseKey.fromJwk({
   kty: 'EC',
@@ -56,14 +58,12 @@ describe('Sign1 - detached payload', () => {
 
     test('throws when Sign1 has an embedded payload and detachedPayload is also passed', () => {
       const sign1 = Sign1.create({ payload })
-      expect(() => sign1.toBeSigned({ detachedPayload })).toThrow(
-        'Cannot provide detachedPayload when the Sign1 already contains an embedded payload'
-      )
+      expect(() => sign1.toBeSigned({ detachedPayload })).toThrow(detachedPayloadArgument)
     })
 
     test('throws when payload is null and no detachedPayload is passed', () => {
       const sign1 = Sign1.create({ payload: null })
-      expect(() => sign1.toBeSigned()).toThrow()
+      expect(() => sign1.toBeSigned()).toThrow(detachedPayloadArgument)
     })
   })
 
@@ -85,12 +85,14 @@ describe('Sign1 - detached payload', () => {
       const sign1 = Sign1.create({ payload })
       await expect(
         sign1.sign({ signingKey: key, algorithm: SignatureAlgorithm.ES256, detachedPayload }, sign1Context)
-      ).rejects.toThrow('Cannot provide detachedPayload when the Sign1 already contains an embedded payload')
+      ).rejects.toThrow(detachedPayloadArgument)
     })
 
     test('throws when payload is null and no detachedPayload is passed to sign()', async () => {
       const sign1 = Sign1.create({ payload: null })
-      await expect(sign1.sign({ signingKey: key, algorithm: SignatureAlgorithm.ES256 }, sign1Context)).rejects.toThrow()
+      await expect(sign1.sign({ signingKey: key, algorithm: SignatureAlgorithm.ES256 }, sign1Context)).rejects.toThrow(
+        detachedPayloadArgument
+      )
     })
   })
 
@@ -126,7 +128,7 @@ describe('Sign1 - detached payload', () => {
       await sign1.sign({ signingKey: key, algorithm: SignatureAlgorithm.ES256 }, sign1Context)
 
       await expect(sign1.verifySignature({ key, detachedPayload }, sign1Context)).rejects.toThrow(
-        'Cannot provide detachedPayload when the Sign1 already contains an embedded payload'
+        detachedPayloadArgument
       )
     })
   })
@@ -176,14 +178,12 @@ describe('Mac0 - detached payload', () => {
 
     test('throws when Mac0 has an embedded payload and detachedPayload is also passed', () => {
       const mac0 = Mac0.create({ payload })
-      expect(() => mac0.toBeAuthenticated({ detachedPayload })).toThrow(
-        'Cannot provide detachedPayload when the Mac0 already contains an embedded payload'
-      )
+      expect(() => mac0.toBeAuthenticated({ detachedPayload })).toThrow(detachedPayloadArgument)
     })
 
     test('throws when payload is null and no detachedPayload is passed', () => {
       const mac0 = Mac0.create({ payload: null })
-      expect(() => mac0.toBeAuthenticated()).toThrow()
+      expect(() => mac0.toBeAuthenticated()).toThrow(detachedPayloadArgument)
     })
   })
 
@@ -204,13 +204,13 @@ describe('Mac0 - detached payload', () => {
     test('throws when Mac0 has embedded payload and detachedPayload is also passed to authenticate()', async () => {
       const mac0 = Mac0.create({ payload })
       await expect(mac0.authenticate({ key: macKey, detachedPayload }, mac0Context)).rejects.toThrow(
-        'Cannot provide detachedPayload when the Mac0 already contains an embedded payload'
+        detachedPayloadArgument
       )
     })
 
     test('throws when payload is null and no detachedPayload is passed to authenticate()', async () => {
       const mac0 = Mac0.create({ payload: null })
-      await expect(mac0.authenticate({ key: macKey }, mac0Context)).rejects.toThrow()
+      await expect(mac0.authenticate({ key: macKey }, mac0Context)).rejects.toThrow(detachedPayloadArgument)
     })
   })
 })

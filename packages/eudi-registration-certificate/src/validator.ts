@@ -6,6 +6,7 @@
  * @see https://www.etsi.org/deliver/etsi_ts/119400_119499/119475/01.02.01_60/ts_119475v010201p.pdf
  */
 
+import { CoseError } from '@owf/cose'
 import type { JadesValidationCode } from '@owf/eudi-jades'
 import {
   type CommonValidationCode,
@@ -133,8 +134,8 @@ export function asValidationError(
   message: string,
   { path = [], ...issue }: Omit<RegistrationCertificateValidationIssueInput, 'message'>
 ): RegistrationCertificateValidationError {
-  // The error of `@owf/jose` says what failed with the codes of its issues
-  if (error instanceof ValidationError || error instanceof JoseError) {
+  // The errors of `@owf/jose` and `@owf/cose` say what failed with the codes of their issues
+  if (error instanceof ValidationError || error instanceof JoseError || error instanceof CoseError) {
     const issues = path.reduceRight((prefixed, segment) => prefixIssuePaths(segment, prefixed), error.issues)
     return new RegistrationCertificateValidationError(message, {
       issues: issues as RegistrationCertificateValidationIssue[],

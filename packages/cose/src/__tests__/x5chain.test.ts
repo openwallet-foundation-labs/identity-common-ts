@@ -1,7 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { describe, expect, test } from 'vitest'
 import {
-  CoseX5ChainNotBoundError,
   getIntegrityProtectedX5Chain,
   ProtectedHeaders,
   RegisteredCwtHeaderClaimKey,
@@ -10,6 +9,9 @@ import {
   UnprotectedHeaders,
   type X5ChainContext,
 } from '../../src'
+import { coseIssue } from './context'
+
+const x5tPath = ['protectedHeaders', RegisteredCwtHeaderClaimKey.X5T]
 
 const ctx: X5ChainContext = { digest: ({ bytes }) => sha256(bytes) }
 
@@ -79,15 +81,15 @@ describe('getIntegrityProtectedX5Chain', () => {
   })
 
   test('rejects an unprotected x5chain without a protected x5t', async () => {
-    await expect(getIntegrityProtectedX5Chain(sign1({ unprotectedX5Chain: [certificate] }), ctx)).rejects.toThrow(
-      CoseX5ChainNotBoundError
+    await expect(getIntegrityProtectedX5Chain(sign1({ unprotectedX5Chain: [certificate] }), ctx)).rejects.toEqual(
+      coseIssue(x5tPath, 'missing_value')
     )
   })
 
   test('rejects an unprotected x5chain with a malformed x5t', async () => {
     await expect(
       getIntegrityProtectedX5Chain(sign1({ unprotectedX5Chain: [certificate], x5t: [-16] }), ctx)
-    ).rejects.toThrow(CoseX5ChainNotBoundError)
+    ).rejects.toEqual(coseIssue(x5tPath, 'invalid_type'))
   })
 
   test('rejects an unprotected x5chain with the x5t of another certificate', async () => {
@@ -96,13 +98,13 @@ describe('getIntegrityProtectedX5Chain', () => {
         sign1({ unprotectedX5Chain: [certificate], x5t: [-16, sha256(otherCertificate)] }),
         ctx
       )
-    ).rejects.toThrow(CoseX5ChainNotBoundError)
+    ).rejects.toEqual(coseIssue(x5tPath, 'invalid_value'))
   })
 
   test('rejects an unprotected x5chain with an x5t with an unsupported hash algorithm', async () => {
     // SHA-512 (-44), registered for COSE_CertHash but not supported here.
     await expect(
       getIntegrityProtectedX5Chain(sign1({ unprotectedX5Chain: [certificate], x5t: [-44, sha256(certificate)] }), ctx)
-    ).rejects.toThrow(CoseX5ChainNotBoundError)
+    ).rejects.toEqual(coseIssue(x5tPath, 'unsupported'))
   })
 })

@@ -1,7 +1,8 @@
 import { compareBytes, hex } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { cborDecode, cborEncode, DataItem, describeCborValue } from '../cbor'
+import { CborStructure, cborDecode, cborEncode, DataItem, describeCborValue } from '../cbor'
 import { Tag } from '../cbor/cbor-x'
+import { coseIssue } from './context'
 
 describe('cbor', () => {
   it('should properly decode a nested map and unwrap a data item', () => {
@@ -104,5 +105,28 @@ describe('describeCborValue', () => {
 
   it('should describe a decoded value, so a caller can tell what their input was', () => {
     expect(describeCborValue(cborDecode(cborEncode(new Map([['a', 1]]))))).toBe('an untagged map with 1 entry')
+  })
+})
+
+describe('cbor errors', () => {
+  it('rejects bytes that are not cbor as invalid_format', () => {
+    expect(() => cborDecode(new Uint8Array([0x0f, 0x74, 0xa1]))).toThrow(
+      coseIssue([], 'invalid_format', { format: 'cbor' })
+    )
+  })
+
+  it('rejects a value cbor cannot encode as invalid_argument', () => {
+    expect(() => cborEncode(() => 1)).toThrow(coseIssue([], 'invalid_argument'))
+  })
+
+  it('rejects a data item without data or buffer as invalid_argument', () => {
+    expect(() => new DataItem({} as { data: unknown })).toThrow(
+      coseIssue([], 'invalid_argument', { argument: 'options' })
+    )
+  })
+
+  it('rejects a structure without an encoding schema as invalid_argument', () => {
+    expect(() => new CborStructure(new Map()).encodedStructure).toThrow(coseIssue([], 'invalid_argument'))
+    expect(() => CborStructure.fromEncodedStructure(new Map())).toThrow(coseIssue([], 'invalid_argument'))
   })
 })

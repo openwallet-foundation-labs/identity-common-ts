@@ -1,9 +1,8 @@
 import {
   type AnyCwt,
+  CoseError,
   Cwt,
-  CwtDetachedPayloadError,
   type CwtOptions,
-  CwtPayloadDecodeError,
   type CwtStaticThis,
   type CwtStructures,
   type CwtVerifyContext,
@@ -128,15 +127,19 @@ export class StatusListCwt extends Cwt<StatusListCwtPayload, StatusListCwtProtec
         protectedHeaders: StatusListCwtProtectedHeaders,
       } as unknown as CwtStructures<T>) as T
     } catch (error) {
-      if (error instanceof CwtDetachedPayloadError) {
+      // `@owf/cose` reports a detached payload as `unsupported` at `payload`, and a payload that does not decode
+      // with its issues below `payload`
+      const payloadIssue =
+        error instanceof CoseError ? error.issues.find(({ path }) => path[0] === 'payload') : undefined
+      if (payloadIssue?.code === 'unsupported' && payloadIssue.path.length === 1) {
         throw new StatusListError(
           'Cwt does not contain payload, detached payload is not supported for status list CWT',
           { cause: error }
         )
       }
 
-      if (error instanceof CwtPayloadDecodeError) {
-        const cause = error.cause
+      if (payloadIssue) {
+        const cause = (error as CoseError).cause
         throw new StatusListError(
           `Unable to decode status list CWT payload: ${cause instanceof Error ? cause.message : String(cause)}`,
           { cause: error }
@@ -156,7 +159,7 @@ export class StatusListCwt extends Cwt<StatusListCwtPayload, StatusListCwtProtec
    * list reference wants, and the only form in which the claims mean anything, since they are only
    * the issuer's if the token verifies.
    *
-   * @throws CoseInvalidSignatureError if the signature or authentication tag does not verify.
+   * @throws CoseError with an `invalid_signature` issue if the signature or authentication tag does not verify.
    * @throws StatusListError if the claims do not.
    * @throws StatusListValidationError if the status list cannot be decompressed or inflates to more than
    *   `maxDecompressedBytes`, 16 MiB by default, or the status at `idx` is not Valid.

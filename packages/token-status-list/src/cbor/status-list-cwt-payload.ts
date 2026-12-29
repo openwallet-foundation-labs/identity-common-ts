@@ -1,6 +1,6 @@
 import {
+  CoseError,
   type CreateCwtPayloadOptions,
-  CwtClaimVerificationError,
   CwtPayload,
   cwtPayloadClaimsFromOptions,
   extendCwtPayloadClaims,
@@ -141,7 +141,7 @@ export class StatusListCwtPayload extends CwtPayload<StatusListCwtPayloadDecoded
         keyLabels: StatusListCwtClaimKey,
       })
     } catch (error) {
-      if (error instanceof CwtClaimVerificationError) {
+      if (error instanceof CoseError) {
         throw new StatusListError(`Status list token claim verification failed. ${error.message}`, { cause: error })
       }
 

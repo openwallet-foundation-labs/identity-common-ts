@@ -1,5 +1,4 @@
 import {
-  CosePayloadMustBeDefinedError,
   cborDecode,
   DataItem,
   Sign1,
@@ -17,7 +16,7 @@ import {
   type VerificationAssessmentResult,
   type VerificationCallback,
 } from '../check-callback.js'
-import { IdentifierFoundInRevokedListError, StatusListEntryNotValidError } from '../errors.js'
+import { IdentifierFoundInRevokedListError, MdlParseError, StatusListEntryNotValidError } from '../errors.js'
 import { MobileSecurityObject, type MobileSecurityObjectEncodedStructure } from './mobile-security-object.js'
 import {
   type StatusVerificationOptions,
@@ -57,7 +56,7 @@ export class IssuerAuth extends Sign1 {
   // NOTE: currently lazy loaded and validated, but i think that's fine?
   public get mobileSecurityObject(): MobileSecurityObject {
     if (!this.payload) {
-      throw new CosePayloadMustBeDefinedError()
+      throw new MdlParseError('The issuerAuth has a detached payload, so it does not carry the mobile security object')
     }
 
     const mso = zUint8Array

@@ -1,11 +1,11 @@
-import { CoseInvalidSignatureError, RegisteredCwtClaimKey, SignatureAlgorithm } from '@owf/cose'
+import { RegisteredCwtClaimKey, SignatureAlgorithm } from '@owf/cose'
 import { describe, expect, test } from 'vitest'
 import { StatusListCwt } from '../../cbor/status-list-cwt'
 import { type CreateStatusListCwtPayloadOptions, StatusListCwtPayload } from '../../cbor/status-list-cwt-payload'
 import { StatusList } from '../../status-list'
 import { StatusListError } from '../../status-list-error'
 import { StatusType } from '../../types'
-import { otherSignKey, sign1Context, signKey, statusListIssue } from '../context'
+import { coseIssue, otherSignKey, sign1Context, signKey, statusListIssue } from '../context'
 
 const uri = 'https://example.com/statuslists/1'
 const now = new Date('2026-01-01T12:00:00.000Z')
@@ -102,7 +102,7 @@ describe('StatusListCwt.verify', () => {
     const cwt = StatusListCwt.fromToken(await token())
 
     await expect(cwt.verify({ key: otherSignKey, uri, now }, { sign1: sign1Context })).rejects.toThrow(
-      CoseInvalidSignatureError
+      coseIssue('invalid_signature', ['signature'])
     )
   })
 

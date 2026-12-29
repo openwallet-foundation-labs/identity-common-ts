@@ -3,17 +3,17 @@ import { base64url } from '@owf/identity-common'
 import { describe, expect, test, vi } from 'vitest'
 import {
   CoseError,
-  CoseInvalidAlgorithmError,
   CoseKey,
-  CoseValidationError,
   Curve,
   cborEncode,
+  EcKeyParameter,
   KeyType,
   RegisteredCwtHeaderClaimKey,
   Sign1,
   type Sign1Context,
   SignatureAlgorithm,
 } from '..'
+import { coseIssue } from './context'
 
 const curves = [
   {
@@ -106,8 +106,8 @@ describe('brainpool EC2 keys', () => {
 
     for (const other of others.filter((other) => other !== curve)) {
       const key = CoseKey.create({ keyType: KeyType.Ec, curve: other })
-      await expect(createSign1(algorithm, new Uint8Array(1)).verifySignature({ key }, { verify })).rejects.toThrow(
-        CoseInvalidAlgorithmError
+      await expect(createSign1(algorithm, new Uint8Array(1)).verifySignature({ key }, { verify })).rejects.toEqual(
+        coseIssue(['key', EcKeyParameter.Curve], 'invalid_value')
       )
     }
     expect(verify).not.toHaveBeenCalled()
@@ -121,8 +121,8 @@ describe('brainpool EC2 keys', () => {
       expect(await createSign1(algorithm, new Uint8Array(1)).verifySignature({ key }, { verify })).toBe(true)
     }
     for (const algorithm of [SignatureAlgorithm.ESP256, SignatureAlgorithm.ESP384, SignatureAlgorithm.ESP512]) {
-      await expect(createSign1(algorithm, new Uint8Array(1)).verifySignature({ key }, { verify })).rejects.toThrow(
-        CoseInvalidAlgorithmError
+      await expect(createSign1(algorithm, new Uint8Array(1)).verifySignature({ key }, { verify })).rejects.toEqual(
+        coseIssue(['key', EcKeyParameter.Curve], 'invalid_value')
       )
     }
   })
@@ -132,11 +132,12 @@ describe('brainpool EC2 keys', () => {
     const { key } = createKey(options)
     const coordinate = base64url.encode(new Uint8Array(options.size))
 
-    expect(() => key.jwk).toThrow(new CoseError(`Cose curve ${options.name} does not have a corresponding JWK crv`))
-    expect(() => createSign1(options.algorithm).jwaAlgorithm).toThrow(CoseInvalidAlgorithmError)
-    expect(() => CoseKey.fromJwk({ kty: 'EC', crv: options.crv, x: coordinate, y: coordinate })).toThrow(
-      CoseValidationError
+    expect(() => key.jwk).toThrow(`Cose curve ${options.name} does not have a corresponding JWK crv`)
+    expect(() => key.jwk).toThrow(coseIssue([], 'unsupported'))
+    expect(() => createSign1(options.algorithm).jwaAlgorithm).toThrow(
+      coseIssue(['protectedHeaders', RegisteredCwtHeaderClaimKey.Algorithm], 'unsupported')
     )
+    expect(() => CoseKey.fromJwk({ kty: 'EC', crv: options.crv, x: coordinate, y: coordinate })).toThrow(CoseError)
   })
 
   test('X448 converts to its JWK crv (RFC 8037 § 3.2)', () => {

@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { p256 } from '@noble/curves/nist.js'
 import { hmac } from '@noble/hashes/hmac.js'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { CoseKey, type Mac0Context, type Sign1Context } from '@owf/cose'
+import { CoseError, CoseKey, type CoseValidationIssue, type Mac0Context, type Sign1Context } from '@owf/cose'
 import { base64url, type Hasher } from '@owf/identity-common'
 import {
   JoseError,
@@ -43,6 +43,13 @@ export const claimIssue = (claim: string, code: JoseValidationIssue['code']) => 
 export const joseIssue = (code: JoseValidationIssue['code'], path: Array<string | number> = []) =>
   expect.objectContaining({
     name: JoseError.name,
+    issues: expect.arrayContaining([expect.objectContaining({ code, path })]),
+  })
+
+/** Matches a `CoseError` with an issue of `code` at `path`. */
+export const coseIssue = (code: CoseValidationIssue['code'], path: Array<string | number> = []) =>
+  expect.objectContaining({
+    name: CoseError.name,
     issues: expect.arrayContaining([expect.objectContaining({ code, path })]),
   })
 
