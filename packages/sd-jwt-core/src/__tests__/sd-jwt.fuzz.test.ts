@@ -9,7 +9,7 @@ describe('SD-JWT Fuzzing & Property-Based Testing', () => {
     'fuzz decodeSdJwt with arbitrary strings without uncaught crashes',
     async (arbitraryString) => {
       try {
-        await decodeSdJwt(arbitraryString, hasher)
+        await decodeSdJwt(arbitraryString, { hasher })
       } catch (_err) {
         // Parser errors on malformed input are expected
       }
@@ -19,7 +19,7 @@ describe('SD-JWT Fuzzing & Property-Based Testing', () => {
   test.prop([fc.uint8Array()])('fuzz decodeSdJwt with arbitrary byte buffers', async (bytes) => {
     try {
       const input = Buffer.from(bytes).toString('utf-8')
-      await decodeSdJwt(input, hasher)
+      await decodeSdJwt(input, { hasher })
     } catch (_err) {
       // Parser errors on malformed input are expected
     }

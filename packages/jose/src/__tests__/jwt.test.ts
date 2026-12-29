@@ -27,6 +27,21 @@ describe('decodeJwt', () => {
     expect(() => decodeJwt({ jwt, understoodCriticalParameters: ['b64'] })).toThrow(`sets 'b64' to false`)
   })
 
+  it('decodes a JWT with any critical header parameter, which verifying still rejects', async () => {
+    const { signJws, verifyJws, publicJwk } = await createEs256Context()
+    const { jwt } = await signJwt({
+      header: { crit: ['sigD'], sigD: { mId: 'urn:example' } },
+      payload: { iss: 'https://issuer.example' },
+      signer: { method: 'jwk', alg: 'ES256', publicJwk },
+      signJwsCallback: signJws,
+    })
+
+    expect(decodeJwt({ jwt, understoodCriticalParameters: 'any' }).header.crit).toEqual(['sigD'])
+    await expect(verifyJwt({ jwt, verifyJwsCallback: verifyJws })).rejects.toThrow(
+      `lists 'sigD', which is not understood`
+    )
+  })
+
   it('decodes only the header of a compact JWE', () => {
     const { header } = decodeJwtHeader({ jwt: 'eyJhbGciOiJFQ0RILUVTIiwiZW5jIjoiQTI1NkdDTSJ9..aXY.Y3Q.dGFn' })
 

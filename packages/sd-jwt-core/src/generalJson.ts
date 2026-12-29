@@ -1,6 +1,10 @@
+import { parseWithErrorHandling } from '@owf/identity-common'
+import { JoseValidationError, jwsHeaderFromSigner, signFlattenedJws } from '@owf/jose'
 import { splitSdJwt } from './decode'
-import { SD_SEPARATOR, type Signer } from './types'
-import { base64urlEncode, SdJwtError } from './utils'
+import type { JwtSigning } from './jwt'
+import { SD_SEPARATOR } from './types'
+import { SdJwtError } from './utils'
+import { zSdJwtHeader } from './z-sd-jwt'
 
 export type GeneralJsonData = {
   payload: string
@@ -143,13 +147,33 @@ export class GeneralJson {
     return data.join(SD_SEPARATOR)
   }
 
-  public async addSignature(protectedHeader: Record<string, unknown>, signer: Signer, kid?: string) {
-    const header = base64urlEncode(JSON.stringify(protectedHeader))
-    const signature = await signer(`${header}.${this.payload}`)
-    this.signatures.push({
-      protected: header,
-      signature,
-      kid,
+  /**
+   * Adds a signature over the payload. The header parameters that identify the signer are added to the
+   * protected header, as `SdJwtGeneralJsonInstance.issue` adds them, and `alg` is taken from the signer.
+   * The protected header is validated as the header of an issuer-signed JWT, and the payload is signed as it is
+   * serialized (RFC 7515 section 5.1).
+   */
+  public async addSignature({
+    protectedHeader,
+    signJws,
+    signer,
+    kid,
+  }: JwtSigning & { protectedHeader: Record<string, unknown>; kid?: string }) {
+    const header = parseWithErrorHandling(
+      zSdJwtHeader,
+      { ...jwsHeaderFromSigner(signer), ...protectedHeader, alg: signer.alg },
+      'Unable to add the signature, invalid protected header',
+      JoseValidationError
+    )
+
+    const { jws } = await signFlattenedJws({
+      protectedHeader: header,
+      payload: this.payload,
+      encodePayload: false,
+      signer,
+      signJwsCallback: signJws,
     })
+
+    this.signatures.push({ protected: jws.protected, signature: jws.signature, kid })
   }
 }

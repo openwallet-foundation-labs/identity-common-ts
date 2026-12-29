@@ -3,12 +3,12 @@ import { SdJwtInstance } from '@sd-jwt/core'
 import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
 
 ;(async () => {
-  const { signer, verifier } = await createSignerVerifier()
+  const { signJws, verifyJws } = await createSignerVerifier()
 
   // Create SdJwt instance for use
   const sdjwt = new SdJwtInstance({
-    signer,
-    verifier,
+    signJws,
+    verifyJws,
     signAlg: ES256.alg,
     hasher: digest,
     hashAlg: 'sha-256',

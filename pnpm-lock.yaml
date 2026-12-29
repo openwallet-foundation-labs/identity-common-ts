@@ -418,12 +418,21 @@ importers:
       '@owf/identity-common':
         specifier: workspace:^
         version: link:../identity-common
+      '@owf/jose':
+        specifier: workspace:^
+        version: link:../jose
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
 
   packages/sd-jwt-vc:
     dependencies:
       '@owf/identity-common':
         specifier: workspace:^
         version: link:../identity-common
+      '@owf/jose':
+        specifier: workspace:^
+        version: link:../jose
       '@owf/token-status-list':
         specifier: workspace:^
         version: link:../token-status-list
