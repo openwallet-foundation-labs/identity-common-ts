@@ -12,7 +12,7 @@ import { z } from 'zod'
 import { HpkeSuiteId, type MdocContext } from './context'
 import {
   DeviceRequest,
-  type DeviceRequestInfo,
+  DeviceRequestInfo,
   type DeviceRequestInfoOptions,
   DeviceResponse,
   type DeviceResponseDocumentOptions,
@@ -34,8 +34,9 @@ import {
   ItemsRequest,
   MissingOriginError,
   ReaderAuth,
+  ReaderAuthAll,
   ReaderAuthentication,
-  type ReaderAuthVerificationResult,
+  ReaderAuthenticationAll,
   SessionTranscript,
   SignatureAlgorithmDoesNotMatchSigningKeyAlgorithmError,
   type StatusVerificationOptions,
@@ -43,6 +44,7 @@ import {
 } from './mdoc'
 import { verifyAgeOverRequestLimit } from './utils/ageOver'
 import type { DeviceRequestMatchOptions } from './utils/matchDeviceRequest'
+import { type DocRequestReaderAuthVerificationResult, verifyDeviceRequestReaderAuth } from './utils/readerAuth'
 import { verifyVersion } from './utils/version'
 import { x5chainHeaderValue, x5tHeaderValue } from './utils/x5chain'
 
@@ -94,14 +96,15 @@ export type IsoMdocDcApiParsedDocRequest = {
   docType: string
   namespaces: Map<string, Map<string, boolean>>
   /**
-   * Whether the doc request carries reader auth, which is optional in Annex C. This does not say
-   * whether reader auth is valid: an invalid signature or an untrusted certificate chain surfaces
-   * through the verification callback.
+   * Whether the doc request carries its own reader auth, which is optional in Annex C. The
+   * `readerAuthAll` of the device request, which covers every doc request, does not count. This does
+   * not say whether reader auth is valid: an invalid signature or an untrusted certificate chain
+   * surfaces through the verification callback.
    */
   hasReaderAuth: boolean
   /** The certificate chain of the reader auth as the reader sent it, whether or not it is trusted */
   readerCertificateChain?: Array<Uint8Array>
-} & ReaderAuthVerificationResult
+} & DocRequestReaderAuthVerificationResult
 
 export type IsoMdocDcApiParsedRequest = {
   origin: string
@@ -110,6 +113,22 @@ export type IsoMdocDcApiParsedRequest = {
   encryptionInfoBase64Url: string
   sessionTranscript: SessionTranscript
   docRequests: Array<IsoMdocDcApiParsedDocRequest>
+}
+
+/**
+ * How to sign a request for {@link IsoMdocDcApi.createRequest}.
+ */
+export type IsoMdocDcApiReaderAuthOptions = {
+  signingKey: CoseKey
+  algorithm: SignatureAlgorithm
+  certificateChain: Array<Uint8Array>
+  /** The same for every signature of a request, as they all sign its session transcript */
+  origin: string
+  /**
+   * Add a SHA-256 `x5t` of the leaf certificate to the protected header, as the second edition of
+   * ISO/IEC 18013-5 recommends. Off by default, as the first edition has nothing but `alg` there.
+   */
+  includeX5t?: boolean
 }
 
 export type IsoMdocDcApiCreatedRequest = {
@@ -130,9 +149,10 @@ export class IsoMdocDcApi {
   /**
    * Build an Annex C request (verifier side).
    *
-   * When `readerAuth` is provided each doc request is signed over a `ReaderAuthentication`
-   * structure that binds the session transcript, and therefore a single `origin` — a signed request
-   * can only be used against the origin it was created for.
+   * When `readerAuth` is provided each doc request is signed over a `ReaderAuthentication` structure,
+   * and with `readerAuthAll` the whole request is signed over a `ReaderAuthenticationAll` structure
+   * (ISO/IEC 18013-5 second edition 12.5). Both bind the session transcript, and therefore a single
+   * `origin` — a signed request can only be used against the origin it was created for.
    */
   public static async createRequest(
     options: {
@@ -147,7 +167,7 @@ export class IsoMdocDcApi {
       }>
       /**
        * The use cases of the device request (ISO/IEC TS 23220-4 7.2.1.3.4): which doc requests answer
-       * what. `version` then defaults to `'1.1'`. Reader auth covers each doc request, not this.
+       * what. `version` then defaults to `'1.1'`. Signed by `readerAuthAll`, but not by `readerAuth`.
        */
       deviceRequestInfo?: DeviceRequestInfo | DeviceRequestInfoOptions
       /**
@@ -159,17 +179,16 @@ export class IsoMdocDcApi {
        */
       nonce?: Uint8Array
       version?: string
-      readerAuth?: {
-        signingKey: CoseKey
-        algorithm: SignatureAlgorithm
-        certificateChain: Array<Uint8Array>
-        origin: string
-        /**
-         * Add a SHA-256 `x5t` of the leaf certificate to the protected header, as the second edition of
-         * ISO/IEC 18013-5 recommends. Off by default, as the first edition has nothing but `alg` there.
-         */
-        includeX5t?: boolean
-      }
+      /** Signs each doc request on its own */
+      readerAuth?: IsoMdocDcApiReaderAuthOptions
+      /**
+       * Signs the doc requests and the `deviceRequestInfo` together (ISO/IEC 18013-5 second edition 12.5), once per
+       * entry, e.g. with a certificate per trust framework. `version` then defaults to `'1.1'`.
+       *
+       * The DC API doesn't tell whether the wallet supports it, and a wallet that doesn't ignores it. Pass `readerAuth`
+       * as well to authenticate to such a wallet.
+       */
+      readerAuthAll?: Array<IsoMdocDcApiReaderAuthOptions>
     },
     ctx: Pick<MdocContext, 'crypto' | 'cose'>
   ): Promise<IsoMdocDcApiCreatedRequest> {
@@ -178,13 +197,20 @@ export class IsoMdocDcApi {
       throw new InvalidEncryptionInfoError(`Nonce must be at least ${minimumNonceLength} bytes`)
     }
     assertP256PublicKey(options.recipientPublicKey)
-    if (options.readerAuth) {
-      assertSerializedOrigin(options.readerAuth.origin)
+    if (options.readerAuthAll?.length === 0) {
+      throw new InvalidDcApiRequestError('readerAuthAll must have at least one signer')
+    }
 
-      const { signingKey, algorithm } = options.readerAuth
-      if (signingKey.algorithm && signingKey.algorithm !== algorithm) {
+    const signers = [...(options.readerAuth ? [options.readerAuth] : []), ...(options.readerAuthAll ?? [])]
+    const origin = signers[0]?.origin
+    for (const signer of signers) {
+      assertSerializedOrigin(signer.origin)
+      if (signer.origin !== origin) {
+        throw new InvalidOriginError('readerAuth and readerAuthAll must sign for the same origin')
+      }
+      if (signer.signingKey.algorithm && signer.signingKey.algorithm !== signer.algorithm) {
         throw new SignatureAlgorithmDoesNotMatchSigningKeyAlgorithmError(
-          `Signing key algorithm '${signingKey.algorithm}' does not match the supplied algorithm '${algorithm}'`
+          `Signing key algorithm '${signer.signingKey.algorithm}' does not match the supplied algorithm '${signer.algorithm}'`
         )
       }
     }
@@ -196,52 +222,44 @@ export class IsoMdocDcApi {
 
     // The transcript only depends on the encryption info and the origin, so it can be computed
     // before the doc requests are signed.
-    const sessionTranscript = options.readerAuth
-      ? await SessionTranscript.forIsoMdocDcApi({ encryptionInfoBase64Url, origin: options.readerAuth.origin }, ctx)
-      : undefined
+    const sessionTranscript =
+      origin !== undefined
+        ? await SessionTranscript.forIsoMdocDcApi({ encryptionInfoBase64Url, origin }, ctx)
+        : undefined
+
+    const itemsRequests = options.docRequests.map((docRequest) => ItemsRequest.create(docRequest))
+    const deviceRequestInfo =
+      options.deviceRequestInfo && !(options.deviceRequestInfo instanceof DeviceRequestInfo)
+        ? DeviceRequestInfo.create(options.deviceRequestInfo)
+        : options.deviceRequestInfo
 
     const docRequests = await Promise.all(
-      options.docRequests.map(async ({ docType, namespaces, requestInfo }) => {
-        const itemsRequest = ItemsRequest.create({ docType, namespaces, requestInfo })
+      itemsRequests.map(async (itemsRequest) => {
+        if (!options.readerAuth || !sessionTranscript) return DocRequest.create({ itemsRequest })
 
-        if (!options.readerAuth || !sessionTranscript) {
-          return DocRequest.create({ itemsRequest })
-        }
-
-        const { signingKey, algorithm, certificateChain, includeX5t } = options.readerAuth
-        const unprotectedHeaders = UnprotectedHeaders.create({})
-        unprotectedHeaders.headers?.set(RegisteredCwtHeaderClaimKey.X5Chain, x5chainHeaderValue(certificateChain))
-
-        const readerAuth = (await ReaderAuth.create({
-          protectedHeaders: ProtectedHeaders.create({
-            protectedHeaders: new Map<number, unknown>([
-              [RegisteredCwtHeaderClaimKey.Algorithm, algorithm],
-              ...(includeX5t
-                ? [[RegisteredCwtHeaderClaimKey.X5T, await x5tHeaderValue(certificateChain, ctx)] as [number, unknown]]
-                : []),
-            ]),
-          }),
-          unprotectedHeaders,
-          payload: null,
-        }).sign(
-          {
-            signingKey,
-            algorithm,
-            detachedPayload: ReaderAuthentication.create({ sessionTranscript, itemsRequest }).encode({
-              asDataItem: true,
-            }),
-          },
-          { sign: ctx.cose.sign1.sign }
-        )) as ReaderAuth
-
+        const readerAuthentication = ReaderAuthentication.create({ sessionTranscript, itemsRequest })
+        const readerAuth = await signReaderAuth(ReaderAuth, options.readerAuth, readerAuthentication, ctx)
         return DocRequest.create({ itemsRequest, readerAuth })
       })
     )
 
+    let readerAuthAll: Array<ReaderAuthAll> | undefined
+    if (options.readerAuthAll && sessionTranscript) {
+      const readerAuthentication = ReaderAuthenticationAll.create({
+        sessionTranscript,
+        itemsRequests,
+        deviceRequestInfo,
+      })
+      readerAuthAll = await Promise.all(
+        options.readerAuthAll.map((signer) => signReaderAuth(ReaderAuthAll, signer, readerAuthentication, ctx))
+      )
+    }
+
     const deviceRequest = DeviceRequest.create({
       version: options.version,
       docRequests,
-      deviceRequestInfo: options.deviceRequestInfo,
+      deviceRequestInfo,
+      readerAuthAll,
     })
 
     return {
@@ -310,33 +328,28 @@ export class IsoMdocDcApi {
 
     const sessionTranscript = await SessionTranscript.forIsoMdocDcApi({ encryptionInfoBase64Url, origin }, ctx)
 
-    const docRequests: Array<IsoMdocDcApiParsedDocRequest> = []
-    for (const docRequest of deviceRequest.docRequests) {
-      const { readerAuth } = docRequest
+    const readerAuthResults = await verifyDeviceRequestReaderAuth(
+      {
+        deviceRequest,
+        sessionTranscript,
+        verificationCallback: options.verificationCallback,
+        trustedCertificates: options.trustedReaderCertificates,
+        disableCertificateChainValidation: options.disableReaderCertificateChainValidation,
+        now: options.now,
+      },
+      ctx
+    )
 
-      let readerAuthResult: ReaderAuthVerificationResult | undefined
-      if (readerAuth) {
-        readerAuthResult = await readerAuth.verify(
-          {
-            readerAuthentication: { itemsRequest: docRequest.itemsRequest, sessionTranscript },
-            verificationCallback: options.verificationCallback,
-            trustedCertificates: options.trustedReaderCertificates,
-            disableCertificateChainValidation: options.disableReaderCertificateChainValidation,
-            now: options.now,
-          },
-          ctx
-        )
-      }
-
-      docRequests.push({
+    const docRequests = deviceRequest.docRequests.map(
+      (docRequest, index): IsoMdocDcApiParsedDocRequest => ({
         docRequest,
         docType: docRequest.itemsRequest.docType,
         namespaces: docRequest.itemsRequest.namespaces,
-        hasReaderAuth: !!readerAuth,
-        readerCertificateChain: readerAuth?.certificateChain,
-        trustedReaderCertificateChain: readerAuthResult?.trustedReaderCertificateChain,
+        hasReaderAuth: !!docRequest.readerAuth,
+        readerCertificateChain: docRequest.readerAuth?.certificateChain,
+        ...readerAuthResults[index],
       })
-    }
+    )
 
     return {
       origin,
@@ -515,6 +528,35 @@ export class IsoMdocDcApi {
 
     return { deviceResponse, verificationResult }
   }
+}
+
+async function signReaderAuth<ReaderAuthClass extends typeof ReaderAuth | typeof ReaderAuthAll>(
+  ReaderAuthStructure: ReaderAuthClass,
+  { signingKey, algorithm, certificateChain, includeX5t }: IsoMdocDcApiReaderAuthOptions,
+  readerAuthentication: ReaderAuthentication | ReaderAuthenticationAll,
+  ctx: Pick<MdocContext, 'crypto' | 'cose'>
+) {
+  const unprotectedHeaders = UnprotectedHeaders.create({})
+  unprotectedHeaders.headers?.set(RegisteredCwtHeaderClaimKey.X5Chain, x5chainHeaderValue(certificateChain))
+
+  const readerAuth = ReaderAuthStructure.create({
+    protectedHeaders: ProtectedHeaders.create({
+      protectedHeaders: new Map<number, unknown>([
+        [RegisteredCwtHeaderClaimKey.Algorithm, algorithm],
+        ...(includeX5t
+          ? [[RegisteredCwtHeaderClaimKey.X5T, await x5tHeaderValue(certificateChain, ctx)] as [number, unknown]]
+          : []),
+      ]),
+    }),
+    unprotectedHeaders,
+    payload: null,
+  })
+  await readerAuth.sign(
+    { signingKey, algorithm, detachedPayload: readerAuthentication.encode({ asDataItem: true }) },
+    { sign: ctx.cose.sign1.sign }
+  )
+
+  return readerAuth as InstanceType<ReaderAuthClass>
 }
 
 function assertHpke(ctx: Pick<MdocContext, 'crypto'>) {

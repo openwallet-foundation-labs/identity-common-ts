@@ -29,16 +29,20 @@ export async function fetchJarRequestObject(options: {
 }): Promise<string> {
   const { requestUri, clientIdPrefix, method, wallet } = options
 
-  let requestBody = wallet.metadata ? { wallet_metadata: wallet.metadata, wallet_nonce: wallet.nonce } : undefined
-  if (requestBody?.wallet_metadata?.request_object_signing_alg_values_supported && clientIdPrefix === 'redirect_uri') {
+  let walletMetadata = wallet.metadata
+  if (walletMetadata && clientIdPrefix === 'redirect_uri') {
     // This value indicates that the Client Identifier (without the prefix redirect_uri:) is the Verifier's Redirect URI (or Response URI when Response Mode direct_post is used). The Authorization Request MUST NOT be signed.
-    const { request_object_signing_alg_values_supported, ...rest } = requestBody.wallet_metadata
-    requestBody = { ...requestBody, wallet_metadata: { ...rest } }
+    const { request_object_signing_alg_values_supported, ...rest } = walletMetadata
+    walletMetadata = rest
   }
 
   const response = await createFetcher(options, 'requestObject')(requestUri, {
     method,
-    body: method === 'post' ? objectToQueryParams(wallet.metadata ?? {}) : undefined,
+    // OpenID4VP 1.0 Section 5.10: wallet_metadata is a string containing a JSON object
+    body:
+      method === 'post'
+        ? objectToQueryParams({ wallet_metadata: walletMetadata, wallet_nonce: wallet.nonce })
+        : undefined,
     headers: {
       Accept: createAcceptHeader([
         Oauth2MediaTypes.AuthorizationRequestJwt,

@@ -9,7 +9,6 @@ import {
   type GetTrustedReaderCertificatesCallback,
   IssuerSigned,
   type IssuerSignedVerificationResult,
-  type ReaderAuthVerificationResult,
   SessionTranscript,
   type StatusVerificationOptions,
   type VerificationCallback,
@@ -20,12 +19,14 @@ import {
   type HolderDeviceRequestMatchResult,
   matchCredentialsToDeviceRequest,
 } from './utils/matchDeviceRequest'
+import { type DocRequestReaderAuthVerificationResult, verifyDeviceRequestReaderAuth } from './utils/readerAuth'
 import { verifyVersion } from './utils/version'
 
 /**
- * `trustedReaderCertificateChain` is undefined for a doc request without reader auth.
+ * `trustedReaderCertificateChain` is undefined for a doc request without reader auth, when the device request has no
+ * `readerAuthAll` either.
  */
-export type DocRequestVerificationResult = ReaderAuthVerificationResult & { docRequest: DocRequest }
+export type DocRequestVerificationResult = DocRequestReaderAuthVerificationResult & { docRequest: DocRequest }
 
 export type DeviceRequestVerificationResult = {
   /**
@@ -61,16 +62,25 @@ export class Holder {
     return await issuerSigned.verify(options, ctx)
   }
 
+  /**
+   * Verify a device request and its reader authentication: the `readerAuth` of each doc request, and the
+   * `readerAuthAll` of the device request (ISO/IEC 18013-5 second edition 12.5).
+   *
+   * Every signature has to be valid. A doc request that more than one signature covers is trusted when one of their
+   * readers is, see `trustedReaderAuthAllCertificateChain` in the result for whether that reader also signed the
+   * `deviceRequestInfo`.
+   */
   public static async verifyDeviceRequest(
     options: {
       deviceRequest: Uint8Array | DeviceRequest
       sessionTranscript: Uint8Array | SessionTranscript
       verificationCallback?: VerificationCallback
       /**
-       * Trust anchors for the reader's certificate chain. Each
-       * `DocRequest.readerAuth` chain is validated against these anchors (e.g.
-       * CAs listed in a RICAL — Reader Identification CA List, defined in
-       * ISO/IEC 18013-5 second edition Annex F), or against the anchors a
+       * Trust anchors for the reader's certificate chain. The chains of
+       * `DocRequest.readerAuth` and `DeviceRequest.readerAuthAll` are
+       * validated against these anchors (e.g. CAs listed in a RICAL — Reader
+       * Identification CA List, defined in ISO/IEC 18013-5 second edition
+       * Annex F), or against the anchors a
        * {@link GetTrustedReaderCertificatesCallback} returns for its doc request.
        *
        * Without trust anchors the chain check of a request with reader auth
@@ -101,25 +111,11 @@ export class Holder {
     verifyVersion({ structure: 'Device Request', version: deviceRequest.version }, onCheck)
     verifyAgeOverRequestLimit(deviceRequest, onCheck)
 
-    const docRequests: Array<DocRequestVerificationResult> = []
-    for (const docRequest of deviceRequest.docRequests) {
-      const readerAuthResult = await docRequest.readerAuth?.verify(
-        {
-          readerAuthentication: {
-            itemsRequest: docRequest.itemsRequest,
-            sessionTranscript,
-          },
-          verificationCallback: options.verificationCallback,
-          trustedCertificates: options.trustedCertificates,
-          disableCertificateChainValidation: options.disableCertificateChainValidation,
-          now: options.now,
-        },
-        ctx
-      )
-      docRequests.push({ docRequest, trustedReaderCertificateChain: readerAuthResult?.trustedReaderCertificateChain })
-    }
+    const readerAuthResults = await verifyDeviceRequestReaderAuth({ ...options, deviceRequest, sessionTranscript }, ctx)
 
-    return { docRequests }
+    return {
+      docRequests: deviceRequest.docRequests.map((docRequest, index) => ({ docRequest, ...readerAuthResults[index] })),
+    }
   }
 
   /**

@@ -205,6 +205,21 @@ Don't pass it for presentations whose undisclosed array elements were removed: a
 
 `DcqlQuery.query`, which matches credentials before they are presented, always checks the element at the index.
 
+### Trusted authorities
+
+By default, a presentation for a credential query with `trusted_authorities` (OpenID4VP 1.0 Section 6.1.1) has to have an `authority` that matches one of them. A verifier that checks this itself, for example because it resolves an ETSI Trusted List only after the presentation matched the rest of the query, can pass `disableTrustedAuthoritiesMatch`:
+
+```ts
+const presentationQueryResult = DcqlPresentationResult.fromDcqlPresentation(presentations, {
+  dcqlQuery: parsedQuery,
+  disableTrustedAuthoritiesMatch: true,
+})
+```
+
+**The verifier then has to check itself that each presentation matches one of the `trusted_authorities` of its credential query.** `can_be_satisfied` and `DcqlPresentationResult.validate` do not cover them, and an `authority` of a presentation is ignored. The `trusted_authorities` result of a presentation is `{ success: true }` without a `valid_trusted_authority`, the same as for a query without `trusted_authorities`, so `success` does not mean that an authority matched. All other checks still apply.
+
+`DcqlQuery.query`, which a wallet uses to find matching credentials, always matches the `trusted_authorities`.
+
 ## Dependencies
 
 - [zod](https://www.npmjs.com/package/zod)
