@@ -1,5 +1,7 @@
 import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
+import z from 'zod'
 import { JoseError } from '../error'
+import { isHpkeIntegratedEncryptionAlgorithm } from '../jwa/algorithms'
 import { zJweHeader } from '../jwe/z-jwe'
 import { parseJws } from '../jws/parse-jws'
 import { decodeBase64UrlJsonObject } from '../utils/encoding'
@@ -140,11 +142,18 @@ export interface DecodeJwtHeaderOptions<HeaderSchema extends BaseSchema | undefi
   headerSchema?: HeaderSchema
 }
 
+// With integrated encryption the `alg` also encrypts the content, and the JWE Encrypted Key carries the `ek`
+// (draft-ietf-jose-hpke-encrypt-22 Section 5)
+const zJweIntegratedEncryptionHeader = z
+  .object({ ...zJweHeader.shape, enc: z.never().optional(), ek: z.never().optional() })
+  .loose()
+
 /**
  * Decodes and validates only the header of a compact JWT or JWE.
  *
  * Useful when the header decides what to do next — which key to look up, or how to decrypt — and the
- * rest of the token cannot be read yet.
+ * rest of the token cannot be read yet. Of the other parts of a JWE it only checks which ones are empty,
+ * as that depends on the `alg`.
  *
  * @throws JoseError with an `invalid_format` issue at the part if the token is not well-formed.
  * @throws JoseError with an issue for each way the header does not validate.
@@ -167,9 +176,27 @@ export function decodeJwtHeader<HeaderSchema extends BaseSchema | undefined = un
   // Always validated against the registered header parameters, and only then against the caller's
   // schema, the way `decodeJwt` validates a header: a schema of the caller's must not be able to let
   // `alg: none` or a private `jwk` through. A JWE is held to the JWE header parameters as well, which
-  // require `enc` and an `epk` that is a public key.
+  // require `enc`, except for integrated encryption, and an `epk` that is a public key.
   const registeredHeader = parseWithErrorHandling(zJwtHeader, headerJson, 'Invalid header', JoseError)
-  if (parts.length === 5) parseWithErrorHandling(zJweHeader, headerJson, 'Invalid JWE header', JoseError)
+  if (parts.length === 5) {
+    const isIntegratedEncryption = isHpkeIntegratedEncryptionAlgorithm(registeredHeader.alg)
+    parseWithErrorHandling(
+      isIntegratedEncryption ? zJweIntegratedEncryptionHeader : zJweHeader,
+      headerJson,
+      'Invalid JWE header',
+      JoseError
+    )
+
+    const [, encryptedKey, iv, ciphertext, tag] = parts
+    if (isIntegratedEncryption ? !encryptedKey || iv || !ciphertext || tag : !iv || !tag) {
+      throw new JoseError(
+        isIntegratedEncryption
+          ? 'Unable to decode the header, a JWE with integrated encryption must only have an encrypted key and a ciphertext'
+          : 'Unable to decode the header, the JWE has no initialization vector or authentication tag',
+        { code: 'invalid_format', context: { format: 'jwt' } }
+      )
+    }
+  }
   const header = options.headerSchema
     ? parseWithErrorHandling(options.headerSchema, headerJson, 'Invalid header', JoseError)
     : registeredHeader

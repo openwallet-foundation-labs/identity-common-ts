@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isJwaSignatureAlgorithmCaseVariant } from '../jwa/algorithms'
+import { isHpkeIntegratedEncryptionAlgorithm, isJwaSignatureAlgorithmCaseVariant } from '../jwa/algorithms'
 import { assertKeyAllowedForSignatureAlgorithm } from '../jwa/key-compatibility'
 import { parseJws } from '../jws/parse-jws'
 import { assertJwsAlgorithmAllowed, verifyJwsSignature } from '../jws/verify-jws'
@@ -87,5 +87,16 @@ describe('algorithms that differ from a registered algorithm only in casing', ()
 
   it('rejects a key checked against a case variant of a registered algorithm', () => {
     expect(() => assertKeyAllowedForSignatureAlgorithm({ jwk: rsaJwk, alg: 'hs256' })).toThrow(algNotAllowed)
+  })
+})
+
+describe('isHpkeIntegratedEncryptionAlgorithm', () => {
+  // `HPKE-10` is from draft-ietf-jose-hpke-pq-pqt
+  it.each(['HPKE-0', 'HPKE-7', 'HPKE-10'])("is true for '%s'", (alg) => {
+    expect(isHpkeIntegratedEncryptionAlgorithm(alg)).toBe(true)
+  })
+
+  it.each(['HPKE-0-KE', 'hpke-0', 'HPKE-', 'HPKE-0\n', 'X-HPKE-0', 'ECDH-ES'])("is false for '%s'", (alg) => {
+    expect(isHpkeIntegratedEncryptionAlgorithm(alg)).toBe(false)
   })
 })

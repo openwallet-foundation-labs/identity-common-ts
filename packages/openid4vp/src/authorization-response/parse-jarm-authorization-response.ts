@@ -19,6 +19,9 @@ export interface ParseJarmAuthorizationResponseOptions {
 
   expectedClientId: string
 
+  /** The origin of the request, required to decrypt a `dc_api.jwt` response that is encrypted with HPKE. */
+  origin?: string
+
   /**
    * Date to verify the `exp`, `nbf` and `iat` of a JARM response against. If not provided the current date
    * will be used.
@@ -39,6 +42,7 @@ export interface ParseJarmAuthorizationResponseOptions {
  * @throws Oauth2ServerErrorResponseError with error `invalid_request` when the response is not valid, with the error
  *   of `@owf/jose`, `@owf/identity-common` or `@openid4vc/utils` as `cause` if there is one.
  * @throws Openid4vpAuthorizationResponseError when the wallet returned an authorization error response.
+ * @throws Oauth2Error when a `dc_api.jwt` response is encrypted with HPKE, and the `origin` is missing or not valid.
  */
 export async function parseJarmAuthorizationResponse(
   options: ParseJarmAuthorizationResponseOptions
@@ -56,6 +60,7 @@ export async function parseJarmAuthorizationResponse(
       jarmAuthorizationResponseJwt,
       callbacks,
       expectedClientId,
+      origin: options.origin,
       authorizationRequestPayload,
       now: options.now,
       allowedSkewInSeconds: options.allowedSkewInSeconds,

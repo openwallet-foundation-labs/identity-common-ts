@@ -21,6 +21,11 @@ export interface ParseOpenid4vpAuthorizationResponseOptions {
   authorizationRequestPayload: Openid4vpAuthorizationRequest | Openid4vpAuthorizationRequestDcApi
   callbacks: Pick<CallbackContext, 'decryptJwe' | 'verifyJws'>
 
+  /**
+   * The origin of the request, required for the Digital Credentials API when the request has no `client_id` or the
+   * response is encrypted with HPKE. The response is bound to it, so use the origin the verifier made the request from
+   * and not one that is received with the response.
+   */
   origin?: string
 
   /**
@@ -51,6 +56,7 @@ export type ParsedOpenid4vpAuthorizationResponse = ValidateOpenid4vpAuthorizatio
  * @throws Oauth2ServerErrorResponseError with error `invalid_request` when the response is not valid, with the error
  *   of `@owf/jose`, `@owf/identity-common` or `@openid4vc/utils` as `cause` if there is one.
  * @throws Openid4vpAuthorizationResponseError when the wallet returned an authorization error response.
+ * @throws Oauth2Error when a `dc_api.jwt` response is encrypted with HPKE, and the `origin` is missing or not valid.
  */
 export async function parseOpenid4vpAuthorizationResponse(
   options: ParseOpenid4vpAuthorizationResponseOptions
@@ -71,6 +77,7 @@ export async function parseOpenid4vpAuthorizationResponse(
       callbacks,
       authorizationRequestPayload,
       expectedClientId: expectedClientId.effectiveClientId,
+      origin,
     })
   }
 

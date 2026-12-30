@@ -90,8 +90,14 @@ describe('the compact serializations', () => {
     expect(codesOf(zCompactJwe, 'eyJh..aXY.Y3Q.dGFn')).toEqual([])
   })
 
+  it('accepts a JWE with an encrypted key and an empty initialization vector and authentication tag', () => {
+    expect(codesOf(zCompactJwe, 'eyJh.ZWs..Y3Q.')).toEqual([])
+  })
+
   it.each([
     ['four parts', 'eyJh..aXY.Y3Q'],
+    ['an empty initialization vector', 'eyJh.ZWs..Y3Q.dGFn'],
+    ['an empty encrypted key, initialization vector and authentication tag', 'eyJh...Y3Q.'],
     ['an empty authentication tag', 'eyJh..aXY.Y3Q.'],
     ['an empty ciphertext', 'eyJh..aXY..dGFn'],
     ['a part that is not base64url', 'eyJh..aXY.Y3Q=.dGFn'],

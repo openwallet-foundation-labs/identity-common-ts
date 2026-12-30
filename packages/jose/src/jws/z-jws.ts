@@ -72,7 +72,7 @@ export type JwsUnprotectedHeader = z.infer<typeof zJwsUnprotectedHeader>
  *
  * @see https://www.rfc-editor.org/rfc/rfc7515#section-7.1
  */
-export const zCompactJws = zCompactSerialization('jws', 3, [1])
+export const zCompactJws = zCompactSerialization('jws', 3, [[], [1]])
 
 /** The signature of a JSON serialized JWS. Never empty: that is an unsecured JWS. */
 const zJwsSignature = zBase64Url.min(1, { message: 'Expected a signature, an unsecured JWS is not supported' })

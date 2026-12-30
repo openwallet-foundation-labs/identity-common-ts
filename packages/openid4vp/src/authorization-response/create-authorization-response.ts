@@ -7,7 +7,7 @@ import {
 } from '@openid4vc/oauth2'
 import { addSecondsToDate } from '@openid4vc/utils'
 import { base64urlEncode, dateToSeconds } from '@owf/identity-common'
-import type { Jwk, JwkSet, JwsSigner } from '@owf/jose'
+import { isHpkeIntegratedEncryptionAlgorithm, type Jwk, type JwkSet, type JwsSigner } from '@owf/jose'
 import type { Openid4vpAuthorizationRequest } from '../authorization-request/z-authorization-request'
 import type { Openid4vpAuthorizationRequestDcApi } from '../authorization-request/z-authorization-request-dc-api'
 import { getOpenid4vpClientId } from '../client-identifier-prefix/parse-client-identifier-prefix'
@@ -17,6 +17,7 @@ import { isJarmResponseMode } from '../jarm/jarm-response-mode'
 import { assertValueSupported, jarmAssertMetadataSupported } from '../jarm/metadata/jarm-assert-metadata-supported'
 import type { JarmServerMetadata } from '../jarm/metadata/z-jarm-authorization-server-metadata'
 import type { ClientMetadata } from '../models/z-client-metadata'
+import { createSessionInfo } from './session-info'
 import type { Openid4vpAuthorizationErrorResponse, Openid4vpAuthorizationResponse } from './z-authorization-response'
 
 export interface CreateOpenid4vpAuthorizationResponseOptions<
@@ -48,6 +49,7 @@ export interface CreateOpenid4vpAuthorizationResponseOptions<
   jarm?: {
     jwtSigner?: JwsSigner
     encryption?: {
+      /** The `apu` of the encrypted response. Not used with HPKE. */
       nonce: string
 
       /**
@@ -145,17 +147,48 @@ export async function createOpenid4vpAuthorizationResponse<
     })
   }
 
+  const encJwk =
+    // User-provided JWK takes precedence
+    jarm.encryption?.jwk ??
+    extractEncryptionJwkFromJwks(jwks, {
+      supportedAlgValues: jarm.serverMetadata.authorization_encryption_alg_values_supported,
+    })
+
+  if (!encJwk) {
+    throw new Oauth2ServerErrorResponseError({
+      error: Oauth2ErrorCodes.InvalidRequest,
+      error_description:
+        'No encryption JWK provided and could not extract encryption JWK from client metadata. Failed to create JARM response.',
+    })
+  }
+
+  // There is no `enc` with integrated encryption, so the parameters for it are ignored (OpenID4VP 1.1 Section 5.1)
+  const isIntegratedEncryption = encJwk.alg !== undefined && isHpkeIntegratedEncryptionAlgorithm(encJwk.alg)
+
   // From draft 28 the JARM response encryption parameters were replaced by
   // `encrypted_response_enc_values_supported`, with the `alg` derived from the encryption JWK.
   // Verifiers migrating between versions have been seen to send both generations at once, so when
   // the 1.0 parameter is present it takes precedence and the legacy encryption parameters are ignored.
-  const useLegacyEncryptionMetadata = clientMetadata.encrypted_response_enc_values_supported === undefined
+  const useLegacyEncryptionMetadata =
+    !isIntegratedEncryption && clientMetadata.encrypted_response_enc_values_supported === undefined
   const legacyEncryptedResponseAlg = useLegacyEncryptionMetadata
     ? clientMetadata.authorization_encrypted_response_alg
     : undefined
   const legacyEncryptedResponseEnc = useLegacyEncryptionMetadata
     ? clientMetadata.authorization_encrypted_response_enc
     : undefined
+
+  const alg = encJwk.alg ?? legacyEncryptedResponseAlg ?? 'ECDH-ES'
+
+  if (!jarm.serverMetadata.authorization_encryption_alg_values_supported.includes(alg)) {
+    throw new Oauth2ServerErrorResponseError(
+      {
+        error: Oauth2ErrorCodes.InvalidRequest,
+        error_description: 'The response encryption key does not have a supported algorithm.',
+      },
+      { sensitive: { alg } }
+    )
+  }
 
   if (legacyEncryptedResponseAlg || legacyEncryptedResponseEnc || clientMetadata.authorization_signed_response_alg) {
     jarmAssertMetadataSupported({
@@ -168,47 +201,25 @@ export async function createOpenid4vpAuthorizationResponse<
     })
   }
 
-  const encJwk =
-    // User-provided JWK takes precedence
-    jarm?.encryption?.jwk ??
-    extractEncryptionJwkFromJwks(jwks, {
-      supportedAlgValues:
-        jarm.serverMetadata.authorization_encryption_alg_values_supported ??
-        (legacyEncryptedResponseAlg ? [legacyEncryptedResponseAlg] : undefined),
-    })
+  let enc: string | undefined
+  if (!isIntegratedEncryption) {
+    if (clientMetadata.encrypted_response_enc_values_supported) {
+      // Take first supported, or otherwise the first value
+      enc =
+        jarm.serverMetadata.authorization_encryption_enc_values_supported.find((enc) =>
+          clientMetadata.encrypted_response_enc_values_supported?.includes(enc)
+        ) ?? clientMetadata.encrypted_response_enc_values_supported[0]
+    } else {
+      // Use old value, or otherwise fallback to default
+      enc = legacyEncryptedResponseEnc ?? 'A128GCM'
+    }
 
-  if (!encJwk) {
-    throw new Oauth2ServerErrorResponseError({
-      error: Oauth2ErrorCodes.InvalidRequest,
-      error_description:
-        'No encryption JWK provided and could not extract encryption JWK from client metadata. Failed to create JARM response.',
+    assertValueSupported({
+      actual: enc,
+      supported: jarm.serverMetadata.authorization_encryption_enc_values_supported,
+      errorMessage: `Invalid 'enc' value ${enc}. Supported values are ${jarm.serverMetadata.authorization_encryption_enc_values_supported.join(', ')}`,
     })
   }
-
-  let enc: string
-  if (clientMetadata.encrypted_response_enc_values_supported) {
-    // Take first supported, or otherwise the first value
-    enc =
-      jarm.serverMetadata.authorization_encryption_enc_values_supported.find((enc) =>
-        clientMetadata.encrypted_response_enc_values_supported?.includes(enc)
-      ) ?? clientMetadata.encrypted_response_enc_values_supported[0]
-  } else {
-    // Use old value, or otherwise fallback to default
-    enc = legacyEncryptedResponseEnc ?? 'A128GCM'
-  }
-
-  assertValueSupported({
-    actual: enc,
-    supported: jarm.serverMetadata.authorization_encryption_enc_values_supported,
-    errorMessage: `Invalid 'enc' value ${enc}. Supported values are ${jarm.serverMetadata.authorization_encryption_enc_values_supported.join(', ')}`,
-  })
-
-  const alg = encJwk.alg ?? legacyEncryptedResponseAlg ?? 'ECDH-ES'
-  assertValueSupported({
-    actual: alg,
-    supported: jarm.serverMetadata.authorization_encryption_alg_values_supported,
-    errorMessage: `Invalid 'alg' value ${alg}. Supported values are ${jarm.serverMetadata.authorization_encryption_alg_values_supported.join(', ')}`,
-  })
 
   // TODO: we can remove this once support for pre-1.0 versions have been removed
   // TODO: we should keep the JARM implementation and move it to oauth2 package
@@ -248,10 +259,14 @@ export async function createOpenid4vpAuthorizationResponse<
       ? {
           method: 'jwk',
           publicJwk: encJwk,
-          apu: jarm.encryption.nonce ? base64urlEncode(jarm.encryption.nonce) : undefined,
-          apv: base64urlEncode(authorizationRequestPayload.nonce),
           alg,
-          enc,
+          ...(enc === undefined
+            ? { info: createSessionInfo({ authorizationRequestPayload, origin }) }
+            : {
+                enc,
+                apu: jarm.encryption.nonce ? base64urlEncode(jarm.encryption.nonce) : undefined,
+                apv: base64urlEncode(authorizationRequestPayload.nonce),
+              }),
         }
       : undefined,
     callbacks: {

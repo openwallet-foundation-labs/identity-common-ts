@@ -15,15 +15,20 @@ export const zStringOrUri = z.string({
 })
 
 /**
- * A compact serialization: `partCount` base64url parts separated by `.`, of which only the ones at
- * `emptyParts` may be empty. Anything else gives an `invalid_format` issue with `format` as context.
+ * A compact serialization: `partCount` base64url parts separated by `.`. The parts that are empty must be one of the
+ * combinations in `emptyParts`, by default none. Anything else gives an `invalid_format` issue with `format` as context.
  */
-export function zCompactSerialization(format: string, partCount: number, emptyParts: ReadonlyArray<number> = []) {
+export function zCompactSerialization(
+  format: string,
+  partCount: number,
+  emptyParts: ReadonlyArray<ReadonlyArray<number>> = [[]]
+) {
   return z.string().superRefine((value, ctx) => {
     const parts = value.split('.')
     const isCompact =
       parts.length === partCount &&
-      parts.every((part, index) => (part !== '' || emptyParts.includes(index)) && zBase64Url.safeParse(part).success)
+      emptyParts.some((empty) => parts.every((part, index) => (part === '') === empty.includes(index))) &&
+      parts.every((part) => zBase64Url.safeParse(part).success)
 
     if (!isCompact) {
       addValidationIssue(ctx, {

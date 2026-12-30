@@ -12,6 +12,7 @@ An implementation of the [OpenID for Verifiable Presentations](https://openid.ne
 - V1.0 with backward compatibility until Draft 18
 - Support for JWT Secured Authorization Request (JAR)
 - Support for JWT Secure Authorization Response Mode (JARM)
+- Experimental support for responses that are encrypted with HPKE
 
 This package was previously developed in the [oid4vc-ts](https://github.com/openwallet-foundation-labs/oid4vc-ts) repository. The `@openid4vc/*` packages are versioned together, separately from the other packages in this repository.
 
@@ -70,6 +71,17 @@ It does not check the certificates in `x5c`: HAIP requires that the signing cert
 trust anchor is not included, which the `verifyJws` callback has to check.
 
 `validateHaipClientMetadata` only checks the client metadata of a verifier.
+
+### Encrypted responses with HPKE
+
+> **⚠️ Experimental:** This follows the drafts of OpenID4VP 1.1 (Section 8.3.1), HAIP 1.1 and [draft-ietf-jose-hpke-encrypt](https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22). Breaking changes are possible until they are final.
+
+A response with the response mode `direct_post.jwt` or `dc_api.jwt` can be encrypted with HPKE integrated encryption, such as `HPKE-0`:
+
+- The verifier adds a separate key with its own `kid` and the `alg` `HPKE-0` to the `jwks` in the `client_metadata`.
+- The wallet adds `HPKE-0` to the `authorization_encryption_alg_values_supported` in the `serverMetadata`.
+- The `encryptJwe` and `decryptJwe` callbacks get an `info`, which binds the response to the request. They must use it as the HPKE `info`, and must not decrypt HPKE without it.
+- For `dc_api.jwt`, `parseOpenid4vpAuthorizationResponse` needs the `origin` the request was made from.
 
 ## Dependencies
 
