@@ -137,7 +137,7 @@ export interface DecodeJwtHeaderOptions<HeaderSchema extends BaseSchema | undefi
 
   /**
    * Schema to validate the header with, on top of {@link zJwtHeader} — and {@link zJweHeader} for a
-   * JWE — which are always applied.
+   * JWE, without `enc` for HPKE integrated encryption — which are always applied.
    */
   headerSchema?: HeaderSchema
 }
@@ -145,7 +145,11 @@ export interface DecodeJwtHeaderOptions<HeaderSchema extends BaseSchema | undefi
 // With integrated encryption the `alg` also encrypts the content, and the JWE Encrypted Key carries the `ek`
 // (draft-ietf-jose-hpke-encrypt-22 Section 5)
 const zJweIntegratedEncryptionHeader = z
-  .object({ ...zJweHeader.shape, enc: z.never().optional(), ek: z.never().optional() })
+  .object({
+    ...zJweHeader.shape,
+    enc: z.never({ error: `'enc' is not allowed with HPKE integrated encryption` }).optional(),
+    ek: z.never({ error: `'ek' is not allowed with HPKE integrated encryption` }).optional(),
+  })
   .loose()
 
 /**
@@ -179,22 +183,26 @@ export function decodeJwtHeader<HeaderSchema extends BaseSchema | undefined = un
   // require `enc`, except for integrated encryption, and an `epk` that is a public key.
   const registeredHeader = parseWithErrorHandling(zJwtHeader, headerJson, 'Invalid header', JoseError)
   if (parts.length === 5) {
-    const isIntegratedEncryption = isHpkeIntegratedEncryptionAlgorithm(registeredHeader.alg)
-    parseWithErrorHandling(
-      isIntegratedEncryption ? zJweIntegratedEncryptionHeader : zJweHeader,
-      headerJson,
-      'Invalid JWE header',
-      JoseError
-    )
-
     const [, encryptedKey, iv, ciphertext, tag] = parts
-    if (isIntegratedEncryption ? !encryptedKey || iv || !ciphertext || tag : !iv || !tag) {
-      throw new JoseError(
-        isIntegratedEncryption
-          ? 'Unable to decode the header, a JWE with integrated encryption must only have an encrypted key and a ciphertext'
-          : 'Unable to decode the header, the JWE has no initialization vector or authentication tag',
-        { code: 'invalid_format', context: { format: 'jwt' } }
-      )
+
+    if (isHpkeIntegratedEncryptionAlgorithm(registeredHeader.alg)) {
+      parseWithErrorHandling(zJweIntegratedEncryptionHeader, headerJson, 'Invalid JWE header', JoseError)
+
+      if (!encryptedKey || iv || !ciphertext || tag) {
+        throw new JoseError(
+          'Unable to decode the header, a JWE with HPKE integrated encryption must only have an encrypted key and a ciphertext',
+          { code: 'invalid_format', context: { format: 'jwt' } }
+        )
+      }
+    } else {
+      parseWithErrorHandling(zJweHeader, headerJson, 'Invalid JWE header', JoseError)
+
+      if (!iv || !tag) {
+        throw new JoseError('Unable to decode the header, the JWE has no initialization vector or authentication tag', {
+          code: 'invalid_format',
+          context: { format: 'jwt' },
+        })
+      }
     }
   }
   const header = options.headerSchema

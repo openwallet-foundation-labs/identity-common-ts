@@ -98,20 +98,21 @@ const decryptJarmAuthorizationResponseJwt = async (options: {
       // Kid always take precedence
       kid: header.kid,
 
+      // Without a kid, use the key for the alg of the response, as the request can have keys for different algs
       supportedAlgValues: [header.alg],
     })
-  }
 
-  // The `alg` and `kid` of the response must be the ones of the key (OpenID4VP 1.0 Section 8.3). Without HPKE, a key
-  // without `alg` and a response without `kid` are still accepted, as not all implementations add them.
-  const isEncryptedForKey = isIntegratedEncryption
-    ? encryptionJwk?.alg === header.alg && encryptionJwk.kid === header.kid
-    : encryptionJwk?.alg === undefined || encryptionJwk.alg === header.alg
-  if (!isEncryptedForKey) {
-    throw new Oauth2ServerErrorResponseError({
-      error: Oauth2ErrorCodes.InvalidRequest,
-      error_description: `The 'alg' and 'kid' of the JARM authorization response do not match an encryption key of the authorization request.`,
-    })
+    // The `alg` and `kid` of the response must be the ones of the key (OpenID4VP 1.0 Section 8.3). Without HPKE, a key
+    // without `alg` and a response without `kid` are still accepted, as not all implementations add them.
+    const isEncryptedForKey = isIntegratedEncryption
+      ? encryptionJwk?.alg === header.alg && encryptionJwk.kid === header.kid
+      : encryptionJwk?.alg === undefined || encryptionJwk.alg === header.alg
+    if (!isEncryptedForKey) {
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.InvalidRequest,
+        error_description: `The 'alg' and 'kid' of the JARM authorization response do not match an encryption key of the authorization request.`,
+      })
+    }
   }
 
   const result = await callbacks.decryptJwe(jarmAuthorizationResponseJwt, {

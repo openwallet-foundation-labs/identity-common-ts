@@ -139,6 +139,9 @@ export const bytesToString = (bytes: Uint8Array, options?: BytesToStringOptions)
   }
 }
 
+/** Whether `input` only has printable ASCII characters (%x20-7E). That includes the space, and an empty string. */
+export const isPrintableAscii = (input: string): boolean => /^[\x20-\x7e]*$/.test(input)
+
 export const concatBytes = (...byteArrays: Array<Uint8Array>) => {
   const result = new Uint8Array(byteArrays.reduce((n, a) => n + a.byteLength, 0))
   let offset = 0

@@ -354,7 +354,7 @@ describe('decodeJwtHeader of a compact JWE with integrated encryption', () => {
     ['ek', 'ZWs'],
   ])('rejects a header with %s', (parameter, value) => {
     expect(() => decodeJwtHeader({ jwt: jwe({ alg: 'HPKE-0', [parameter]: value }) })).toThrow(
-      claimIssue(parameter, 'not_allowed')
+      claimIssue(parameter, 'not_allowed', `'${parameter}' is not allowed with HPKE integrated encryption`)
     )
   })
 

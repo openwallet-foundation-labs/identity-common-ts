@@ -50,7 +50,7 @@ export interface CreateOpenid4vpAuthorizationResponseOptions<
     jwtSigner?: JwsSigner
     encryption?: {
       /** The `apu` of the encrypted response. Not used with HPKE. */
-      nonce: string
+      nonce?: string
 
       /**
        * The JWK that should be used for encryption of the JARM response.
@@ -180,7 +180,11 @@ export async function createOpenid4vpAuthorizationResponse<
 
   const alg = encJwk.alg ?? legacyEncryptedResponseAlg ?? 'ECDH-ES'
 
-  if (!jarm.serverMetadata.authorization_encryption_alg_values_supported.includes(alg)) {
+  if (
+    !jarm.serverMetadata.authorization_encryption_alg_values_supported.includes(alg) ||
+    // The key itself must have the `alg` for HPKE (OpenID4VP 1.1 Section 8.3), it can't come from the legacy metadata
+    (isHpkeIntegratedEncryptionAlgorithm(alg) && !isIntegratedEncryption)
+  ) {
     throw new Oauth2ServerErrorResponseError(
       {
         error: Oauth2ErrorCodes.InvalidRequest,

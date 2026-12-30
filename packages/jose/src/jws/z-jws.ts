@@ -3,7 +3,7 @@ import z from 'zod'
 import { zJwsAlg } from '../jwa/z-alg'
 import { zPublicJwk } from '../jwk/z-jwk'
 import { zX5c } from '../jwk/z-x5c'
-import { zCompactSerialization } from '../utils/z-common'
+import { NO_EMPTY_PARTS, zCompactSerialization } from '../utils/z-common'
 
 /**
  * The registered JWS header parameters. Loose, so the parameters of a profile survive. Compose on top
@@ -66,13 +66,18 @@ export const zJwsUnprotectedHeader = z.record(z.string(), z.unknown())
 
 export type JwsUnprotectedHeader = z.infer<typeof zJwsUnprotectedHeader>
 
+const EMPTY_PARTS_DETACHED_PAYLOAD = [1]
+
 /**
  * A JWS in compact serialization. An empty payload part is a detached payload. A JWS with an unencoded
  * payload (`b64: false`) does not match, but `parseJws` accepts it.
  *
  * @see https://www.rfc-editor.org/rfc/rfc7515#section-7.1
  */
-export const zCompactJws = zCompactSerialization('jws', 3, [[], [1]])
+export const zCompactJws = zCompactSerialization('jws', {
+  partCount: 3,
+  allowedEmptyParts: [NO_EMPTY_PARTS, EMPTY_PARTS_DETACHED_PAYLOAD],
+})
 
 /** The signature of a JSON serialized JWS. Never empty: that is an unsecured JWS. */
 const zJwsSignature = zBase64Url.min(1, { message: 'Expected a signature, an unsecured JWS is not supported' })

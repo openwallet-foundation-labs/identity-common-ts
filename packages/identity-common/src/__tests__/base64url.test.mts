@@ -6,6 +6,7 @@ import {
   base64urlDecode,
   base64urlEncode,
   bytesToString,
+  isPrintableAscii,
   stringToBytes,
   uint8ArrayToBase64Url,
 } from '../base64url'
@@ -16,6 +17,16 @@ const invalidFormat = (format: string) =>
     name: 'IdentityCommonError',
     issues: [expect.objectContaining({ code: 'invalid_format', path: [], context: { format } })],
   })
+
+describe('isPrintableAscii', () => {
+  it.each(['', ' ~', 'https://example.com'])("is true for '%s'", (input) => {
+    expect(isPrintableAscii(input)).toBe(true)
+  })
+
+  it.each(['\u001f', '\u007f', 'n\u00f6nce', 'nonce\n'])('is false for %j', (input) => {
+    expect(isPrintableAscii(input)).toBe(false)
+  })
+})
 
 describe('base64url', () => {
   it('should encode and decode strings', () => {

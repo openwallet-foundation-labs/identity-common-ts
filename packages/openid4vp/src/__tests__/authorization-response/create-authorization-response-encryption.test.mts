@@ -106,17 +106,15 @@ describe('createOpenid4vpAuthorizationResponse response encryption metadata', ()
 describe('createOpenid4vpAuthorizationResponse with HPKE', () => {
   const hpkeJwk = { ...encJwk, alg: 'HPKE-0', kid: 'hpke-key' }
 
-  test('gives the encrypt callback the session_info, and no parameters for an enc', async () => {
-    const encryptor = await createEncryptor(
-      {
-        jwks: { keys: [hpkeJwk] },
-        // Must be ignored with integrated encryption (OpenID4VP 1.1 Section 5.1)
-        encrypted_response_enc_values_supported: ['A192GCM'],
-        authorization_encrypted_response_alg: 'RSA-OAEP',
-        authorization_encrypted_response_enc: 'A192GCM',
-      },
-      { algorithms: ['HPKE-0'] }
-    )
+  // The parameters for an enc must be ignored with integrated encryption (OpenID4VP 1.1 Section 5.1)
+  test.each([
+    ['encrypted_response_enc_values_supported', { encrypted_response_enc_values_supported: ['A192GCM'] }],
+    [
+      'the legacy parameters',
+      { authorization_encrypted_response_alg: 'RSA-OAEP', authorization_encrypted_response_enc: 'A192GCM' },
+    ],
+  ])('gives the encrypt callback the session_info, and ignores %s', async (_, parameters) => {
+    const encryptor = await createEncryptor({ jwks: { keys: [hpkeJwk] }, ...parameters }, { algorithms: ['HPKE-0'] })
 
     expect(encryptor).toEqual({
       method: 'jwk',
@@ -143,6 +141,15 @@ describe('createOpenid4vpAuthorizationResponse with HPKE', () => {
 
   test('throws invalid_request for a key with an algorithm the wallet does not support', async () => {
     await expect(createEncryptor({ jwks: { keys: [hpkeJwk] } }, { algorithms: ['ECDH-ES'] })).rejects.toMatchObject({
+      errorResponse: { error: 'invalid_request' },
+    })
+  })
+
+  test('throws invalid_request when only the legacy metadata has the algorithm, and not the key', async () => {
+    const { alg, ...jwkWithoutAlg } = hpkeJwk
+    const clientMetadata = { jwks: { keys: [jwkWithoutAlg] }, authorization_encrypted_response_alg: alg }
+
+    await expect(createEncryptor(clientMetadata, { algorithms: ['HPKE-0'] })).rejects.toMatchObject({
       errorResponse: { error: 'invalid_request' },
     })
   })

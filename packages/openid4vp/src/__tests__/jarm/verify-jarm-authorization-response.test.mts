@@ -91,6 +91,7 @@ describe('verifyJarmAuthorizationResponse with a signed response', () => {
 describe('verifyJarmAuthorizationResponse with an encrypted response', () => {
   const jwk = { kty: 'EC', crv: 'P-256', x: 'x', y: 'y', use: 'enc' }
   const ecdhJwk = { ...jwk, alg: 'ECDH-ES', kid: 'ecdh-key' }
+  const otherEcdhJwk = { ...ecdhJwk, kid: 'other-ecdh-key' }
   const hpkeJwk = { ...jwk, alg: 'HPKE-0', kid: 'hpke-key' }
 
   // Only the header is read before the decryptJwe callback, which returns the payload
@@ -99,11 +100,11 @@ describe('verifyJarmAuthorizationResponse with an encrypted response', () => {
       ? `${base64url.encode(stringToBytes(JSON.stringify(header)))}..aXY.Y3Q.dGFn`
       : `${base64url.encode(stringToBytes(JSON.stringify(header)))}.ZWs..Y3Q.`
 
-  const decrypt = async (header: Record<string, unknown>, keys: Jwk[]) => {
+  const decrypt = async (header: Record<string, unknown>, keys?: Jwk[]) => {
     const calls: Array<DecryptJweCallbackOptions | undefined> = []
     const result = await verifyJarmAuthorizationResponse({
       jarmAuthorizationResponseJwt: jwe(header),
-      authorizationRequestPayload: { ...authorizationRequestPayload, client_metadata: { jwks: { keys } } },
+      authorizationRequestPayload: { ...authorizationRequestPayload, client_metadata: keys && { jwks: { keys } } },
       expectedClientId: 'verifier',
       callbacks: {
         ...callbacks,
@@ -125,8 +126,15 @@ describe('verifyJarmAuthorizationResponse with an encrypted response', () => {
     expect(calls).toEqual([{ jwk: hpkeJwk, info: expect.any(Uint8Array) }])
   })
 
+  // For example with OpenID Federation, where the keys are in the metadata of the verifier
+  test('leaves the key to the decryptJwe callback when the request has no keys', async () => {
+    const { calls } = await decrypt({ alg: 'HPKE-0', kid: 'hpke-key' })
+
+    expect(calls).toEqual([{ jwk: undefined, info: expect.any(Uint8Array) }])
+  })
+
   test.each([
-    ['the key with the kid', { alg: 'ECDH-ES', enc: 'A128GCM', kid: 'ecdh-key' }, [hpkeJwk, ecdhJwk], ecdhJwk],
+    ['the key with the kid', { alg: 'ECDH-ES', enc: 'A128GCM', kid: 'ecdh-key' }, [otherEcdhJwk, ecdhJwk], ecdhJwk],
     ['the key with the alg, without a kid', { alg: 'ECDH-ES', enc: 'A128GCM' }, [hpkeJwk, ecdhJwk], ecdhJwk],
     [
       'a key without an alg',

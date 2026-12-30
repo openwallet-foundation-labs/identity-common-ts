@@ -81,7 +81,7 @@ const createResponse = async (authorizationRequestPayload: Request, origin?: str
     origin,
     authorizationResponsePayload: { vp_token: { pid: ['presentation'] } },
     jarm: {
-      encryption: { nonce: 'wallet-nonce' },
+      encryption: {},
       serverMetadata: {
         authorization_signing_alg_values_supported: [],
         authorization_encryption_alg_values_supported: ['HPKE-0'],

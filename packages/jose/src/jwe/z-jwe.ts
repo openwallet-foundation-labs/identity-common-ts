@@ -5,7 +5,12 @@ import type { Jwk } from '../jwk/z-jwk'
 import { zPublicJwk } from '../jwk/z-jwk'
 import type { JwsSignerJwk } from '../jws/signer'
 import { zJwsProtectedHeader } from '../jws/z-jws'
-import { zCompactSerialization } from '../utils/z-common'
+import { NO_EMPTY_PARTS, zCompactSerialization } from '../utils/z-common'
+
+// The encrypted key, for direct key agreement and direct encryption
+const EMPTY_PARTS_DIRECT = [1]
+// The initialization vector and the authentication tag, for integrated encryption
+const EMPTY_PARTS_HPKE = [2, 4]
 
 /**
  * A JWE in compact serialization.
@@ -18,7 +23,10 @@ import { zCompactSerialization } from '../utils/z-common'
  * @see https://www.rfc-editor.org/rfc/rfc7516#section-7.1
  * @see https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22#section-5
  */
-export const zCompactJwe = zCompactSerialization('jwe', 5, [[], [1], [2, 4]])
+export const zCompactJwe = zCompactSerialization('jwe', {
+  partCount: 5,
+  allowedEmptyParts: [NO_EMPTY_PARTS, EMPTY_PARTS_DIRECT, EMPTY_PARTS_HPKE],
+})
 
 /**
  * The header parameters registered for a JWE. The ones a JWE shares with a JWS are validated as in
