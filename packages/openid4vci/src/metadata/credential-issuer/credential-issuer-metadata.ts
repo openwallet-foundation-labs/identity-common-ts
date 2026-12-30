@@ -157,8 +157,8 @@ export async function fetchCredentialIssuerMetadata(
     } catch (error) {
       // An error response or metadata that does not validate is thrown. A failed request, e.g. because a CORS-policy
       // blocked it, is kept, and thrown if the legacy url fails too.
+      if (error instanceof IdentityError && !isFetchFailedRequestError(error)) throw error
       firstError ??= error
-      if (error instanceof IdentityError && !isFetchFailedRequestError(error)) throw firstError
     }
   }
 

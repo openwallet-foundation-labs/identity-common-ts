@@ -117,17 +117,23 @@ describe('fetchCredentialIssuerMetadata', () => {
       expect(requestedUrls).toEqual([urlWithSlash])
     })
 
-    test.each([404, 500])('throws the first error when the other urls return a %s', async (status) => {
-      server.resetHandlers(
-        http.get(
-          'https://issuer.example/*',
-          ({ request }) => new HttpResponse(null, { status: request.url === urlWithSlash ? 403 : status })
+    test.each([
+      [404, urlWithSlash, 403],
+      [500, urlWithoutSlash, 500],
+    ])(
+      'throws the error of the url that failed when the other urls return a %s',
+      async (status, failedUrl, failedStatus) => {
+        server.resetHandlers(
+          http.get(
+            'https://issuer.example/*',
+            ({ request }) => new HttpResponse(null, { status: request.url === urlWithSlash ? 403 : status })
+          )
         )
-      )
 
-      await expect(fetchCredentialIssuerMetadata(issuerWithSlash, { callbacks: { fetch } })).rejects.toThrow(
-        `Fetching well known metadata from '${urlWithSlash}' resulted in an unsuccessful response with status '403'.`
-      )
-    })
+        await expect(fetchCredentialIssuerMetadata(issuerWithSlash, { callbacks: { fetch } })).rejects.toThrow(
+          `Fetching well known metadata from '${failedUrl}' resulted in an unsuccessful response with status '${failedStatus}'.`
+        )
+      }
+    )
   })
 })
