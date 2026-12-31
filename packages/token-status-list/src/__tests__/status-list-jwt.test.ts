@@ -124,7 +124,7 @@ describe('signStatusListJwt', () => {
     expect(decoded.payload).toEqual(payload)
   })
 
-  // Draft 16 § 5.1: "The JWT type MUST be statuslist+jwt". Other forms are only accepted when verifying.
+  // RFC 10100 § 5.1: "The JWT type MUST be statuslist+jwt". Other forms are only accepted when verifying.
   it.each(['application/statuslist+jwt', 'StatusList+JWT', 'JWT', ''])('rejects the typ %j', async (typ) => {
     const signJwsCallback = vi.fn(signJws)
 
@@ -226,7 +226,7 @@ describe('decodeStatusListJwt', () => {
     expect(() => decodeStatusListJwt(jwt)).toThrow('- status_list.lst: ')
   })
 
-  // Draft 16 § 5.1: "The value of the claim MUST be a positive number"
+  // RFC 10100 § 5.1: "The value of the claim MUST be a positive number"
   it.each([0, -1])('rejects a ttl of %i', async (ttl) => {
     const jwt = await signStatusListToken({ ttl })
 

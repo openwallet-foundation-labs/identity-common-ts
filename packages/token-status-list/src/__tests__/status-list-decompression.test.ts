@@ -122,7 +122,7 @@ describe('decompressStatusListFromBytes', () => {
   })
 })
 
-// Token Status List draft 16 Appendix C
+// RFC 10100 Appendix C
 describe.each(statusListTestVectors)('the test vector with $bits bits per status', ({ bits, lst, statuses }) => {
   const decompress = () => StatusList.decompressStatusListFromBytes(base64url.decode(lst), bits)
   const expected = statuses.filter(([, status]) => status !== StatusType.Valid).sort(([a], [b]) => a - b)

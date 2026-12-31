@@ -17,7 +17,7 @@ function assertStatusValue(value: number, bitsPerStatus: BitsPerStatus, index: n
   }
 }
 
-// Draft 16 § 8.3: an index outside the list must reject the Referenced Token, and NaN or a fraction would read undefined
+// RFC 10100 § 8.3: an index outside the list must reject the Referenced Token, and NaN or a fraction would read undefined
 function isIndexOf(statusList: StatusList, index: number): boolean {
   return Number.isInteger(index) && index >= 0 && index < statusList.totalStatuses
 }

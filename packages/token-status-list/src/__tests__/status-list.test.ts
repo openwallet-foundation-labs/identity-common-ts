@@ -219,7 +219,7 @@ describe('StatusList', () => {
       expect(encoded[1]).toBe(0xa3)
     })
 
-    // Token Status List draft 16 § 4.1: the example with 2 bits per status
+    // RFC 10100 § 4.1: the example with 2 bits per status
     it('should match spec example for 2-bit status list', () => {
       const list = new StatusList([1, 2, 0, 3, 0, 1, 0, 1, 1, 2, 3, 3], 2)
 

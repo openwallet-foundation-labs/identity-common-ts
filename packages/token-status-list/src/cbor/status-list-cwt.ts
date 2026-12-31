@@ -27,8 +27,8 @@ export type StatusListCwtOptions = Omit<
   payload: StatusListCwtPayload | CreateStatusListCwtPayloadOptions
 
   /**
-   * The protected headers. `typ` (16) is set to the status list media type when absent, so only the
-   * one value it is allowed to have has to be supplied.
+   * The protected headers. `typ` (16) is set to the status list media type when absent. The only other value
+   * it may have is the CoAP Content-Format ID of that media type, 279 (RFC 10100 § 5.2).
    */
   protectedHeaders?: StatusListCwtProtectedHeaders | ProtectedHeaders | Map<number, unknown>
 
@@ -58,7 +58,7 @@ function statusListProtectedHeaders(
 /**
  * A status list token in CWT format: a CWT whose claims set carries a status list.
  *
- * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-13.html#name-status-list-token-in-cwt-fo
+ * @see https://www.rfc-editor.org/rfc/rfc10100.html#section-5.2
  */
 export class StatusListCwt extends Cwt<StatusListCwtPayload, StatusListCwtProtectedHeaders> {
   public constructor(options: StatusListCwtOptions) {

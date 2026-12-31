@@ -48,6 +48,12 @@ describe('zReferencedTokenJwtPayload', () => {
     expect(() => decodeReferencedToken(jwt)).toThrow('- status.status_list.idx: ')
   })
 
+  it.each(['', 'not a uri', '/statuslists/1'])("rejects the uri '%s', which is not a URI", async (uri) => {
+    const jwt = await referencedToken({ status_list: { idx: 42, uri } })
+
+    expect(() => decodeReferencedToken(jwt)).toThrow('- status.status_list.uri: ')
+  })
+
   it('rejects a status list entry without a uri', async () => {
     const jwt = await referencedToken({ status_list: { idx: 42 } })
 

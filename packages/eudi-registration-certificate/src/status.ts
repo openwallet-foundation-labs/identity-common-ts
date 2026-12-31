@@ -2,7 +2,7 @@
  * Status of registration certificates (ETSI TS 119 475 clause 6.2.6), checked in the Token Status List the clause points
  * to for guidance.
  *
- * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-21.html
+ * @see https://www.rfc-editor.org/rfc/rfc10100.html
  */
 
 import { VALIDATION_CODES } from '@owf/identity-common'

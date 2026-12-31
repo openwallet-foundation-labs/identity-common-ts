@@ -1,7 +1,7 @@
 import type { BitsPerStatus } from '../types'
 
 /**
- * The test vectors of Token Status List draft 16 Appendix C: lists of 2^20 statuses, with the status at each listed
+ * The test vectors of RFC 10100 Appendix C: lists of 2^20 statuses, with the status at each listed
  * index and 0 (Valid) at every other.
  */
 export const statusListTestVectors: Array<{ bits: BitsPerStatus; lst: string; statuses: Array<[number, number]> }> = [

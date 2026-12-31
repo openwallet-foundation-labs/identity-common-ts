@@ -864,7 +864,7 @@ export class SdJwtVcInstance<
     }
 
     if (claims.status) {
-      //checks if a status field is present in the payload based on https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-02.html
+      //checks if a status field is present in the payload based on https://www.rfc-editor.org/rfc/rfc10100.html
       if (claims.status.status_list) {
         const { uri, idx } = claims.status.status_list
         const {

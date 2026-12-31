@@ -162,6 +162,17 @@ describe('fetchStatusList', () => {
       )
     })
 
+    // RFC 10100 § 8.2: a response with a Status List Token has a 2xx status
+    it.each([302, 304])('has a fetch_failed issue with the status for a %s that was not followed', async (status) => {
+      const headers = { 'Content-Type': StatusListMediaTypes.StatusListJwt }
+
+      await expect(
+        fetchStatusList({ uri, customFetcher: async () => new Response(null, { status, headers }) })
+      ).rejects.toMatchObject(
+        fetchFailed(`Could not fetch status list, response status '${status}'`, { failure: 'status', status })
+      )
+    })
+
     it('has a fetch_failed issue when the response is larger than its limit', async () => {
       await expect(
         fetchStatusList({
