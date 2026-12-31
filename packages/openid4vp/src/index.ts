@@ -82,6 +82,7 @@ export {
 } from './client-identifier-prefix/verifier-attestation'
 export { calculateX509HashClientIdPrefixValue } from './client-identifier-prefix/x509-hash'
 export { type ClientIdPrefix, zClientIdPrefix } from './client-identifier-prefix/z-client-id-prefix'
+export { validateHaipAuthorizationRequest, validateHaipClientMetadata } from './haip'
 export {
   JarmMode,
   type VerifyJarmAuthorizationResponseOptions,

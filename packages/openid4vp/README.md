@@ -55,6 +55,22 @@ const verifyJws: VerifyJwsCallback = async (signer, context) => {
 
 A signed JARM response (`direct_post.jwt`) can carry its key as `jwk` or `x5c` too. Its `issuer` in the result of `verifyJarmAuthorizationResponse` is only as trusted as the callback makes it.
 
+### HAIP
+
+`validateHaipAuthorizationRequest` checks the result of `resolveOpenid4vpAuthorizationRequest` against the
+requirements of the [High Assurance Interoperability Profile 1.0](https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html)
+on the request, including its client metadata, and returns every deviation. The other functions don't require HAIP.
+
+```ts
+const request = await client.resolveOpenid4vpAuthorizationRequest(options)
+const { valid, issues } = validateHaipAuthorizationRequest(request)
+```
+
+It does not check the certificates in `x5c`: HAIP requires that the signing certificate is not self-signed and that the
+trust anchor is not included, which the `verifyJws` callback has to check.
+
+`validateHaipClientMetadata` only checks the client metadata of a verifier.
+
 ## Dependencies
 
 - [@openid4vc/oauth2](https://www.npmjs.com/package/@openid4vc/oauth2)
