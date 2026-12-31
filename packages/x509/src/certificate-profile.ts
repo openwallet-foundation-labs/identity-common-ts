@@ -230,8 +230,9 @@ function addValidity(date: Date, { years = 0, days = 0 }: NonNullable<Certificat
   return result
 }
 
-function attributeValue(name: DistinguishedName, attribute: AttributeName): string | undefined {
-  return name.attributes.find((a) => a.name === attribute)?.value
+/** All values of an attribute, as a name can repeat it */
+function attributeValues(name: DistinguishedName, attribute: AttributeName): string[] {
+  return name.attributes.filter((a) => a.name === attribute).map((a) => a.value)
 }
 
 function validateSubject(
@@ -241,16 +242,17 @@ function validateSubject(
 ) {
   for (const attribute of Object.keys(attributes) as AttributeName[]) {
     const { required, sameAsIssuer } = attributes[attribute] ?? {}
-    const value = attributeValue(subject, attribute)
-    const issuerValue = attributeValue(issuer, attribute)
-    if (required && !value) {
+    const values = attributeValues(subject, attribute)
+    const issuerValues = attributeValues(issuer, attribute)
+    const same = values.length === issuerValues.length && values.every((value, index) => value === issuerValues[index])
+    if (required && !values.some((value) => value)) {
       issues.add({
         code: C.MISSING_SUBJECT_ATTRIBUTE,
         path: ['subject', attribute],
         message: `Subject has no ${attribute}`,
         context: { attribute },
       })
-    } else if (sameAsIssuer && value !== issuerValue && (required || issuerValue)) {
+    } else if (sameAsIssuer && !same && (required || issuerValues.some((value) => value))) {
       issues.add({
         code: C.SUBJECT_ATTRIBUTE_MISMATCH,
         path: ['subject', attribute],
@@ -259,7 +261,7 @@ function validateSubject(
       })
     }
     // X.520 clause 6.3.1, with the ISO 3166-1 alpha-2 codes
-    if (attribute === 'countryName' && value && !isCountryName(value)) {
+    if (attribute === 'countryName' && values.some((value) => value && !isCountryName(value))) {
       issues.add({
         code: C.INVALID_COUNTRY_NAME,
         path: ['subject', attribute],
@@ -331,6 +333,8 @@ function unmetRequirement(
   property: ProfileExtensionName
 ): string | undefined {
   switch (property) {
+    case 'subjectKeyIdentifier':
+      return certificate.subjectKeyIdentifier ? undefined : 'a key identifier'
     case 'authorityKeyIdentifier':
       return certificate.authorityKeyIdentifier ? undefined : 'a key identifier'
     case 'keyUsage': {

@@ -15,6 +15,7 @@ import {
   stringOtherName,
   telephoneNumbers,
   toDer,
+  validateCertificateProfile,
   verifyCertificateSignature,
   X509Error,
 } from '../index'
@@ -75,6 +76,22 @@ describe('parseCertificate', () => {
       emails: ['iaca@example.com'],
     })
     expect(cert.issuerAlternativeNames).toMatchObject({ uris: [], emails: [] })
+  })
+
+  it('parses a certificate with an issuer alternative name that cannot be decoded', () => {
+    const { der, extensions, subjectKeyIdentifier } = parseCertificate(ISSUER_ALT_NAME_CERTIFICATE_PEM)
+    const value = extensions.find((e) => e.oid === '2.5.29.18')?.value ?? new Uint8Array()
+    const offset = der.findIndex((_, start) => value.every((byte, index) => der[start + index] === byte))
+    const malformed = der.slice()
+    malformed[offset] = 0x31 // A SET instead of a SEQUENCE
+
+    const parsed = parseCertificate(malformed)
+    expect(parsed.subjectKeyIdentifier).toBe(subjectKeyIdentifier)
+    expect(parsed.issuerAlternativeNames).toMatchObject({ uris: [], emails: [] })
+    expect(
+      validateCertificateProfile(parsed, { issuerAlternativeNames: { critical: false, oneOf: ['emails', 'uris'] } })
+        .issues
+    ).toMatchObject([{ code: 'invalid_extension_value', path: ['issuerAlternativeNames'] }])
   })
 
   it('parses revocation, key identifier and QC statement extensions', () => {

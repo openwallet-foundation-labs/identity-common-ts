@@ -187,6 +187,20 @@ describe('validateCertificateProfile', () => {
     expect(codes(withIssuer('stateOrProvinceName', 'DE-BE'))).toEqual(mismatch('stateOrProvinceName'))
   })
 
+  it('checks every value of a repeated attribute', () => {
+    const repeated = (name: DistinguishedName, value: string): DistinguishedName => ({
+      ...name,
+      attributes: [...name.attributes, { type: '2.5.4.6', name: 'countryName', value }],
+    })
+    const mismatch = ['subject_attribute_mismatch', 'subject.countryName']
+    expect(codes({ ...leaf, subject: repeated(leaf.subject, 'FR') })).toEqual([mismatch])
+    expect(codes({ ...leaf, issuer: repeated(leaf.issuer, 'FR') })).toEqual([mismatch])
+    expect(codes({ ...leaf, subject: repeated(leaf.subject, 'fr') })).toEqual([
+      mismatch,
+      ['invalid_country_name', 'subject.countryName'],
+    ])
+  })
+
   it('checks that the country name is two upper case letters', () => {
     const subject = { countryName: { required: true } }
     for (const countryName of ['de', 'DEU', 'D1']) {
@@ -227,6 +241,7 @@ describe('validateCertificateProfile', () => {
 
   it('checks the values of the extensions', () => {
     const invalid = (property: string) => [['invalid_extension_value', property]]
+    expect(codes({ ...leaf, subjectKeyIdentifier: '' })).toEqual(invalid('subjectKeyIdentifier'))
     expect(codes({ ...leaf, authorityKeyIdentifier: undefined })).toEqual(invalid('authorityKeyIdentifier'))
     expect(codes({ ...leaf, crlDistributionPoints: [] })).toEqual(invalid('crlDistributionPoints'))
 
