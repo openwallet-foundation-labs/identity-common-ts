@@ -1,6 +1,9 @@
 # @owf/crypto
 
-Cryptographic utilities using the Web Crypto API and `@noble/hashes`. Platform-agnostic — works in Node.js (>=20), browsers, and React Native.
+[![npm version](https://img.shields.io/npm/v/@owf/crypto)](https://npmjs.com/package/@owf/crypto)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE)
+
+Cryptographic utilities using the Web Crypto API and `@noble/hashes`. Platform-agnostic.
 
 ## Features
 
@@ -13,13 +16,20 @@ Cryptographic utilities using the Web Crypto API and `@noble/hashes`. Platform-a
 ## Installation
 
 ```bash
+# Using npm
 npm install @owf/crypto
+
+# Using pnpm
+pnpm add @owf/crypto
+
+# Using yarn
+yarn add @owf/crypto
 ```
 
 ## Usage
 
 ```typescript
-import { generateSalt, digest, getHasher, ES256, sha256, hasher, getAesBlockEncrypter } from '@owf/crypto'
+import { generateSalt, digest, ES256, sha256, hasher, getAesBlockEncrypter } from '@owf/crypto'
 
 // Generate a random hex salt
 const salt = generateSalt(16)
@@ -44,3 +54,21 @@ const isValid = await verifier('data to sign', signature)
 const encryptBlock = await getAesBlockEncrypter(aesKey) // raw key bytes, or an AES-CBC CryptoKey with the encrypt usage
 const ciphertext = await encryptBlock(block)
 ```
+
+## Platform Support
+
+This library is **platform agnostic** and works in:
+
+- ✅ Node.js (>=22)
+- ✅ Browsers (modern browsers with ES2020 support)
+- ✅ React Native
+
+The Web Crypto based functions need a global `crypto` with `subtle` and `getRandomValues`. The hash functions of `@noble/hashes` don't.
+
+## Contributing
+
+See the [Contributing Guide](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/CONTRIBUTING.md) for details on how to contribute to this project.
+
+## License
+
+This project is licensed under the [Apache License Version 2.0](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE) (Apache-2.0).

@@ -106,17 +106,17 @@ yarn add ${fullPackageName}
 import { } from '${fullPackageName}'
 \`\`\`
 
+## API Reference
+
+*TODO: Add API documentation*
+
 ## Platform Support
 
 This library is **platform agnostic** and works in:
 
-- ✅ Node.js (>=20)
+- ✅ Node.js (>=22)
 - ✅ Browsers (modern browsers with ES2020 support)
 - ✅ React Native
-
-## API Reference
-
-*TODO: Add API documentation*
 
 ## Contributing
 

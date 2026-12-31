@@ -498,14 +498,6 @@ Natural persons (Table 4, EN 319 412-1 clause 5.1.3):
 | Identity card number | `IDC` | `IDCIT-AX1234567` |
 | National personal number | `PNO` | `PNOSE-197001019999` |
 
-## Platform Support
-
-This library is **platform agnostic** and works in:
-
-- ✅ Node.js (>=20)
-- ✅ Browsers (modern browsers with ES2020 support)
-- ✅ React Native
-
 ## API Reference
 
 ### Schemas
@@ -572,6 +564,14 @@ These, `decodeRegistrationCertificateJwt` and `decodeRegistrationCertificateCwt`
 - `verifyRegistrationCertificate(options)` - Verify a JWT or CWT registration certificate, including its status
 - `verifyRegistrationCertificateStatus(options)` - Check the status of a registration certificate in its status list
 - `VerifyRegistrationCertificateCallbacks` - The `verifyJws`, `verifyCose` and `fetch` callbacks, and the `fetchLimits` of `fetch`
+
+## Platform Support
+
+This library is **platform agnostic** and works in:
+
+- ✅ Node.js (>=22)
+- ✅ Browsers (modern browsers with ES2020 support)
+- ✅ React Native
 
 ## Contributing
 

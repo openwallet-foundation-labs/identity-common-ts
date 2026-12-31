@@ -22,7 +22,7 @@ This project follows the [OpenWallet Foundation Code of Conduct](https://tac.ope
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) >= 20
+- [Node.js](https://nodejs.org/) >= 22
 - [pnpm](https://pnpm.io/) (version specified in `package.json` under `packageManager`)
 
 ### Installation
@@ -226,36 +226,17 @@ export {}
 
 ### 5. Create README
 
-Create `packages/my-package/README.md`:
+The generator creates `packages/my-package/README.md`. If you write it yourself, copy the template in [`scripts/create-package.mjs`](scripts/create-package.mjs). All package READMEs have these sections, in this order:
 
-```markdown
-# @owf/my-package
+1. The package name, the npm and license badges, and what the package does
+2. `Installation`, with npm, pnpm and yarn
+3. `Usage`, with a subsection per topic
+4. Sections of the package itself, such as `API Reference`, `Errors` or `Dependencies`
+5. `Platform Support`
+6. `Contributing`
+7. `License`, followed by `Credits` when there are any
 
-Description of your package.
-
-## Installation
-
-```bash
-npm install @owf/my-package
-# or
-pnpm add @owf/my-package
-# or
-yarn add @owf/my-package
-```
-
-## Usage
-
-```typescript
-import { } from '@owf/my-package'
-```
-
-## API Reference
-
-Document your public API here.
-
-## License
-
-This project is licensed under the Apache License Version 2.0 (Apache-2.0).
+An overview, such as `Features` or `Specification Reference`, goes before `Installation`. Import what an example uses, and check that it compiles.
 
 ### 6. Add Tests
 

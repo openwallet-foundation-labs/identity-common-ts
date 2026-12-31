@@ -14,7 +14,22 @@ TypeScript building blocks for JSON Advanced Electronic Signatures (JAdES), alig
 - Structural checks for the B-B, B-T, B-LT, and B-LTA baseline levels
 - Built on [`@owf/jose`](../jose), which parses, signs and verifies the JWS through callbacks
 
-## Create a B-B Signature
+## Installation
+
+```bash
+# Using npm
+npm install @owf/eudi-jades
+
+# Using pnpm
+pnpm add @owf/eudi-jades
+
+# Using yarn
+yarn add @owf/eudi-jades
+```
+
+## Usage
+
+### Create a B-B Signature
 
 `signJades` validates the protected header against clause 5 and signs it with `signCompactJws`, `signFlattenedJws` or `signGeneralJws` of `@owf/jose`. The signer and the callbacks are those of `@owf/jose`. New JAdES signatures created on or after 2025-07-15 use the integer `iat` claimed signing time, which defaults to now. The historical `sigT` parameter remains accepted when verifying older signatures but is rejected when signing.
 
@@ -34,7 +49,7 @@ const { jws: general } = await signJades({ serialization: 'general', payload, si
 
 A signature needs a reference to the signing certificate (clause 5.1.7 and 5.1.8). An `x5c` signer gives it, or set `x5t#S256`, `x5t#o` or `sigX5ts` in `protectedHeader`.
 
-## Verify
+### Verify
 
 ```typescript
 import { verifyJades, verifyJadesJwt } from '@owf/eudi-jades'
@@ -47,7 +62,7 @@ const { payload: claims } = await verifyJadesJwt({ jwt, verifyJwsCallback, expec
 
 The callback verifies the signature and decides whether the signing certificate is trusted. `verify*` first decode the signature with `decodeJades`, which checks the headers against clause 5 and the B-B profile, or the one given as `profile`. `decodeJades` does the same without verifying the signature.
 
-## Errors and validation issues
+### Errors and validation issues
 
 A signature or a header that does not meet ETSI TS 119 182-1 throws a `JadesValidationError` with the `issues` of the validation, from `signJades` as well as from `decodeJades` and `verify*`. Each issue has a `code`, a `path` and a `message`. The codes are those of `SCHEMA_VALIDATION_CODES` of `@owf/identity-common`, such as `missing_value` or `not_allowed`, and of `JADES_VALIDATION_CODES` for the JAdES checks they do not cover:
 
@@ -71,7 +86,7 @@ try {
 
 The JWS itself is parsed, signed and verified by `@owf/jose`, whose `JoseError` is thrown as it is. The code of its issue says what failed, e.g. `invalid_format` for a JWS that is not well-formed and `invalid_signature` for a signature that does not verify.
 
-## Unsigned Properties and B-T
+### Unsigned Properties and B-T
 
 The JWS Unprotected Header of a JAdES signature may contain only `etsiU`. Because compact JWS has no unprotected header, a signature containing `etsiU` must use a JSON serialization.
 
@@ -90,7 +105,7 @@ const { jws } = await signJades({
 All clear `etsiU` elements are single-property objects. They cannot be mixed with base64url-encoded elements.
 Time-stamp containers in clear unsigned values require `canonAlg`, except `sigTst`, which prohibits it.
 
-## Detached Payloads
+### Detached Payloads
 
 ```typescript
 import { DETACHED_MECHANISM_IDS, signJades, verifyJades } from '@owf/eudi-jades'
@@ -110,7 +125,7 @@ await verifyJades({ jws, verifyJwsCallback, detachedPayload: payload })
 
 `sigD` is marked critical. For `ObjectIdByURIHash`, `hashM` and `hashV` are required and the JWS Payload contributes an empty stream to the signature computation, so no payload is given when signing or verifying, and `decodeJades` and `verifyJades` reject a `detachedPayload`. The signature then covers only the `hashV` digests: fetch each object of `pars` and compare its `hashM` digest with `hashV` yourself. For `HttpHeaders`, `b64` is set to `false`, and `hashM`, `hashV` and `ctys` are prohibited.
 
-## Baseline Profiles
+### Baseline Profiles
 
 ```typescript
 import { decodeJades, JadesProfile, validateProfile } from '@owf/eudi-jades'
@@ -136,6 +151,20 @@ validateProfile(header, JadesProfile.B_LT, unprotectedHeader, {
 })
 ```
 
+## Platform Support
+
+This library is **platform agnostic** and works in:
+
+- ✅ Node.js (>=22)
+- ✅ Browsers (modern browsers with ES2020 support)
+- ✅ React Native
+
+Signing and verification are provided as callbacks.
+
+## Contributing
+
+See the [Contributing Guide](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/CONTRIBUTING.md) for details on how to contribute to this project.
+
 ## License
 
-Apache-2.0
+This project is licensed under the [Apache License Version 2.0](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE) (Apache-2.0).

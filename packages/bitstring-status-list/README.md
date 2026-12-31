@@ -153,13 +153,13 @@ The errors of this package extend `IdentityError` from `@owf/identity-common`:
 
 - `BitstringStatusListError`: the calling code asked for something that can't be done, such as an index that is not one of the list, a status that doesn't fit in `statusSize`, a list smaller than 16KB, or an option that is out of range, e.g. a `now` that is not a valid date.
 
-## Platform support
+## Platform Support
 
-This library works in:
+This library is **platform agnostic** and works in:
 
-- Node.js (>=20)
-- Browsers with ES2020 support
-- React Native
+- ✅ Node.js (>=22)
+- ✅ Browsers (modern browsers with ES2020 support)
+- ✅ React Native
 
 ## Contributing
 

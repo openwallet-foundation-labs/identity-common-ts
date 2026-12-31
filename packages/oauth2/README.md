@@ -42,6 +42,45 @@ yarn add @openid4vc/oauth2
 import { Oauth2AuthorizationServer, Oauth2Client, Oauth2ResourceServer } from '@openid4vc/oauth2'
 ```
 
+- `Oauth2Client` creates authorization requests, retrieves access tokens and requests resources.
+- `Oauth2AuthorizationServer` creates the metadata, and parses, verifies and answers the requests of clients.
+- `Oauth2ResourceServer` verifies requests with an access token.
+
+Each takes the `callbacks` it needs, which provide the cryptography:
+
+```ts
+import { clientAuthenticationNone, Oauth2Client } from '@openid4vc/oauth2'
+
+const client = new Oauth2Client({
+  callbacks: {
+    hash, // a digest, e.g. for PKCE and DPoP
+    generateRandom, // random bytes of your CSPRNG
+    signJws, // a `SignJwsCallback` of @owf/jose
+    clientAuthentication: clientAuthenticationNone({ clientId: 'my-client' }),
+  },
+})
+
+const authorizationServerMetadata = await client.fetchAuthorizationServerMetadata('https://as.example.com')
+if (!authorizationServerMetadata) throw new Error('The authorization server has no metadata')
+
+// Sends a pushed authorization request when the server requires it
+const { authorizationRequestUrl, pkce } = await client.createAuthorizationRequestUrl({
+  authorizationServerMetadata,
+  clientId: 'my-client',
+  redirectUri: 'https://client.example.com/callback',
+  scope: 'openid',
+  state,
+})
+
+// After the redirect back to the client
+const { accessTokenResponse } = await client.retrieveAuthorizationCodeAccessToken({
+  authorizationServerMetadata,
+  authorizationCode,
+  pkceCodeVerifier: pkce?.codeVerifier,
+  redirectUri: 'https://client.example.com/callback',
+})
+```
+
 ## Dependencies
 
 - [@openid4vc/utils](https://www.npmjs.com/package/@openid4vc/utils)

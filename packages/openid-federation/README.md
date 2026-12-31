@@ -16,10 +16,19 @@ Previously published as `@openid-federation/core` from
 ## Installation
 
 ```bash
+# Using npm
 npm install @owf/openid-federation
+
+# Using pnpm
+pnpm add @owf/openid-federation
+
+# Using yarn
+yarn add @owf/openid-federation
 ```
 
-## Callbacks
+## Usage
+
+### Callbacks
 
 ```typescript
 import type { SignCallback, VerifyCallback } from '@owf/openid-federation'
@@ -27,7 +36,7 @@ import type { SignCallback, VerifyCallback } from '@owf/openid-federation'
 // Called with the JWS signing input and the JWK of the `kid` in the header. Return the JWS signature.
 const signJwtCallback: SignCallback = async ({ toBeSigned, jwk }) => {
   const privateKey = await getPrivateKey(jwk.kid)
-  return new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, toBeSigned))
+  return new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, new Uint8Array(toBeSigned)))
 }
 
 // Called with the JWS signing input, the signature and the JWK the statement must be signed with
@@ -35,13 +44,13 @@ const verifyJwtCallback: VerifyCallback = async ({ data, signature, jwk }) => {
   const publicKey = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, [
     'verify',
   ])
-  return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, publicKey, signature, data)
+  return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, publicKey, new Uint8Array(signature), new Uint8Array(data))
 }
 ```
 
-## Entity statements
+### Entity statements
 
-### Creating an entity configuration
+#### Creating an entity configuration
 
 ```typescript
 import { createEntityConfiguration } from '@owf/openid-federation'
@@ -69,7 +78,7 @@ const entityConfigurationJwt = await createEntityConfiguration({
 `iat`, `exp` and the other date claims are NumericDate values (seconds since the epoch). Parsed claims return them as
 `Date` objects.
 
-### Creating a subordinate statement
+#### Creating a subordinate statement
 
 ```typescript
 import { createEntityStatement } from '@owf/openid-federation'
@@ -91,7 +100,7 @@ const subordinateStatementJwt = await createEntityStatement({
 })
 ```
 
-### Fetching
+#### Fetching
 
 ```typescript
 import { fetchEntityConfiguration, fetchEntityStatement } from '@owf/openid-federation'
@@ -112,7 +121,7 @@ const subordinateStatement = await fetchEntityStatement({
 `fetchEntityConfiguration` checks that the entity configuration is about the requested entity and signed with one of its
 own keys. `fetchEntityStatement` checks the `iss` and `sub` of the statement and its signature with the issuer's keys.
 
-## Resolving trust chains
+### Resolving trust chains
 
 ```typescript
 import { resolveTrustChains } from '@owf/openid-federation'
@@ -161,7 +170,7 @@ for (const { entityIds, reason } of failures) {
 }
 ```
 
-## Metadata policies
+### Metadata policies
 
 The policy functions the resolver uses are exported as well:
 
@@ -181,7 +190,7 @@ throws a `PolicyValidationError`.
 
 This library is **platform agnostic** and works in:
 
-- ✅ Node.js (>=20)
+- ✅ Node.js (>=22)
 - ✅ Browsers (modern browsers with ES2020 support)
 - ✅ React Native
 

@@ -16,12 +16,21 @@ Profiles such as [`@owf/eudi-access-certificate`](../eudi-access-certificate) (E
 ## Installation
 
 ```bash
+# Using npm
 npm install @owf/x509
+
+# Using pnpm
+pnpm add @owf/x509
+
+# Using yarn
+yarn add @owf/x509
 ```
 
-## Certificates
+## Usage
 
-### Parsing
+### Certificates
+
+#### Parsing
 
 ```typescript
 import { parseCertificate } from '@owf/x509'
@@ -31,7 +40,7 @@ const cert = parseCertificate(pem) // PEM, base64 DER or DER bytes
 cert.subject.commonName
 cert.subject.rfc4514          // 'CN=Example,O=Example GmbH,C=DE'
 cert.serialNumber             // lowercase hex
-cert.notBefore / cert.notAfter
+cert.notBefore, cert.notAfter
 cert.publicKey.jwk            // EC (P-256/384/521) and RSA keys as JWK
 cert.policies                 // [{ oid, cpsUris, userNotices }]
 cert.subjectAlternativeNames  // { dnsNames, uris, emails, ipAddresses, directoryNames, otherNames }
@@ -42,7 +51,7 @@ cert.qcStatements             // RFC 3739 / ETSI EN 319 412-5
 cert.extensions               // every extension as { oid, critical, value }
 ```
 
-### Verifying a signature
+#### Verifying a signature
 
 ```typescript
 import { verifyCertificateSignature } from '@owf/x509'
@@ -51,7 +60,7 @@ const ok = await verifyCertificateSignature(cert, issuerPem, async ({ data, sign
   const key = await crypto.subtle.importKey('jwk', publicKey.jwk!, { name: 'ECDSA', namedCurve: 'P-256' }, false, [
     'verify',
   ])
-  return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, signatureP1363, data)
+  return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, new Uint8Array(signatureP1363), new Uint8Array(data))
 })
 ```
 
@@ -59,7 +68,7 @@ The verifier receives the signed bytes, the signature both as encoded (DER for E
 WebCrypto expects), and the issuer public key as SPKI and JWK. Issuer name and key identifiers have to match as well.
 This checks a single link. Path building to a trust anchor is up to the caller.
 
-### Creating
+#### Creating
 
 ```typescript
 import { createCertificate, stringOtherName, ATTRIBUTE_TYPES } from '@owf/x509'
@@ -84,7 +93,7 @@ const cert = await createCertificate({
   },
   crlDistributionPoints: ['https://ca.example.com/crl'],
   hasher: digest, // optional: subject key identifier (RFC 7093 method 1)
-  signer: async (tbs) => new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, caKey, tbs)),
+  signer: async (tbs) => new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, caKey, new Uint8Array(tbs))),
   signatureEncoding: 'ieee-p1363', // default (WebCrypto); use 'der' for most KMS / HSM APIs
 })
 ```
@@ -101,9 +110,9 @@ const signature = await remoteSigningService.sign(prepared.tbs)
 const cert = assembleCertificate(prepared, signature, 'der')
 ```
 
-## CRLs
+### CRLs
 
-### Parsing and checking revocation
+#### Parsing and checking revocation
 
 ```typescript
 import { checkRevocation, parseCrl } from '@owf/x509'
@@ -136,7 +145,7 @@ already verified.
 `parseCrl` limits the number of entries to 100 000 by default, to protect against resource exhaustion by untrusted
 input. Raise it with `parseCrl(input, { maxEntries })`.
 
-### Creating
+#### Creating
 
 ```typescript
 import { createCrl } from '@owf/x509'
@@ -162,3 +171,21 @@ crl.pem // -----BEGIN X509 CRL-----
 - Certification path building and validation (RFC 5280 clause 6)
 - OCSP
 - Certificate signing requests
+
+## Platform Support
+
+This library is **platform agnostic** and works in:
+
+- ✅ Node.js (>=22)
+- ✅ Browsers (modern browsers with ES2020 support)
+- ✅ React Native
+
+Signing, signature verification and hashing are provided as callbacks.
+
+## Contributing
+
+See the [Contributing Guide](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/CONTRIBUTING.md) for details on how to contribute to this project.
+
+## License
+
+This project is licensed under the [Apache License Version 2.0](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE) (Apache-2.0).

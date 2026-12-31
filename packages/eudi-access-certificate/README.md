@@ -15,10 +15,19 @@ in browsers and in React Native, and signing is a callback.
 ## Installation
 
 ```bash
+# Using npm
 npm install @owf/eudi-access-certificate @owf/x509
+
+# Using pnpm
+pnpm add @owf/eudi-access-certificate @owf/x509
+
+# Using yarn
+yarn add @owf/eudi-access-certificate @owf/x509
 ```
 
-## Parsing
+## Usage
+
+### Parsing
 
 ```typescript
 import { parseAccessCertificate } from '@owf/eudi-access-certificate'
@@ -40,7 +49,7 @@ ac.certificate.subjectAlternativeNames.dnsNames // e.g. for the OpenID4VP x509_s
 
 If you already have a parsed certificate from `@owf/x509`, use `toAccessCertificate(certificate)`.
 
-### Relation to registration certificates
+#### Relation to registration certificates
 
 A registration certificate (ETSI TS 119 475, see [`@owf/eudi-registration-certificate`](../eudi-registration-certificate)) is bound to the access certificate
 through its `sub` claim. `getAccessCertificateSubjectIdentifier(ac)` returns the value to compare it with: the
@@ -57,7 +66,7 @@ const result = validateRegistrationCertificate(header, payload, {
 })
 ```
 
-## Validation
+### Validation
 
 `validateAccessCertificate` checks the certificate profile of TS 119 411-8 clause 6.6.1 and the profiles it
 references (ETSI EN 319 412-1/-2/-3/-5), with these codes of `ACCESS_CERTIFICATE_VALIDATION_CODES`:
@@ -68,6 +77,7 @@ references (ETSI EN 319 412-1/-2/-3/-5), with these codes of `ACCESS_CERTIFICATE
 | `missing_cps_uri` | error | GEN-6.6.1-06 |
 | `missing_contact` | error | GEN-6.6.1-07: SAN website, telephone number or email address |
 | `missing_organization_identifier` / `invalid_organization_identifier` / `invalid_greece_country_code` | error | GEN-6.6.1-05 (legal persons) |
+| `unknown_subject_type` | error | The certificate is not recognizable as one of a natural or of a legal person |
 | `missing_common_name` / `missing_country_name` / `missing_organization_name` | error | EN 319 412-2 / 412-3 |
 | `missing_natural_person_name` | error | EN 319 412-2: givenName and/or surname, or pseudonym |
 | `missing_serial_number` / `invalid_serial_number` | error | GEN-6.6.1-10: the registered identifier of a natural person, encoded per EN 319 412-1 clause 5.1.3 (TS 119 475 table 3 and GEN-5.1.5-01) |
@@ -93,11 +103,13 @@ for (const issue of issues) {
 const checked = parseAndValidateAccessCertificate(pem)
 ```
 
+`createAccessCertificate` also reports `invalid_country_name`, for a `countryName` that is not an ISO 3166-1 alpha-2 code.
+
 `valid` is `false` when any issue is an error. Each issue has a `path` into the `AccessCertificate`. `expired` and
 `not_yet_valid` are the common codes of `VALIDATION_CODES` from `@owf/identity-common`, and carry the date as
 `context`: `expiredAt` (the `notAfter`) or `validFrom` (the `notBefore`).
 
-## Signature and revocation checks
+### Signature and revocation checks
 
 These are generic X.509 operations. Run them with `@owf/x509` on `ac.certificate`:
 
@@ -113,7 +125,7 @@ const status = await checkRevocation({ certificate: ac.certificate, crl, crlIssu
 
 Take the provider CA from the trusted list of access certificate providers (see [`@owf/eudi-lote`](../eudi-lote)).
 
-## Creation
+### Creation
 
 Certificates are created without handing over any private key:
 
@@ -144,7 +156,7 @@ const ac = await createAccessCertificate({
   notAfter: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
   signatureAlgorithm: 'ES256',
   crlDistributionPoints: ['https://ca.example.com/crl'],
-  signer: async (tbs) => new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, caKey, tbs)),
+  signer: async (tbs) => new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, caKey, new Uint8Array(tbs))),
   signatureEncoding: 'ieee-p1363', // default, as produced by WebCrypto; use 'der' for most KMS/HSM APIs
 })
 
@@ -167,3 +179,21 @@ template if you need to adjust it further.
 - Certificate transparency (OVR-6.4.5-02)
 - Checking the wallet-relying party against the national register (REG-6.2.2-03), which is the provider's job at
   issuance
+
+## Platform Support
+
+This library is **platform agnostic** and works in:
+
+- ✅ Node.js (>=22)
+- ✅ Browsers (modern browsers with ES2020 support)
+- ✅ React Native
+
+Signing, signature verification and hashing are provided as callbacks.
+
+## Contributing
+
+See the [Contributing Guide](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/CONTRIBUTING.md) for details on how to contribute to this project.
+
+## License
+
+This project is licensed under the [Apache License Version 2.0](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE) (Apache-2.0).

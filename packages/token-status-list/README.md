@@ -1,5 +1,8 @@
 # @owf/token-status-list
 
+[![npm version](https://img.shields.io/npm/v/@owf/token-status-list)](https://npmjs.com/package/@owf/token-status-list)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE)
+
 Implementation of [Token Status List (draft-ietf-oauth-status-list)](https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/)
 with core bitstring handling, JWT transport, and CWT/CBOR transport — all in one package.
 
@@ -15,7 +18,14 @@ with core bitstring handling, JWT transport, and CWT/CBOR transport — all in o
 ## Installation
 
 ```bash
+# Using npm
 npm install @owf/token-status-list
+
+# Using pnpm
+pnpm add @owf/token-status-list
+
+# Using yarn
+yarn add @owf/token-status-list
 ```
 
 ## Usage
@@ -279,7 +289,7 @@ the size of the number of Referenced Tokens multiplied by `bits` divided by 8,
 or greater. Section 13.4 recommends byte-aligned list sizes but does not require
 them. Callers that need the original logical length must preserve it separately.
 
-## API
+## API Reference
 
 ### Core
 
@@ -325,3 +335,21 @@ them. Callers that need the original logical length must preserve it separately.
 | `StatusListCbor` | The `status_list` claim, with its `StatusList` decompressed when read |
 | `StatusListCwtClaimKey` | The claim keys of `ttl` (65534) and `status_list` (65533) |
 | `StatusListInfo` | The status list entry an ISO/IEC 18013-5 MSO refers to |
+
+## Platform Support
+
+This library is **platform agnostic** and works in:
+
+- ✅ Node.js (>=22)
+- ✅ Browsers (modern browsers with ES2020 support)
+- ✅ React Native
+
+Cryptographic operations (signing, verification, hashing, AES) are provided as callbacks. If no global `fetch` is available, pass a `customFetcher` to `fetchStatusList`.
+
+## Contributing
+
+See the [Contributing Guide](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/CONTRIBUTING.md) for details on how to contribute to this project.
+
+## License
+
+This project is licensed under the [Apache License Version 2.0](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE) (Apache-2.0).

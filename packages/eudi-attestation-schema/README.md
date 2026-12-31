@@ -1,5 +1,8 @@
 # @owf/eudi-attestation-schema
 
+[![npm version](https://img.shields.io/npm/v/@owf/eudi-attestation-schema)](https://npmjs.com/package/@owf/eudi-attestation-schema)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE)
+
 > **⚠️ Experimental:** This package is experimental. The underlying ETSI specification is not yet finalized, and this implementation is used to test the upcoming approach. Breaking changes are possible until the specification is stable.
 
 SDK for creating, signing, and validating attestation schema metadata (SchemaMeta) per the **EUDI TS11 Catalogue of Attestations** specification.
@@ -19,9 +22,14 @@ This SDK implements the TS11 data model for the EUDI Catalogue of Attestations, 
 ## Installation
 
 ```bash
+# Using npm
 npm install @owf/eudi-attestation-schema
-# or
+
+# Using pnpm
 pnpm add @owf/eudi-attestation-schema
+
+# Using yarn
+yarn add @owf/eudi-attestation-schema
 ```
 
 ## Usage
@@ -427,6 +435,20 @@ A profile must not declare `cryptographicBindingMethodsSupported` or `proofTypes
 
 **FrameworkType**: `etsi_tl`, `x509`
 
+## Platform Support
+
+This library is **platform agnostic** and works in:
+
+- ✅ Node.js (>=22)
+- ✅ Browsers (modern browsers with ES2020 support)
+- ✅ React Native
+
+Signing, verification and fetching the referenced schemas are provided as callbacks.
+
+## Contributing
+
+See the [Contributing Guide](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/CONTRIBUTING.md) for details on how to contribute to this project.
+
 ## License
 
-Apache-2.0
+This project is licensed under the [Apache License Version 2.0](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE) (Apache-2.0).
