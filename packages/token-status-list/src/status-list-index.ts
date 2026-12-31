@@ -71,7 +71,8 @@ class SeededRandom {
       // without this the do/while in nextInt would spin forever.
       if (digest.length < 4) {
         throw new StatusListError(
-          `hasher returned ${digest.length} bytes for ${SEED_HASH_ALGORITHM}, expected at least 4`
+          `hasher returned ${digest.length} bytes for ${SEED_HASH_ALGORITHM}, expected at least 4`,
+          { code: 'invalid_argument', context: { argument: 'hasher' } }
         )
       }
       this.buffer = digest
@@ -121,7 +122,10 @@ export class StatusListIndexAllocator {
 
   next(): number {
     if (this.position >= this.indices.length) {
-      throw new StatusListError('No status list indices remain')
+      throw new StatusListError('No status list indices remain', {
+        code: 'status_list_full',
+        context: { totalStatuses: this.indices.length },
+      })
     }
 
     return this.indices[this.position++]
@@ -149,18 +153,24 @@ export async function createStatusListIndexAllocator(
 
 function validateLength(length: number): void {
   if (!Number.isSafeInteger(length) || length <= 0 || length > 0xffffffff) {
-    throw new StatusListError('length must be a positive safe integer no greater than 2^32 - 1')
+    throw new StatusListError('length must be a positive safe integer no greater than 2^32 - 1', {
+      code: 'invalid_argument',
+      context: { argument: 'length' },
+    })
   }
 }
 
 function validatePosition(position: number, length: number): void {
   if (!Number.isSafeInteger(position) || position < 0 || position > length) {
-    throw new StatusListError('position must be between 0 and length')
+    throw new StatusListError('position must be between 0 and length', {
+      code: 'invalid_argument',
+      context: { argument: 'position' },
+    })
   }
 }
 
 function validateSeed(seed: Uint8Array): void {
   if (seed.length === 0) {
-    throw new StatusListError('seed must not be empty')
+    throw new StatusListError('seed must not be empty', { code: 'invalid_argument', context: { argument: 'seed' } })
   }
 }

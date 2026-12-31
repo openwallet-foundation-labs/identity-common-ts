@@ -23,17 +23,28 @@ export function toDer(input: DerInput, label: string = PEM_LABELS.certificate): 
   if (input instanceof Uint8Array) return input
   if (input instanceof ArrayBuffer) return new Uint8Array(input)
   if (typeof input !== 'string') {
-    throw new X509Error('Input must be DER bytes, a base64 DER string, or PEM')
+    throw new X509Error('Input must be DER bytes, a base64 DER string, or PEM', {
+      code: 'invalid_argument',
+      context: { argument: 'input' },
+    })
   }
   let body = input
   if (input.includes('-----BEGIN')) {
     const pem = input.match(new RegExp(`-----BEGIN ${label}-----([\\s\\S]*?)-----END ${label}-----`))
-    if (!pem) throw new X509Error(`No PEM block with label "${label}" found`)
+    if (!pem) {
+      throw new X509Error(`No PEM block with label "${label}" found`, {
+        code: 'invalid_format',
+        context: { format: 'pem' },
+      })
+    }
     body = pem[1]
   }
   body = body.replace(/\s/g, '')
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body)) {
-    throw new X509Error('Input is neither PEM nor base64 encoded DER')
+    throw new X509Error('Input is neither PEM nor base64 encoded DER', {
+      code: 'invalid_format',
+      context: { format: 'base64' },
+    })
   }
   return base64.decode(body)
 }

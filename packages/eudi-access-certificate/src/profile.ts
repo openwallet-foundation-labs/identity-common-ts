@@ -1,5 +1,5 @@
 import { type Certificate, type CertificateInput, parseCertificate, telephoneNumbers } from '@owf/x509'
-import { AccessCertificateValidationError } from './access-certificate-error'
+import { AccessCertificateError, asAccessCertificateError } from './access-certificate-error'
 import {
   ACCESS_CERTIFICATE_POLICIES,
   ACCESS_CERTIFICATE_POLICY_INFO,
@@ -56,10 +56,15 @@ export function toAccessCertificate(certificate: Certificate): AccessCertificate
  * certificate; it does not check it against the profile or verify its signature.
  *
  * @param input DER bytes, base64 encoded DER, or PEM
- * @throws X509Error when the input is not a well-formed X.509 certificate
+ * @throws AccessCertificateError when the input is not a well-formed X.509 certificate, with the
+ * issues of the `X509Error` and that error as `cause`
  */
 export function parseAccessCertificate(input: CertificateInput): AccessCertificate {
-  return toAccessCertificate(parseCertificate(input))
+  try {
+    return toAccessCertificate(parseCertificate(input))
+  } catch (error) {
+    throw asAccessCertificateError(error, 'Invalid access certificate')
+  }
 }
 
 /**
@@ -67,13 +72,13 @@ export function parseAccessCertificate(input: CertificateInput): AccessCertifica
  * for legal persons or the `serialNumber` for natural persons. This is the value a
  * registration certificate (ETSI TS 119 475) is bound to via its `sub` claim.
  *
- * @throws AccessCertificateValidationError when the certificate does not have that identifier, or
+ * @throws AccessCertificateError when the certificate does not have that identifier, or
  * when its subject type is unknown
  */
 export function getAccessCertificateSubjectIdentifier(accessCertificate: AccessCertificate): string {
   const { subjectType } = accessCertificate
   if (!subjectType) {
-    throw new AccessCertificateValidationError('Access certificate has no subject identifier', {
+    throw new AccessCertificateError('Access certificate has no subject identifier', {
       issues: [
         {
           severity: 'error',
@@ -89,7 +94,7 @@ export function getAccessCertificateSubjectIdentifier(accessCertificate: AccessC
   if (!identifier) {
     // subjectIdentifierIssue always returns the missing issue for an empty identifier
     const issue = subjectIdentifierIssue(subjectType, undefined, ['certificate', 'subject'])
-    throw new AccessCertificateValidationError('Access certificate has no subject identifier', {
+    throw new AccessCertificateError('Access certificate has no subject identifier', {
       issues: issue ? [issue] : [],
     })
   }

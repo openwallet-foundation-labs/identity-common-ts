@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-export { AccessCertificateError, AccessCertificateValidationError } from './access-certificate-error'
+export { AccessCertificateError } from './access-certificate-error'
 export type { AccessCertificatePolicy, AccessCertificateSubjectType } from './constants'
 export { ACCESS_CERTIFICATE_POLICIES, ACCESS_CERTIFICATE_POLICY_INFO } from './constants'
 export {

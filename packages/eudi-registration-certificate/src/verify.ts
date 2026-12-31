@@ -4,10 +4,10 @@
  * @see https://www.etsi.org/deliver/etsi_ts/119400_119499/119475/01.02.01_60/ts_119475v010201p.pdf
  */
 
-import { CwtClaimVerificationError, CwtPayload } from '@owf/cose'
+import { CoseError, CwtPayload } from '@owf/cose'
 import { verifyJadesJwt } from '@owf/eudi-jades'
 import { secondsToDate } from '@owf/identity-common'
-import { JoseValidationError } from '@owf/jose'
+import { JoseError } from '@owf/jose'
 import { parseRegistrationCertificateCwt, verifyCwtSignature } from './cwt'
 import { REGISTRATION_CERTIFICATE_JWS_ALGORITHMS } from './schemas'
 import { decodeRegistrationCertificateJwt } from './signer'
@@ -126,6 +126,12 @@ export async function verifyRegistrationCertificate({
 function verificationError(error: unknown) {
   return asValidationError(error, 'Registration certificate does not verify', {
     code: 'invalid_signature',
-    path: error instanceof JoseValidationError || error instanceof CwtClaimVerificationError ? ['payload'] : [],
+    path: isClaimError(error) ? ['payload'] : [],
   })
 }
+
+const CLAIM_CODES = ['claim_missing', 'claim_value_mismatch', 'expired', 'not_yet_valid'] as const
+
+// A claim issue of `@owf/jose` or `@owf/cose` is about the payload
+const isClaimError = (error: unknown) =>
+  (error instanceof JoseError || error instanceof CoseError) && error.findIssue(CLAIM_CODES) !== undefined

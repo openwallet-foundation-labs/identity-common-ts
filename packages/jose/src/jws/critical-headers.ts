@@ -1,5 +1,5 @@
 import { ValidationIssues } from '@owf/identity-common'
-import { JoseValidationError, type JoseValidationIssue } from '../error'
+import { JoseError, type JoseValidationIssue } from '../error'
 import { hasOwn } from '../utils/object'
 import type { JwsProtectedHeader, JwsUnprotectedHeader } from './z-jws'
 
@@ -46,7 +46,7 @@ export interface AssertCriticalHeaderParametersOptions {
 /**
  * Verifies the `crit` header parameter of a JWS.
  *
- * @throws JoseValidationError with an `invalid_crit` or `unsupported_crit` issue for each way `crit`
+ * @throws JoseError with an `invalid_crit` or `unsupported_crit` issue for each way `crit`
  * is invalid, or names a parameter that is not understood.
  * @see https://www.rfc-editor.org/rfc/rfc7515#section-4.1.11
  */
@@ -99,15 +99,14 @@ export function assertCriticalHeaderParameters({
     }
   })
 
-  if (issues.issues.length)
-    throw new JoseValidationError('Invalid JWS crit header parameter', { issues: issues.issues })
+  if (issues.issues.length) throw new JoseError('Invalid JWS crit header parameter', { issues: issues.issues })
 }
 
 /**
  * Whether the payload of a JWS is base64url encoded, per `b64`. RFC 7797 requires `b64` to be listed
  * in `crit`.
  *
- * @throws JoseValidationError with an `invalid_crit` issue if `b64` is used without being marked critical.
+ * @throws JoseError with an `invalid_crit` issue if `b64` is used without being marked critical.
  * @see https://www.rfc-editor.org/rfc/rfc7797#section-6
  */
 export function isPayloadBase64UrlEncoded(protectedHeader: JwsProtectedHeader): boolean {
@@ -115,7 +114,7 @@ export function isPayloadBase64UrlEncoded(protectedHeader: JwsProtectedHeader): 
   if (b64 === undefined) return true
 
   if (!protectedHeader.crit?.includes('b64')) {
-    throw new JoseValidationError('Invalid JWS crit header parameter', {
+    throw new JoseError('Invalid JWS crit header parameter', {
       issues: [
         {
           severity: 'error',

@@ -1,6 +1,6 @@
 import { type Hasher, parseWithSchema, stringToBytes } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { JoseSignerError } from '../error'
+import { JoseError } from '../error'
 import { extractJwkFromJwkSet, isJwkInSet } from '../jwk/jwks'
 import { calculateJwkThumbprint, calculateJwkThumbprintUri } from '../jwk/thumbprint'
 import { zPublicJwk } from '../jwk/z-jwk'
@@ -86,6 +86,15 @@ describe('zPublicJwk', () => {
       issues: [{ code: 'not_allowed', path: ['k'] }],
     })
   })
+
+  it('rejects the private key of an AKP key', () => {
+    const publicKey = { kty: 'AKP', alg: 'ML-DSA-44', pub: 'pub' }
+    expect(parseWithSchema(zPublicJwk, publicKey).success).toBe(true)
+    expect(parseWithSchema(zPublicJwk, { ...publicKey, priv: 'priv' })).toMatchObject({
+      success: false,
+      issues: [{ code: 'not_allowed', path: ['priv'] }],
+    })
+  })
 })
 
 describe('jwks', () => {
@@ -136,8 +145,8 @@ describe('extractJwkFromJwkSet for a kid that more than one key in the set has',
   it('rejects the kid as ambiguous when the keys differ', () => {
     expect(() => extractJwkFromJwkSet({ jwks: { keys: [key, otherKey] }, kid: 'key-1', use: 'sig' })).toThrow(
       expect.objectContaining({
-        name: JoseSignerError.name,
-        message: expect.stringContaining(`The jwks contains 2 keys with kid 'key-1' that differ`),
+        name: JoseError.name,
+        issues: [expect.objectContaining({ code: 'key_not_found', context: { kid: 'key-1' } })],
       })
     )
   })
@@ -195,8 +204,8 @@ describe('extractJwkFromJwkSet for a kid that more than one key in the set has',
   it('rejects a missing kid as ambiguous when the keys for the use differ', () => {
     expect(() => extractJwkFromJwkSet({ jwks: { keys: [key, otherKey] }, use: 'sig' })).toThrow(
       expect.objectContaining({
-        name: JoseSignerError.name,
-        message: expect.stringContaining('No kid provided and the jwks contains 2 keys for this use.'),
+        name: JoseError.name,
+        issues: [expect.objectContaining({ code: 'key_not_found' })],
       })
     )
   })

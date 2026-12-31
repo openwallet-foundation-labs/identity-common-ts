@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { JoseSignerError } from '../error'
 import { jwsSignerFromHeader } from '../jws/signer'
 import { verifyJwt } from '../jwt/verify-jwt'
-import { unsignedCompactJws } from './context'
+import { unsignedCompactJws, validationIssue } from './context'
 
 const mismatch = `kid in header starts with a did that is different from the did value in 'iss'`
 
@@ -138,7 +137,7 @@ describe('binding a did kid to the iss', () => {
           return { verified: true, signerJwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' } }
         },
       })
-    ).rejects.toThrow(JoseSignerError)
+    ).rejects.toThrow(validationIssue(['kid'], 'claim_value_mismatch'))
     expect(calls).toBe(0)
   })
 })

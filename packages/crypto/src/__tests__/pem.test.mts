@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { base64DerToPem, parseCertificate, parseCertificateChain, pemToDer } from '../pem'
+import { cryptoIssue } from './context'
 
 const SAMPLE_CERT_PEM = `-----BEGIN CERTIFICATE-----
 MIIBkTCB+wIJALRiMLAh0ESOMA0GCSqGSIb3DQEBCwUAMBExDzANBgNVBAMMBnRl
@@ -47,11 +48,11 @@ describe('pem', () => {
     })
 
     it('should throw on invalid PEM', () => {
-      expect(() => parseCertificateChain('not a cert')).toThrow('No valid certificates found in PEM string')
+      expect(() => parseCertificateChain('not a cert')).toThrow(cryptoIssue('invalid_format', { format: 'pem' }))
     })
 
     it('should throw on empty string', () => {
-      expect(() => parseCertificateChain('')).toThrow('No valid certificates found in PEM string')
+      expect(() => parseCertificateChain('')).toThrow(cryptoIssue('invalid_format', { format: 'pem' }))
     })
   })
 
@@ -70,7 +71,7 @@ describe('pem', () => {
     })
 
     it('should throw on invalid PEM', () => {
-      expect(() => parseCertificate('not a cert')).toThrow('No valid certificate found in PEM string')
+      expect(() => parseCertificate('not a cert')).toThrow(cryptoIssue('invalid_format', { format: 'pem' }))
     })
   })
 
@@ -109,7 +110,7 @@ describe('pem', () => {
     })
 
     it('should throw on invalid input', () => {
-      expect(() => pemToDer('not a pem')).toThrow('No valid PEM block found')
+      expect(() => pemToDer('not a pem')).toThrow(cryptoIssue('invalid_format', { format: 'pem' }))
     })
   })
 
@@ -135,7 +136,7 @@ describe('pem', () => {
       ['pemToDer', () => pemToDer(pemBoundaries)],
     ])('%s should reject many unterminated blocks in linear time', (_, parse) => {
       const start = performance.now()
-      expect(parse).toThrow()
+      expect(parse).toThrow(cryptoIssue('invalid_format', { format: 'pem' }))
       expect(performance.now() - start).toBeLessThan(1000)
     })
   })

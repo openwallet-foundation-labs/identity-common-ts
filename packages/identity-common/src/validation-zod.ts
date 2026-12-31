@@ -331,8 +331,8 @@ export function parseWithSchema<
 /**
  * Parse a value with a zod schema, throwing a {@link ValidationError} with its issues, see
  * {@link schemaIssueToValidationIssue}, when it does not validate. Pass `ErrorClass` to throw
- * the validation error of a package, e.g. `JoseValidationError`. The value is not part of the
- * message, as it may be confidential.
+ * the error of a package, e.g. `JoseError`. The value is not part of the message, as it may be
+ * confidential.
  */
 export function parseWithErrorHandling<Schema extends z.ZodType>(
   schema: Schema,

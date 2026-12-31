@@ -1,16 +1,13 @@
-import { hex, ValidationError } from '@owf/identity-common'
+import { hex } from '@owf/identity-common'
 import { describe, expect, test } from 'vitest'
 import z from 'zod'
-import { CborDecodeError, cborEncode } from '../cbor'
+import { cborEncode } from '../cbor'
 import { Tag } from '../cbor/cbor-x'
 import {
   type AnyCwt,
   type CoseHeadersFor,
-  CosePayloadInvalidStructureError,
   Cwt,
-  CwtDetachedPayloadError,
   CwtPayload,
-  CwtPayloadDecodeError,
   type CwtStaticThis,
   type CwtStructures,
   extendCoseHeaderClaims,
@@ -25,7 +22,7 @@ import {
   SignatureAlgorithm,
 } from '../cose'
 import { TypedMap } from '../utils/typed-map'
-import { mac0Context, macKey, sign1Context, signKey } from './context'
+import { coseIssue, mac0Context, macKey, sign1Context, signKey } from './context'
 
 describe('Cwt', () => {
   describe('Sign1 based CWT', () => {
@@ -149,12 +146,20 @@ describe('Cwt', () => {
   })
 
   describe('fromToken with malformed input', () => {
-    test('should throw a CborDecodeError describing the input when it is not valid cbor', () => {
+    test('should throw an invalid_format error describing the input when it is not valid cbor', () => {
       // Trailing bytes after a complete cbor value
       const token = new Uint8Array([0x0f, 0x74, 0xa1])
 
-      expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(CborDecodeError)
+      expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(
+        coseIssue([], 'invalid_format', { format: 'cbor' })
+      )
       expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(/Unable to decode 3 bytes as CBOR/)
+    })
+
+    test('should report what is wrong with a tagged cose structure', () => {
+      expect(() => Cwt.fromToken(cborEncode(new Tag(15, Sign1.tag)), { payload: CwtPayload })).toThrow(
+        coseIssue([], 'invalid_type', { expected: 'tuple' })
+      )
     })
 
     test.each([
@@ -175,7 +180,9 @@ describe('Cwt', () => {
         /decoded a CBOR value tagged with tag 61 \(the CWT tag, which must be unwrapped first\)/,
       ],
     ])('should reject %s that is valid cbor but not a cose token', (_name, token, expected) => {
-      expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(CosePayloadInvalidStructureError)
+      expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(
+        coseIssue([], 'invalid_format', { format: 'COSE_Sign1 or COSE_Mac0' })
+      )
       expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(expected)
     })
   })
@@ -282,11 +289,26 @@ describe('Typed Cwt payload and headers', () => {
       await sign1.sign({ signingKey: signKey, algorithm: SignatureAlgorithm.ES256 }, sign1Context)
     ).encode()
 
-    expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(CwtPayloadDecodeError)
-    expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(/Unable to decode CWT payload/)
+    expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(
+      coseIssue(['payload', RegisteredCwtClaimKey.Issuer], 'invalid_type')
+    )
   })
 
-  test('should throw a CwtDetachedPayloadError for a detached payload', async () => {
+  test('should reject a payload that is not cbor at the payload', async () => {
+    const sign1 = Sign1.create({
+      protectedHeaders: new Map<number, unknown>([[RegisteredCwtHeaderClaimKey.Algorithm, SignatureAlgorithm.ES256]]),
+      payload: new Uint8Array([0x0f, 0x74, 0xa1]),
+    })
+    const token = (
+      await sign1.sign({ signingKey: signKey, algorithm: SignatureAlgorithm.ES256 }, sign1Context)
+    ).encode()
+
+    expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(
+      coseIssue(['payload'], 'invalid_format', { format: 'cbor' })
+    )
+  })
+
+  test('should reject a detached payload as not supported', async () => {
     const sign1 = Sign1.create({
       protectedHeaders: new Map<number, unknown>([[RegisteredCwtHeaderClaimKey.Algorithm, SignatureAlgorithm.ES256]]),
       payload: null,
@@ -302,7 +324,7 @@ describe('Typed Cwt payload and headers', () => {
       )
     ).encode()
 
-    expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(CwtDetachedPayloadError)
+    expect(() => Cwt.fromToken(token, { payload: CwtPayload })).toThrow(coseIssue(['payload'], 'unsupported'))
   })
 })
 
@@ -415,12 +437,14 @@ describe('Extending Cwt for a specific cwt type', () => {
     const token = await cwt.signAndEncode({ signingKey: signKey, algorithm: SignatureAlgorithm.ES256 }, sign1Context)
 
     expect(() => Cwt.fromToken(token, { payload: CwtPayload })).not.toThrow()
-    expect(() => ExampleCwt.fromToken(token)).toThrow(CwtPayloadDecodeError)
+    expect(() => ExampleCwt.fromToken(token)).toThrow(
+      coseIssue(['payload', RegisteredCwtClaimKey.Subject], 'missing_value')
+    )
     // The inherited registered claim names survive the extension
     expect(() => ExampleCwt.fromToken(token)).toThrow(/Subject \(2\)/)
   })
 
-  test('should reject a token whose headers lack a label the cwt type requires with a ValidationError', async () => {
+  test('should reject a token whose headers lack a label the cwt type requires', async () => {
     // `profile` (65001) is required by ExampleProtectedHeaders, but a plain CWT does not need it
     const cwt = Cwt.create({
       protectedHeaders: new Map<number, unknown>([[RegisteredCwtHeaderClaimKey.Algorithm, SignatureAlgorithm.ES256]]),
@@ -428,7 +452,7 @@ describe('Extending Cwt for a specific cwt type', () => {
     })
     const token = await cwt.signAndEncode({ signingKey: signKey, algorithm: SignatureAlgorithm.ES256 }, sign1Context)
 
-    expect(() => ExampleCwt.fromToken(token)).toThrow(ValidationError)
+    expect(() => ExampleCwt.fromToken(token)).toThrow(coseIssue([65001], 'missing_value'))
     expect(() => ExampleCwt.fromToken(token)).toThrow(/Profile \(65001\)/)
   })
 

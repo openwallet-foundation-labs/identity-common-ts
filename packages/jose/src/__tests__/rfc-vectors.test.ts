@@ -1,7 +1,6 @@
 import { base64url, stringToBytes } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
 import type { SignJwsCallback, VerifyJwsCallback } from '../callbacks'
-import { JoseAlgorithmNotAllowedError, JoseParseError, JoseSignatureVerificationError } from '../error'
 import type { Jwk } from '../jwk/z-jwk'
 import { parseJws } from '../jws/parse-jws'
 import { signCompactJws } from '../jws/sign-jws'
@@ -19,7 +18,7 @@ import { claimIssue, validationIssue } from './context'
  */
 
 /** Matches a thrown error by its class and a part of its message. */
-const joseError = (type: { name: string }, message: string) =>
+const _joseError = (type: { name: string }, message: string) =>
   expect.objectContaining({ name: type.name, message: expect.stringContaining(message) })
 
 const webCryptoParameters: Record<
@@ -131,7 +130,7 @@ describe('RFC 7515 Appendix A.1: HMAC SHA-256', () => {
     }
 
     await expect(verifyJwsSignature({ jws: parseJws({ jws: hmacExample }), verifyJwsCallback })).rejects.toThrow(
-      joseError(JoseAlgorithmNotAllowedError, `uses the symmetric algorithm 'HS256'`)
+      validationIssue(['alg'], 'invalid_value')
     )
     expect(callbackCalled).toBe(false)
   })
@@ -204,7 +203,7 @@ describe('RFC 7515 Appendix A.2: RSASSA-PKCS1-v1_5 SHA-256', () => {
     const jws = parseJws({ jws: `eyJhbGciOiJSUzI1NiJ9.UGF5bG9hZA.${rsaSignature}` })
 
     await expect(verifyJwsSignature({ jws, verifyJwsCallback: verifyWith(rsaPublicJwk) })).rejects.toThrow(
-      joseError(JoseSignatureVerificationError, 'Error during verification of the JWS.')
+      validationIssue([], 'invalid_signature')
     )
   })
 })
@@ -247,7 +246,7 @@ describe('RFC 7515 Appendix A.4: ECDSA P-521 SHA-512', () => {
 
   it('rejects the ES512 example as a JWT, as its payload is not a JSON claims set', () => {
     expect(() => decodeJwt({ jwt: p521Example })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWT payload, it is not valid base64url encoded JSON')
+      validationIssue(['payload'], 'invalid_format', { format: 'json' })
     )
   })
 })
@@ -255,11 +254,11 @@ describe('RFC 7515 Appendix A.4: ECDSA P-521 SHA-512', () => {
 describe('RFC 7515 Appendix A.5: unsecured JWS', () => {
   // Rejected for its empty signature, a parse error, before its `alg` of `none` is looked at
   it('rejects the unsecured example as a JWS', () => {
-    expect(() => parseJws({ jws: unsecuredExample })).toThrow(JoseParseError)
+    expect(() => parseJws({ jws: unsecuredExample })).toThrow(validationIssue(['signature'], 'invalid_format'))
   })
 
   it('rejects the unsecured example as a JWT', () => {
-    expect(() => decodeJwt({ jwt: unsecuredExample })).toThrow(JoseParseError)
+    expect(() => decodeJwt({ jwt: unsecuredExample })).toThrow(validationIssue(['signature'], 'invalid_format'))
   })
 })
 

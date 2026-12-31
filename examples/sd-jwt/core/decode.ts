@@ -2,18 +2,15 @@ import { SdJwtInstance } from '@sd-jwt/core'
 import { createSignerVerifier, digest, ES256, generateSalt } from './utils'
 
 ;(async () => {
-  const { signer, verifier } = await createSignerVerifier()
+  const { signJws, verifyJws } = await createSignerVerifier()
 
   // Create SdJwt instance for use
   const sdjwt = new SdJwtInstance({
-    signer,
+    signJws,
     signAlg: ES256.alg,
-    verifier,
+    verifyJws,
     hasher: digest,
     saltGenerator: generateSalt,
-    kbSigner: signer,
-    kbSignAlg: 'EdDSA',
-    kbVerifier: verifier,
   })
 
   // this is an example of SD JWT

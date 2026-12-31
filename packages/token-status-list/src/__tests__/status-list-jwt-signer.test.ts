@@ -1,16 +1,10 @@
 import { hmac } from '@noble/hashes/hmac.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { base64url, stringToBytes } from '@owf/identity-common'
-import {
-  JoseAlgorithmNotAllowedError,
-  JoseSignatureVerificationError,
-  JoseSignerError,
-  type SignJwsCallback,
-  type VerifyJwsCallback,
-} from '@owf/jose'
+import type { SignJwsCallback, VerifyJwsCallback } from '@owf/jose'
 import { describe, expect, it } from 'vitest'
 import { signStatusListJwt, type VerifyStatusListJwtOptions, verifyStatusListJwt } from '../status-list-jwt'
-import { jwsPublicJwk, verifyJws } from './context'
+import { joseFailure, jwsPublicJwk, verifyJws } from './context'
 import {
   now,
   secondsFromNow,
@@ -46,8 +40,7 @@ describe('the signer', () => {
       allowedSignerMethods: ['x5c'],
     })
 
-    await expect(verification).rejects.toThrow(JoseSignerError)
-    await expect(verification).rejects.toThrow('signer method(s) that are not allowed')
+    await expect(verification).rejects.toEqual(joseFailure('key_not_found'))
   })
 
   it('is the signer it is given rather than the one in the header', async () => {
@@ -61,8 +54,7 @@ describe('the signer', () => {
   it('rejects a did kid that is not the did of iss', async () => {
     const verification = verify(await signStatusListToken({ iss: 'https://example.com' }, { kid: didKid }))
 
-    await expect(verification).rejects.toThrow(JoseSignerError)
-    await expect(verification).rejects.toThrow("different from the did value in 'iss'")
+    await expect(verification).rejects.toEqual(joseFailure('claim_value_mismatch', ['kid']))
   })
 
   it('is a did kid that is not the did of iss when allowDidKidIssuerMismatch is set', async () => {
@@ -78,8 +70,7 @@ describe('the signer', () => {
       await signStatusListToken({ iss: 'did:example:123' }, { kid: didKid, jwk: jwsPublicJwk })
     )
 
-    await expect(verification).rejects.toThrow(JoseSignerError)
-    await expect(verification).rejects.toThrow("identifies the signer in 2 ways ('did', 'jwk')")
+    await expect(verification).rejects.toEqual(joseFailure('key_not_found'))
   })
 
   it('is the first signer the header identifies when allowMultipleSignerMethods is set', async () => {
@@ -95,8 +86,7 @@ describe('the algorithm', () => {
   it('rejects an algorithm that is not allowed', async () => {
     const verification = verify(await signStatusListToken(), { allowedAlgorithms: ['ES384'] })
 
-    await expect(verification).rejects.toThrow(JoseAlgorithmNotAllowedError)
-    await expect(verification).rejects.toThrow("uses alg 'ES256', but the allowed algorithms are 'ES384'")
+    await expect(verification).rejects.toEqual(joseFailure('invalid_value', ['alg']))
   })
 
   it('accepts an algorithm that is allowed', async () => {
@@ -130,8 +120,7 @@ describe('the algorithm', () => {
     it('rejects a symmetric algorithm', async () => {
       const verification = verify(await macToken(), { verifyJwsCallback: verifyMac })
 
-      await expect(verification).rejects.toThrow(JoseAlgorithmNotAllowedError)
-      await expect(verification).rejects.toThrow("uses the symmetric algorithm 'HS256'")
+      await expect(verification).rejects.toEqual(joseFailure('invalid_value', ['alg']))
     })
 
     it('accepts a symmetric algorithm when allowSymmetricAlgorithms is set', async () => {
@@ -149,7 +138,7 @@ describe('a signature that does not verify', () => {
   it('is reported as a failure to verify the Status List Token', async () => {
     const verification = verify(await withInvalidSignature(await signStatusListToken()))
 
-    await expect(verification).rejects.toThrow(JoseSignatureVerificationError)
+    await expect(verification).rejects.toEqual(joseFailure('invalid_signature'))
     await expect(verification).rejects.toThrow('Error during verification of the Status List Token.')
   })
 
@@ -158,7 +147,7 @@ describe('a signature that does not verify', () => {
       errorMessage: 'Status list rejected.',
     })
 
-    await expect(verification).rejects.toThrow(JoseSignatureVerificationError)
+    await expect(verification).rejects.toEqual(joseFailure('invalid_signature'))
     await expect(verification).rejects.toThrow('Status list rejected.')
   })
 })

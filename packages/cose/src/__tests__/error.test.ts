@@ -1,85 +1,41 @@
 import { IdentityError } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { CborDecodeError, CborError } from '../cbor/error'
-import { CoseError, CoseInvalidSignatureError } from '../cose/error'
+import { CoseError } from '../cose/error'
 import * as cose from '../index'
 
-type ErrorClass = new (message?: string, options?: { cause?: unknown; details?: unknown }) => Error
-
-// Every error class the package exports, so that one added later is covered without listing it here
-const errorClasses = (Object.entries(cose) as Array<[string, unknown]>).filter(
-  (entry): entry is [string, ErrorClass] =>
-    typeof entry[1] === 'function' &&
-    (entry[1] === CoseError ||
-      entry[1] === CborError ||
-      entry[1].prototype instanceof CoseError ||
-      entry[1].prototype instanceof CborError)
-)
-
 describe('cose errors', () => {
-  it('can be caught as its own class, as CoseError and as an IdentityError', () => {
-    const error = new CoseInvalidSignatureError()
+  it('can be caught as a CoseError and as an IdentityError', () => {
+    const error = new CoseError('unable to decode', { code: 'invalid_format', context: { format: 'cbor' } })
 
-    expect(error).toBeInstanceOf(CoseInvalidSignatureError)
     expect(error).toBeInstanceOf(CoseError)
     expect(error).toBeInstanceOf(IdentityError)
     expect(error).toBeInstanceOf(Error)
   })
 
-  it('is named after the class it is, and defaults its message to that name', () => {
-    expect(new CoseInvalidSignatureError().name).toBe('CoseInvalidSignatureError')
-    expect(new CoseInvalidSignatureError().message).toBe('CoseInvalidSignatureError')
-    expect(new CoseInvalidSignatureError('the signature is invalid').message).toBe('the signature is invalid')
+  it('is named after the class it is', () => {
+    expect(new CoseError('the token is not signed', { code: 'missing_value', context: { expected: 'tag' } }).name).toBe(
+      'CoseError'
+    )
   })
 
-  it('keeps the cause', () => {
+  it('finds its issue by the code, typed by the code', () => {
+    const error = new CoseError('unable to decode', { code: 'invalid_format', context: { format: 'cbor' } })
+
+    expect(error.findIssue('invalid_format')?.context.format).toBe('cbor')
+    expect(error.findIssue('invalid_signature')).toBeUndefined()
+  })
+
+  it('keeps the cause and the details', () => {
     const cause = new Error('the actual failure')
+    const error = new CoseError('wrapped', { code: 'invalid_signature', cause, details: { claim: 'exp' } })
 
-    expect(new CoseInvalidSignatureError('wrapped', { cause }).cause).toBe(cause)
+    expect(error.cause).toBe(cause)
+    expect(error.details).toEqual({ claim: 'exp' })
+    expect(error.getFullMessage()).toBe('CoseError: wrapped - {"claim":"exp"}')
   })
 
-  it('applies the same to a cbor error', () => {
-    const error = new CborDecodeError('unable to decode')
-
-    expect(error).toBeInstanceOf(CborDecodeError)
-    expect(error).toBeInstanceOf(IdentityError)
-    expect(error.name).toBe('CborDecodeError')
-  })
-
-  it('finds the error classes of both cose and cbor among the exports', () => {
-    expect(errorClasses.map(([name]) => name)).toEqual(
-      expect.arrayContaining([
-        'CoseError',
-        'CborError',
-        'CborDecodeError',
-        'CborEncodeError',
-        'CoseInvalidSignatureError',
-      ])
-    )
-  })
-
-  it.each(errorClasses)('names %s after its class', (name, ErrorClass) => {
-    expect(new ErrorClass().name).toBe(name)
-  })
-
-  it.each(errorClasses)('makes %s an IdentityError', (_, ErrorClass) => {
-    expect(new ErrorClass()).toBeInstanceOf(IdentityError)
-  })
-
-  it.each([
-    ['a cose error', CoseInvalidSignatureError],
-    ['a cbor error', CborDecodeError],
-  ])('keeps the details given to %s', (_, ErrorClass) => {
-    expect(new ErrorClass('the token expired', { details: { claim: 'exp' } }).details).toEqual({ claim: 'exp' })
-  })
-
-  it('has no details unless it is given some', () => {
-    expect(new CoseInvalidSignatureError('the token expired').details).toBeUndefined()
-  })
-
-  it('reports its name, message and details in the full message', () => {
-    expect(new CoseInvalidSignatureError('the token expired', { details: { claim: 'exp' } }).getFullMessage()).toBe(
-      'CoseInvalidSignatureError: the token expired - {"claim":"exp"}'
-    )
+  // The code says what failed, so the package has no class per kind of failure, for COSE nor for CBOR
+  it('is the only error class of the package', () => {
+    expect(Object.keys(cose).filter((name) => name.endsWith('Error'))).toEqual(['CoseError'])
   })
 })

@@ -4,8 +4,7 @@ import { addValidationIssue, parseWithErrorHandling } from '@owf/identity-common
 import {
   decodeJwt,
   decodeJwtHeader,
-  JoseAlgorithmNotAllowedError,
-  JoseSignerError,
+  JoseError,
   type Jwk,
   verifyJwt,
   zCompactJwe,
@@ -45,11 +44,19 @@ const zSignedJarmAuthorizationResponseHeader = zJwtHeader.superRefine(({ kid, jw
 
 /** Why the signature of a signed response was not accepted, as reported in the error response. */
 function signatureVerificationErrorDescription(error: unknown) {
-  if (error instanceof JoseAlgorithmNotAllowedError) {
+  // The `alg` of the header, or a member of the key that does not fit it
+  if (
+    error instanceof JoseError &&
+    (error.findIssue('invalid_value', ['alg']) ||
+      error.issues.some(({ code, path }) => code === 'invalid_value' && path[0] === 'jwk'))
+  ) {
     return 'The JARM authorization response is signed with an algorithm that is not allowed.'
   }
 
-  if (error instanceof JoseSignerError) {
+  if (
+    error instanceof JoseError &&
+    (error.findIssue('key_not_found') || error.findIssue('claim_value_mismatch', ['kid']))
+  ) {
     return 'The signer of the JARM authorization response could not be established.'
   }
 

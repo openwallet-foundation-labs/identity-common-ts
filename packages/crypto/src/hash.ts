@@ -44,7 +44,9 @@ export const hasher = (data: HashInput, algorithm: HasherAlgorithm = 'sha256'): 
     case 'sha512':
       return sha512(data)
     default:
-      throw new CryptoError(`Unsupported algorithm: ${algorithm}`)
+      throw new CryptoError(`Unsupported algorithm: ${algorithm}`, {
+        code: 'unsupported',
+      })
   }
 }
 

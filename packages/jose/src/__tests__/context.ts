@@ -1,7 +1,7 @@
 import { base64url } from '@owf/identity-common'
 import { expect } from 'vitest'
 import type { SignJwsCallback, VerifyJwsCallback } from '../callbacks'
-import { JoseValidationError, type JoseValidationIssue } from '../error'
+import { JoseError, type JoseValidationIssue } from '../error'
 import type { Jwk } from '../jwk/z-jwk'
 
 /**
@@ -53,16 +53,18 @@ export function unsignedCompactJws(header: unknown, payload: unknown, signature 
   return `${encode(header)}.${encode(payload)}.${signature}`
 }
 
-/** Matches a `JoseValidationError` with an issue of `code` at `path`. */
-export const validationIssue = (path: Array<string | number>, code: JoseValidationIssue['code']) =>
+/** Matches a `JoseError` with an issue of `code` at `path`, with the members of `context` when given. */
+export const validationIssue = (path: Array<string | number>, code: JoseValidationIssue['code'], context?: object) =>
   expect.objectContaining({
-    name: JoseValidationError.name,
-    issues: expect.arrayContaining([expect.objectContaining({ code, path })]),
+    name: JoseError.name,
+    issues: expect.arrayContaining([
+      expect.objectContaining({ code, path, ...(context && { context: expect.objectContaining(context) }) }),
+    ]),
   })
 
-/** Matches a `JoseValidationError` with an issue of `code` at `claim`, with `message` when given. */
+/** Matches a `JoseError` with an issue of `code` at `claim`, with `message` when given. */
 export const claimIssue = (claim: string, code: JoseValidationIssue['code'], message?: string) =>
   expect.objectContaining({
-    name: JoseValidationError.name,
+    name: JoseError.name,
     issues: expect.arrayContaining([expect.objectContaining({ code, path: [claim], ...(message && { message }) })]),
   })

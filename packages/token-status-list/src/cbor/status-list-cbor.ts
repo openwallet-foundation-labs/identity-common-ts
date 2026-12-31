@@ -63,7 +63,7 @@ export class StatusListCbor extends CborStructure<StatusListCborEncodedStructure
    * The status list, inflated from `lst` on the first call. `maxDecompressedBytes` limits that inflation, so pass it
    * on the first call; later calls return the same list.
    *
-   * @throws StatusListValidationError with an `invalid_status_list` issue if `lst` is not a compressed status list,
+   * @throws StatusListError with an `invalid_status_list` issue if `lst` is not a compressed status list,
    *   or inflates to more than `maxDecompressedBytes`, 16 MiB by default.
    */
   public getStatusList(options?: DecompressStatusListOptions): StatusList {

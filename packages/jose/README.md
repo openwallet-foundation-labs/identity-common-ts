@@ -114,7 +114,7 @@ The verification callback decides whether the key is trusted, for example whethe
 
 ## JSON serializations
 
-`signFlattenedJws` and `signGeneralJws` sign the JSON serializations of RFC 7515 section 7.2. `parseJws` and `verifyJwsSignature` parse and verify them, as they do a compact serialization. A general JSON serialization is verified one signature at a time, chosen with `signatureIndex`. A JSON serialization can carry an unprotected header, which is not covered by the signature. Its parameters must not also be in the protected header, and it cannot hold `crit`. A general JSON serialization has one payload and a signature for each entry of `signatures`, and these have to agree on `b64`, as they share the payload. An unencoded payload is not limited to printable ASCII here, as it is in a compact serialization.
+`signFlattenedJws` and `signGeneralJws` sign the JSON serializations of RFC 7515 section 7.2. `parseJws` and `verifyJwsSignature` parse and verify them, as they do a compact serialization. A general JSON serialization is verified one signature at a time, chosen with `signatureIndex`. A JSON serialization can carry an unprotected header, which is not covered by the signature. Its parameters must not also be in the protected header, and it cannot hold `crit`. A general JSON serialization has one payload and a signature for each entry of `signatures`, and these have to agree on `b64`, as they share the payload. An unencoded payload is not limited to printable ASCII here, as it is in a compact serialization. To add a signature over the `payload` of an existing JSON serialization, pass that `payload` with `encodePayload: false`, so that it is signed as it is serialized (RFC 7515 section 5.1).
 
 ```typescript
 import { parseJws, signGeneralJws, verifyJwsSignature } from '@owf/jose'
@@ -146,7 +146,7 @@ Besides validating the structures, verification applies these rules:
 - The key a signature was verified with has to be usable with the algorithm of the token: `HS256` over an RSA public key is rejected, and so is a key that declares a different `alg`, `use` or `key_ops`. `EdDSA` and its fully specified forms `Ed25519` and `Ed448` (RFC 9864) count as the same `alg`, as long as the key is on the curve they require.
 - When the signer is established for a token that carries an `iss`, a DID in `kid` has to be exactly the DID in `iss`, unless `allowDidKidIssuerMismatch` is set. A prefix match is not enough. Without an `iss`, the verification callback decides whether the DID is trusted.
 - A `jwk` header parameter can never carry private key material, and an `x5c` is a chain of base64 encoded DER certificates, see [Certificate chains](#certificate-chains).
-- `crit` is processed. A JWS is rejected when it marks a header parameter critical that the caller does not understand, or when `crit` is in the unprotected header, empty, or names a registered parameter. The error has an issue for each of these.
+- `crit` is processed. A JWS is rejected when it marks a header parameter critical that the caller does not understand, or when `crit` is in the unprotected header, empty, or names a registered parameter. The error has an issue for each of these. `decodeJwt` and `parseJws` take `understoodCriticalParameters: 'any'` to decode a token whose `crit` is checked when it is verified. `crit` itself is still validated then.
 - Security relevant header parameters are read from the protected header only, and a parameter present in both the protected and the unprotected header is rejected.
 - A header that identifies the signer in more than one way is rejected. No precedence is applied.
 - `extractJwkFromJwkSet` selects a key from a JWK Set by its `kid` and `use`. The selection is rejected when no key in the set has the `kid`, or when several keys that differ have it. Without a `kid`, it is rejected when the set holds more than one key for the use. The same JWK listed twice counts as one key.
@@ -156,17 +156,26 @@ Besides validating the structures, verification applies these rules:
 - The claims are verified against `now` (the current time unless it is given), with a clock skew of 30 seconds for `exp`, `nbf` and `iat` unless `skewSeconds` says otherwise. Shifted by that skew, a token is rejected from its `exp` on, at `exp` itself too, and while its `nbf` or `iat` is in the future. An `expected*` option rejects a token that does not carry the claim at all.
 - The time claims are compared as numbers of seconds, so a NumericDate outside the range of a JavaScript `Date` is still ordered: an `exp` of `9999999999999` does not expire, and an `exp` of `-1e13` has expired. A time claim that is not a finite number gives an `invalid_type` issue.
 
-Options that a check cannot be made with are rejected rather than letting the check pass. A `now` that is not a valid date, or a `skewSeconds` or `maxAgeSeconds` that is not a finite number of at least 0, throws a `JoseInvalidArgumentError`: with a skew of `NaN`, every comparison against the current time would accept the token. `signCompactJws` and `signJwt` throw the same error for a signer whose `alg` is not the `alg` of the header, for an unencoded payload that a compact serialization cannot carry, and for a signing callback that does not return a non-empty base64url signature. `verifyJwsSignature` throws a `JoseAlgorithmNotAllowedError` when the `signer` it is given has another `alg` than the JWS.
+Options that a check cannot be made with are rejected rather than letting the check pass. A `now` that is not a valid date, or a `skewSeconds` or `maxAgeSeconds` that is not a finite number of at least 0, throws an `invalid_argument` error: with a skew of `NaN`, every comparison against the current time would accept the token. `signCompactJws` and `signJwt` throw the same for a signer whose `alg` is not the `alg` of the header, for an unencoded payload that a compact serialization cannot carry, and for a signing callback that does not return a non-empty base64url signature. `verifyJwsSignature` throws an `invalid_value` error at `alg` when the `signer` it is given has another `alg` than the JWS.
 
 ## Errors
 
-The errors of this package extend `IdentityError` from `@owf/identity-common`. The class says what went wrong:
+Every error of this package is a `JoseError`, which extends `IdentityError` from `@owf/identity-common`. The codes of its issues say what went wrong, and their path says where. `error.findIssue(code)` returns the issue with that code, with its context typed by it.
 
-- `JoseParseError`: the token is not well formed.
-- `JoseValidationError`: the token does not match the schema it was parsed with. It extends the `ValidationError` of `@owf/identity-common` and has the `issues` of the validation, e.g. `invalid_typ` for a wrong `typ`. It is also thrown for a `crit` that does not verify (`invalid_crit`, `unsupported_crit`), and for a claim that does not verify (e.g. `expired`, with `expiredAt` as context). `error.findIssue('expired')` returns the issue with that code, typed by it.
-- `JoseVerificationError`: the token does not verify. Its subclasses are `JoseSignatureVerificationError`, `JoseAlgorithmNotAllowedError` and `JoseSignerError`.
-- `JoseNotSupportedError`: the token uses a feature this package does not implement.
-- `JoseInvalidArgumentError`: the calling code passed an option that cannot be used, or a signing callback returned an unusable result. A verification callback that reports success without a usable `signerJwk` gives a `JoseSignatureVerificationError` instead.
+| Code | When | Path | Context |
+| --- | --- | --- | --- |
+| `invalid_format` | the token is not well-formed: not a compact JWS or JWT, or a part that is not valid base64url, UTF-8 or JSON | the part: `[]`, `protected`, `payload`, `signature` | `format`: `jws`, `jwt`, `json` or `base64url` |
+| a schema code, e.g. `invalid_typ`, `invalid_type`, `missing_value` | the header or payload does not match its schema | the member | see `@owf/identity-common` |
+| `invalid_crit`, `unsupported_crit` | `crit` does not verify | `crit` | `parameter` |
+| `expired`, `not_yet_valid`, `claim_missing`, `claim_value_mismatch`, … | a claim does not verify | the claim | e.g. `expiredAt` |
+| `invalid_signature` | the signature does not verify, or the verification callback throws, with what it threw as `cause` | `[]` | `alg` |
+| `invalid_value` | the `alg` is not allowed, or the key it was verified with does not fit it | `alg`, or the member of the key, e.g. `jwk.crv` | `allowed` |
+| `key_not_found` | the header does not identify exactly one signer, or a JWK Set has no single key for the `kid` | `[]` or `kid` | `kid` |
+| `claim_value_mismatch` | the DID in `kid` is not the DID in `iss` | `kid` | `expected`, `actual` |
+| `unsupported` | the token uses a feature this package does not implement, e.g. `b64: false` in a JWT | e.g. `b64` | `supported`, when there is a list of them |
+| `invalid_argument` | the calling code passed an option that cannot be used, or a callback returned an unusable result, e.g. a verification callback that reports success without a usable `signerJwk` | `[]` or the header parameter | `argument` |
+
+A verification callback that throws is reported as `invalid_signature`, not as `unavailable`, as a callback throws for a signer it doesn't trust as well.
 
 ## Not supported
 

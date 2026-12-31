@@ -1,7 +1,7 @@
 import { type BaseSchema, type MarkOptional, parseWithErrorHandling } from '@owf/identity-common'
 import type z from 'zod'
 import type { SignJwsCallback } from '../callbacks'
-import { JoseNotSupportedError, JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import type { Jwk } from '../jwk/z-jwk'
 import { signCompactJws } from '../jws/sign-jws'
 import type { JwsSigner } from '../jws/signer'
@@ -77,8 +77,9 @@ export interface SignJwtResult<
  * shapes the token rather than being checked against it and then discarded. That value is validated
  * against the registered claims as well.
  *
- * @throws JoseValidationError if the header or the claims set is not valid.
- * @throws JoseNotSupportedError if the header sets `b64` to false, which is not valid for a JWT.
+ * @throws JoseError with an issue for each way the header or the claims set is not valid.
+ * @throws JoseError with a `unsupported` issue at `b64` if the header sets `b64` to false, which is
+ *   not valid for a JWT.
  */
 export async function signJwt<
   HeaderSchema extends BaseSchema | undefined = undefined,
@@ -91,40 +92,36 @@ export async function signJwt<
 
   // Always validated against the registered header parameters and claims, and only then against the
   // caller's schemas, the same way `decodeJwt` validates a token that is read.
-  parseWithErrorHandling(zJwtHeader, headerJson, 'Unable to sign the JWT, invalid header', JoseValidationError)
+  parseWithErrorHandling(zJwtHeader, headerJson, 'Unable to sign the JWT, invalid header', JoseError)
   const header = parseWithErrorHandling(
     options.headerSchema ?? zJwtHeader,
     headerJson,
     'Unable to sign the JWT, invalid header',
-    JoseValidationError
+    JoseError
   )
 
   // RFC 7519 defines the claims set as base64url encoded JSON, so a JWT with an unencoded payload
   // (RFC 7797) would be a token that `decodeJwt` rejects. The header that is signed is the one the
   // caller's schema returned, which `signCompactJws` validates as a JWS header.
   if ((header as JwtHeader).b64 === false) {
-    throw new JoseNotSupportedError(
-      `Unable to sign the JWT, its header sets 'b64' to false. An unencoded payload is not valid for a JWT.`
+    throw new JoseError(
+      `Unable to sign the JWT, its header sets 'b64' to false. An unencoded payload is not valid for a JWT.`,
+      { code: 'unsupported', path: ['b64'] }
     )
   }
 
-  parseWithErrorHandling(
-    zJwtPayload,
-    options.payload,
-    'Unable to sign the JWT, invalid claims set',
-    JoseValidationError
-  )
+  parseWithErrorHandling(zJwtPayload, options.payload, 'Unable to sign the JWT, invalid claims set', JoseError)
   const payload = parseWithErrorHandling(
     options.payloadSchema ?? zJwtPayload,
     options.payload,
     'Unable to sign the JWT, invalid claims set',
-    JoseValidationError
+    JoseError
   )
 
   // What the caller's schema returned is what gets signed, so it is validated against the registered
   // claims too: a schema that transforms or fills in a registered claim must not be able to sign one
   // that `decodeJwt` would reject.
-  parseWithErrorHandling(zJwtPayload, payload, 'Unable to sign the JWT, invalid claims set', JoseValidationError)
+  parseWithErrorHandling(zJwtPayload, payload, 'Unable to sign the JWT, invalid claims set', JoseError)
 
   const { compact, signerJwk } = await signCompactJws({
     protectedHeader: header,

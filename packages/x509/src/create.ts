@@ -67,7 +67,12 @@ export function parseIssuerCertificate(input: CertificateInput): X509Certificate
   try {
     return AsnConvert.parse(toArrayBuffer(toDer(input, PEM_LABELS.certificate)), X509Certificate)
   } catch (error) {
-    throw new X509Error('Invalid issuer certificate', { cause: error })
+    throw new X509Error('Invalid issuer certificate', {
+      code: 'invalid_format',
+      path: ['issuerCertificate'],
+      context: { format: 'certificate' },
+      cause: error,
+    })
   }
 }
 
@@ -96,7 +101,10 @@ export function stringOtherName(typeId: string, value: string): { typeId: string
  */
 export async function prepareCertificate(template: CertificateTemplate): Promise<PreparedSignedStructure> {
   if (!(template.notAfter > template.notBefore)) {
-    throw new X509Error('notAfter must be later than notBefore')
+    throw new X509Error('notAfter must be later than notBefore', {
+      code: 'invalid_argument',
+      context: { argument: 'notAfter' },
+    })
   }
 
   const spkiDer =
@@ -107,12 +115,19 @@ export async function prepareCertificate(template: CertificateTemplate): Promise
   try {
     subjectPublicKeyInfo = AsnConvert.parse(toArrayBuffer(spkiDer), SubjectPublicKeyInfo)
   } catch (error) {
-    throw new X509Error('Invalid subject public key', { cause: error })
+    throw new X509Error('Invalid subject public key', {
+      code: 'invalid_format',
+      path: ['subjectPublicKey'],
+      context: { format: 'spki' },
+      cause: error,
+    })
   }
 
   const issuer = template.issuerCertificate ? parseIssuerCertificate(template.issuerCertificate) : undefined
   const subject = buildName(template.subject)
-  if (subject.length === 0) throw new X509Error('The subject must not be empty')
+  if (subject.length === 0) {
+    throw new X509Error('The subject must not be empty', { code: 'invalid_argument', context: { argument: 'subject' } })
+  }
 
   const extensions: Extension[] = []
   const basicConstraints = template.basicConstraints ?? { cA: false }
@@ -222,7 +237,12 @@ export async function prepareCertificate(template: CertificateTemplate): Promise
   }
   const seen = new Set<string>()
   for (const { extnID } of extensions) {
-    if (seen.has(extnID)) throw new X509Error(`Duplicate extension ${extnID}`)
+    if (seen.has(extnID)) {
+      throw new X509Error(`Duplicate extension ${extnID}`, {
+        code: 'invalid_argument',
+        context: { argument: 'extensions' },
+      })
+    }
     seen.add(extnID)
   }
 

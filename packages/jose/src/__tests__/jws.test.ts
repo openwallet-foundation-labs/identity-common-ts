@@ -1,6 +1,6 @@
 import { base64url, stringToBytes } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { JoseParseError, JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import { parseJws } from '../jws/parse-jws'
 import { signCompactJws } from '../jws/sign-jws'
 import { jwsSignerFromHeader } from '../jws/signer'
@@ -8,7 +8,7 @@ import { assertJwsAlgorithmAllowed, verifyJwsSignature } from '../jws/verify-jws
 import type { FlattenedJws } from '../jws/z-jws'
 import { verifyJwt } from '../jwt/verify-jwt'
 import { certificateChain } from './certificates'
-import { createEs256Context, unsignedCompactJws } from './context'
+import { createEs256Context, unsignedCompactJws, validationIssue } from './context'
 
 describe('parseJws', () => {
   it('rejects a JWS with alg none', () => {
@@ -48,6 +48,16 @@ describe('parseJws', () => {
       const jws = unsignedCompactJws({ alg: 'ES256', crit: ['sigD'], sigD: { mId: 'urn:example' } }, {})
 
       expect(parseJws({ jws, understoodCriticalParameters: ['sigD'] }).protectedHeader.crit).toEqual(['sigD'])
+    })
+
+    it('accepts any critical header parameter with understoodCriticalParameters any, and still validates crit', () => {
+      const jws = unsignedCompactJws({ alg: 'ES256', crit: ['sigD'], sigD: { mId: 'urn:example' } }, {})
+      expect(parseJws({ jws, understoodCriticalParameters: 'any' }).protectedHeader.crit).toEqual(['sigD'])
+
+      const missing = unsignedCompactJws({ alg: 'ES256', crit: ['sigD'] }, {})
+      expect(() => parseJws({ jws: missing, understoodCriticalParameters: 'any' })).toThrow(
+        `the header does not contain that parameter`
+      )
     })
 
     it('rejects a critical header parameter that is not in the header', () => {
@@ -118,11 +128,7 @@ describe('parseJws', () => {
           jws: { payload, signatures: [{ protected: protectedHeader, signature: 'c2ln' }] },
           signatureIndex: 1,
         })
-      ).toThrow(
-        new JoseParseError(
-          'Unable to parse the JWS, it does not contain a signature at index 1. It contains 1 signature(s).'
-        )
-      )
+      ).toThrow(validationIssue(['signatures', 1], 'invalid_format'))
     })
 
     it('rejects a header parameter present in both the protected and the unprotected header', () => {
@@ -146,19 +152,17 @@ describe('parseJws', () => {
 
     it('rejects a compact JWS whose signature part is empty', () => {
       expect(() => parseJws({ jws: `${protectedHeader}.${payload}.` })).toThrow(
-        new JoseParseError('Unable to parse the JWS, it does not have a signature. An unsecured JWS is not supported.')
+        validationIssue(['signature'], 'invalid_format')
       )
     })
 
     it('rejects a flattened JWS whose signature is empty', () => {
-      expect(() => parseJws({ jws: { protected: protectedHeader, payload, signature: '' } })).toThrow(
-        JoseValidationError
-      )
+      expect(() => parseJws({ jws: { protected: protectedHeader, payload, signature: '' } })).toThrow(JoseError)
     })
 
     it('rejects a general JWS whose signature is empty', () => {
       expect(() => parseJws({ jws: { payload, signatures: [{ protected: protectedHeader, signature: '' }] } })).toThrow(
-        JoseValidationError
+        JoseError
       )
     })
 
@@ -174,7 +178,7 @@ describe('parseJws', () => {
             return { verified: true, signerJwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' } }
           },
         })
-      ).rejects.toThrow(JoseParseError)
+      ).rejects.toThrow(validationIssue(['signature'], 'invalid_format'))
       expect(calls).toBe(0)
     })
   })
@@ -183,7 +187,7 @@ describe('parseJws', () => {
     // What `JSON.parse` of an untrusted body can return
     it.each([{ jws: null }, { jws: 42 }, { jws: true }, { jws: undefined }, { jws: [] }])('rejects $jws', ({ jws }) => {
       expect(() => parseJws({ jws: jws as unknown as FlattenedJws })).toThrow(
-        new JoseParseError('Unable to parse the JWS, a JSON serialized JWS must be an object')
+        validationIssue([], 'invalid_format', { format: 'json' })
       )
     })
   })

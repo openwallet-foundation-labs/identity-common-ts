@@ -1,12 +1,12 @@
-import Crypto from 'node:crypto'
 import { hasher as digest, generateSalt, integrity } from '@owf/crypto'
-import type { DisclosureFrame, Signer, Verifier } from '@sd-jwt/core'
+import type { DisclosureFrame } from '@sd-jwt/core'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vitest } from 'vitest'
 import { SdJwtVcInstance } from '..'
 import type { SdJwtVcPayload } from '../sd-jwt-vc-payload'
 import type { TypeMetadataFormat } from '../sd-jwt-vc-type-metadata-format'
+import { createTestKey } from './helpers/keys'
 
 const exampleVctm = {
   vct: 'http://example.com/example',
@@ -241,26 +241,13 @@ const iss = 'ExampleIssuer'
 const vct = 'http://example.com/example'
 const iat = Math.floor(Date.now() / 1000) // current time in seconds
 
-const { privateKey, publicKey } = Crypto.generateKeyPairSync('ed25519')
-
-const createSignerVerifier = () => {
-  const signer: Signer = async (data: string) => {
-    const sig = Crypto.sign(null, Buffer.from(data), privateKey)
-    return Buffer.from(sig).toString('base64url')
-  }
-  const verifier: Verifier = async (data: string, sig: string) => {
-    return Crypto.verify(null, Buffer.from(data), publicKey, Buffer.from(sig, 'base64url'))
-  }
-  return { signer, verifier }
-}
-
 describe('App', () => {
-  const { signer, verifier } = createSignerVerifier()
+  const { signJws, verifyJws } = createTestKey()
 
   const sdjwt = new SdJwtVcInstance({
-    signer,
+    signJws,
     signAlg: 'EdDSA',
-    verifier,
+    verifyJws,
     hasher: digest,
     hashAlg: 'sha-256',
     saltGenerator: generateSalt,
@@ -316,6 +303,15 @@ describe('App', () => {
       expect(result.typeMetadata?.mergedTypeMetadata.vct).toBe(vct)
     })
 
+    test('compares the decoded digest, so it accepts it unpadded and in base64url (SD-JWT VC draft 28 Section 6)', async () => {
+      const padded = integrity(body, 'sha512')
+      expect(padded).toMatch(/[+/].*=$/)
+      await expect(sdjwt.verify(await issueWithIntegrity(padded.replace(/=+$/, '')))).resolves.toBeDefined()
+      await expect(
+        sdjwt.verify(await issueWithIntegrity(padded.replace(/\+/g, '-').replace(/\//g, '_')))
+      ).resolves.toBeDefined()
+    })
+
     test('rejects a digest that does not match', async () => {
       await expect(sdjwt.verify(await issueWithIntegrity(wrongSha256))).rejects.toThrowError(
         `Integrity check for ${vct} failed`
@@ -349,6 +345,15 @@ describe('App', () => {
       await expect(sdjwt.verify(await issueWithIntegrity('md5-abc'))).rejects.toThrowError(
         `Integrity check for ${vct} failed: no supported algorithm in md5-abc`
       )
+    })
+
+    test('calls the hasher with the IANA name of the algorithm', async () => {
+      const hasher = vitest.fn(digest)
+      const verifier = new SdJwtVcInstance({ verifyJws, hasher, loadTypeMetadataFormat: true })
+
+      await verifier.verify(await issueWithIntegrity(integrity(body, 'sha384')))
+
+      expect(hasher).toHaveBeenCalledWith(expect.anything(), 'sha-384')
     })
   })
 
@@ -459,9 +464,9 @@ describe('App', () => {
     )
     const sdjwtWithLimit = (typeMetadata: number) =>
       new SdJwtVcInstance({
-        signer,
+        signJws,
         signAlg: 'EdDSA',
-        verifier,
+        verifyJws,
         hasher: digest,
         hashAlg: 'sha-256',
         saltGenerator: generateSalt,
@@ -485,9 +490,9 @@ describe('App', () => {
       )
     )
     const sdjwtWithLimit = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
@@ -509,9 +514,9 @@ describe('App', () => {
   test('fetches with the fetch of the configuration, which is told what it fetches', async () => {
     const fetched: Array<{ url: string; type: string; signal: unknown }> = []
     const sdjwtWithFetch = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,
@@ -558,11 +563,10 @@ describe('App', () => {
 
   test('getVct and verifyTypeMetadata fetch no type metadata of an SD-JWT VC with an invalid signature', async () => {
     const vctFetcher = vitest.fn(async () => undefined)
-    const sdjwtWithFetcher = new SdJwtVcInstance({ verifier, hasher: digest, vctFetcher })
+    const sdjwtWithFetcher = new SdJwtVcInstance({ verifyJws, hasher: digest, vctFetcher })
     // Signed with a key the verifier does not trust, so the vct in it is chosen by whoever signed it
-    const { privateKey: untrustedKey } = Crypto.generateKeyPairSync('ed25519')
     const untrustedIssuer = new SdJwtVcInstance({
-      signer: async (data: string) => Crypto.sign(null, Buffer.from(data), untrustedKey).toString('base64url'),
+      signJws: createTestKey().signJws,
       signAlg: 'EdDSA',
       hasher: digest,
       saltGenerator: generateSalt,
@@ -581,7 +585,7 @@ describe('App', () => {
     const encodedSdjwt = await sdjwt.issue({ iat, iss, vct, ...claims })
 
     await expect(sdjwt.getVct(encodedSdjwt, { allowedIssuerAlgorithms: ['ES256'] })).rejects.toThrowError(
-      'Disallowed alg EdDSA'
+      "The JWS uses alg 'EdDSA', but the allowed algorithms are 'ES256'."
     )
   })
 
@@ -718,9 +722,9 @@ describe('App', () => {
 
   test('VCT with max depth exceeded should throw error', async () => {
     const sdjwtWithShallowDepth = new SdJwtVcInstance({
-      signer,
+      signJws,
       signAlg: 'EdDSA',
-      verifier,
+      verifyJws,
       hasher: digest,
       hashAlg: 'sha-256',
       saltGenerator: generateSalt,

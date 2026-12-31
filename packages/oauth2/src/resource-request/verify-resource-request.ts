@@ -1,12 +1,5 @@
-import { IdentityError, ValidationError } from '@owf/identity-common'
-import {
-  decodeJwt,
-  JoseError,
-  JoseInvalidArgumentError,
-  JoseParseError,
-  JoseValidationError,
-  type Jwk,
-} from '@owf/jose'
+import { IdentityError } from '@owf/identity-common'
+import { decodeJwt, JoseError, type Jwk } from '@owf/jose'
 import { introspectToken } from '../access-token/introspect-token'
 import { SupportedAuthenticationScheme, verifyJwtProfileAccessToken } from '../access-token/verify-access-token'
 import {
@@ -138,11 +131,10 @@ export async function verifyResourceRequest(options: VerifyResourceRequestOption
         now: options.now,
         allowedSkewInSeconds: options.allowedSkewInSeconds,
       }).catch((error) => {
-        if (error instanceof JoseInvalidArgumentError) throw error
+        if (error instanceof JoseError && error.findIssue('invalid_argument')) throw error
         // Only an error about the token itself is described to the client. One raised while resolving the
         // authorization server or its JWKS holds what that server responded with or how the request failed.
-        const errorMessage =
-          error instanceof JoseError || error instanceof JoseValidationError ? error.message : 'Invalid access token'
+        const errorMessage = error instanceof JoseError ? error.message : 'Invalid access token'
         throw new Oauth2ResourceUnauthorizedError(
           `Error occurred during verification of jwt profile access token: ${error.message}`,
           {
@@ -252,7 +244,7 @@ export async function verifyResourceRequest(options: VerifyResourceRequestOption
       })
       dpopJwk = decodedDpopJwt.header.jwk
     } catch (error) {
-      if (error instanceof JoseInvalidArgumentError) throw error
+      if (error instanceof JoseError && error.findIssue('invalid_argument')) throw error
       const errorMessage = error instanceof IdentityError ? error.message : 'Error verifying DPoP jwt'
       throw new Oauth2ResourceUnauthorizedError(
         `Error occurred during verification of jwt profile access token: ${error instanceof Error ? error.message : error}`,
@@ -285,6 +277,7 @@ function isOpaqueAccessToken(accessToken: string) {
     })
     return false
   } catch (error) {
-    return error instanceof JoseParseError || error instanceof ValidationError
+    // A token that is not well-formed or does not validate, not a feature `@owf/jose` doesn't support
+    return error instanceof JoseError && !error.findIssue(['unsupported', 'invalid_argument'])
   }
 }

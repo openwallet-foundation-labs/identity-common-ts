@@ -1,5 +1,4 @@
-import { cborDecode } from '@owf/cose'
-import { ValidationError } from '@owf/identity-common'
+import { CoseError, cborDecode } from '@owf/cose'
 import { describe, expect, test } from 'vitest'
 import { StatusListInfo } from '../../cbor/status-list-info'
 
@@ -30,6 +29,6 @@ describe('StatusListInfo', () => {
     ['negative', -1],
     ['fractional', 1.5],
   ])('rejects a %s idx', (_name, idx) => {
-    expect(() => StatusListInfo.create({ uri, idx })).toThrow(ValidationError)
+    expect(() => StatusListInfo.create({ uri, idx })).toThrow(CoseError)
   })
 })

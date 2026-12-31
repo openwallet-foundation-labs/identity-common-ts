@@ -235,16 +235,29 @@ CAs. Narrow further with your own `ProfileRule` when you need to.
 
 ## Error Handling
 
-All failures throw a subclass of `TrustedListError`:
+All failures throw a `TrustedListError`. The code of its issues says what failed:
 
-- `TrustedListParseError` — the XML is not a well-formed TS 119 612 list
-- `TrustedListValidationError` — a `ValidationError` of `@owf/identity-common` for a list that does
-  not conform to the schema or a profile, with the `issues` of the validation
-- `TrustedListSignatureError` — the signature is missing, invalid, or not
-  signed by a pinned trust anchor. Treat this as fail-closed.
+| Code | Failure |
+| --- | --- |
+| `invalid_format` | The XML is not well-formed or not a TS 119 612 `TrustServiceStatusList` (`format` `xml`), its `ds:Signature` is not well-formed (`xmldsig`), or the signature does not follow the profile of TS 119 612 (`ETSI TS 119 612`) |
+| A schema code or a code of `TRUSTED_LIST_VALIDATION_CODES` | The list does not conform to the schema or a profile |
+| `missing_value` | The list has no `ds:Signature` |
+| `invalid_signature` | The signature does not verify, or could not be verified |
+| `key_not_found` | The signature has no `X509Certificate` in its `KeyInfo` |
+| `untrusted_signer` | The signer is not among the `trustAnchors` |
+| `invalid_argument` | `trustAnchors` is missing or empty |
 
-When a failure wraps an underlying error (e.g. a crypto error during
-verification), it is preserved on the exception's `cause`.
+Treat a signature failure as fail-closed. When a failure wraps an underlying error, such as a crypto error during verification, it is the `cause`.
+
+```ts
+try {
+  await loadTrustedList(xml, { trustAnchors })
+} catch (error) {
+  if (error instanceof TrustedListError && error.findIssue('untrusted_signer')) {
+    // Not signed by a pinned scheme operator
+  }
+}
+```
 
 ## Test Fixtures
 

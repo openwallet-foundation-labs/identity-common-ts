@@ -81,7 +81,11 @@ function decodeInteger(extensions: X509Extension[], oid: string, name: string): 
   const node = parseDer(extension.value)
   const bytes = node instanceof asn1js.Integer ? new Uint8Array(node.valueBlock.valueHexView) : undefined
   if (!bytes || bytes.length === 0 || bytes[0] & 0x80) {
-    throw new X509Error(`Invalid ${name} extension`)
+    throw new X509Error(`Invalid ${name} extension`, {
+      code: 'invalid_format',
+      path: ['extensions', name],
+      context: { format: 'der' },
+    })
   }
   return integerBytesToBigInt(bytes)
 }
@@ -141,9 +145,11 @@ export function parseCrl(input: CrlInput, options: ParseCrlOptions = {}): Crl {
       berOptions: { maxNodes: 1_000 + maxEntries * NODES_PER_ENTRY, ...berOptions },
     })
   } catch (error) {
-    throw new X509Error('Invalid CRL', { cause: error })
+    throw new X509Error('Invalid CRL', { code: 'invalid_format', context: { format: 'crl' }, cause: error })
   }
-  if (!crl.tbsCertListRaw) throw new X509Error('Unable to extract the TBSCertList')
+  if (!crl.tbsCertListRaw) {
+    throw new X509Error('Unable to extract the TBSCertList', { code: 'invalid_format', context: { format: 'crl' } })
+  }
 
   const tbs = crl.tbsCertList
   const extensions = toExtensions(tbs.crlExtensions)
@@ -314,10 +320,20 @@ export async function checkRevocation(options: {
 
 function bigintToIntegerBytes(value: bigint | number): Uint8Array {
   const n = BigInt(value)
-  if (n < BigInt(0)) throw new X509Error('CRL numbers must not be negative')
+  if (n < BigInt(0)) {
+    throw new X509Error('CRL numbers must not be negative', {
+      code: 'invalid_argument',
+      context: { argument: 'crlNumber' },
+    })
+  }
   const hex = n.toString(16)
   const bytes = toPositiveIntegerBytes(hexDecode(hex.length % 2 ? `0${hex}` : hex))
-  if (bytes.length > 20) throw new X509Error('CRL numbers must not be longer than 20 octets')
+  if (bytes.length > 20) {
+    throw new X509Error('CRL numbers must not be longer than 20 octets', {
+      code: 'invalid_argument',
+      context: { argument: 'crlNumber' },
+    })
+  }
   return bytes
 }
 
@@ -335,7 +351,10 @@ function derExtension(oid: string, value: Uint8Array | ArrayBuffer, critical = f
  */
 export function prepareCrl(template: CrlTemplate): PreparedSignedStructure {
   if (!(template.nextUpdate > template.thisUpdate)) {
-    throw new X509Error('nextUpdate must be later than thisUpdate')
+    throw new X509Error('nextUpdate must be later than thisUpdate', {
+      code: 'invalid_argument',
+      context: { argument: 'nextUpdate' },
+    })
   }
   const issuer = parseIssuerCertificate(template.issuerCertificate)
 

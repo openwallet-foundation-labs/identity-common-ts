@@ -1,6 +1,6 @@
 import { type BaseSchema, parseWithErrorHandling } from '@owf/identity-common'
 import type { VerifyJwsCallback } from '../callbacks'
-import { JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import type { JwsSigner, JwsSignerMethod, JwsSignerWithJwk } from '../jws/signer'
 import { verifyJwsSignature } from '../jws/verify-jws'
 import type { InferSchemaOrDefaultOutput } from '../utils/zod'
@@ -84,12 +84,14 @@ export interface VerifyJwtResult<
  * The signature is verified first, since the claims of a token whose signer has not been established
  * say nothing about anything.
  *
- * @throws JoseParseError or JoseValidationError if the token is not a valid JWT.
- * @throws JoseAlgorithmNotAllowedError if the algorithm is not accepted, or does not match the key.
- * @throws JoseSignatureVerificationError if the signature does not verify.
- * @throws JoseValidationError with an issue for each claim that does not verify, see `verifyJwtClaims`.
- * @throws JoseInvalidArgumentError if `now`, `skewSeconds` or `maxAgeSeconds` cannot be used to
- *   verify the claims.
+ * @throws JoseError with an issue for each way the token is not a valid JWT, see `decodeJwt`.
+ * @throws JoseError with an `invalid_value` issue at `alg` or at the member of the key if the algorithm
+ *   is not accepted, or does not match the key.
+ * @throws JoseError with an `invalid_signature` issue if the signature does not verify, and a
+ *   `key_not_found` issue if the signer cannot be established, see `verifyJwsSignature`.
+ * @throws JoseError with an issue for each claim that does not verify, see `verifyJwtClaims`.
+ * @throws JoseError with an `invalid_argument` issue if `now`, `skewSeconds` or `maxAgeSeconds` cannot be
+ *   used to verify the claims.
  */
 export async function verifyJwt<
   HeaderSchema extends BaseSchema | undefined = undefined,
@@ -113,8 +115,7 @@ export async function verifyJwt<
   // A decoded JWT that was put together without `decodeJwt` does not come with them, so its own
   // header and claims are validated instead.
   const registeredPayload: JwtPayload =
-    decoded.registeredPayload ??
-    parseWithErrorHandling(zJwtPayload, decoded.payload, 'Invalid JWT payload', JoseValidationError)
+    decoded.registeredPayload ?? parseWithErrorHandling(zJwtPayload, decoded.payload, 'Invalid JWT payload', JoseError)
 
   const { signer } = await verifyJwsSignature({
     jws: {

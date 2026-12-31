@@ -1,4 +1,4 @@
-import { JoseSignerError } from '../error'
+import { JoseError, type JoseValidationIssue } from '../error'
 import type { Jwk } from '../jwk/z-jwk'
 import { isDid, isRelativeDidUrl } from '../utils/did-url'
 import type { JwsProtectedHeader } from './z-jws'
@@ -119,7 +119,14 @@ export interface JwsSignerFromHeaderOptions {
 
 type FoundSigner =
   | { method: JwsSignerMethod; signer: JwsSigner; valid: true }
-  | { method: JwsSignerMethod; error: string; valid: false }
+  | { method: JwsSignerMethod; issue: JoseValidationIssue; valid: false }
+
+/** The key the header identifies is not usable to verify with */
+const invalidKid = (method: JwsSignerMethod, message: string, kid: string | undefined): FoundSigner => ({
+  method,
+  valid: false,
+  issue: { severity: 'error', code: 'key_not_found', path: ['kid'], message, context: { kid } },
+})
 
 /**
  * The DID a DID URL refers to: everything before its path, query or fragment.
@@ -135,7 +142,9 @@ export const didOfDidUrl = (didUrl: string): string => {
  * Establishes the signer of a JWS from its header. Whether the key is trusted is for the verification
  * callback.
  *
- * @throws JoseSignerError if the signer cannot be established, or is identified in more than one way.
+ * @throws JoseError with a `key_not_found` issue if the signer cannot be established, or is identified
+ *   in more than one way, and with a `claim_value_mismatch` issue at `kid` if the DID in `kid` is not the
+ *   one in `issuer`.
  */
 export function jwsSignerFromHeader({
   header,
@@ -156,11 +165,13 @@ export function jwsSignerFromHeader({
 
   if (header.trust_chain) {
     if (!header.kid) {
-      found.push({
-        method: 'federation',
-        valid: false,
-        error: `When 'trust_chain' is used in the header, the 'kid' parameter is required.`,
-      })
+      found.push(
+        invalidKid(
+          'federation',
+          `When 'trust_chain' is used in the header, the 'kid' parameter is required.`,
+          undefined
+        )
+      )
     } else {
       found.push({
         method: 'federation',
@@ -176,20 +187,26 @@ export function jwsSignerFromHeader({
       found.push({
         method: 'did',
         valid: false,
-        error: `kid in header starts with a did that is different from the did value in 'iss'`,
+        issue: {
+          severity: 'error',
+          code: 'claim_value_mismatch',
+          path: ['kid'],
+          message: `kid in header starts with a did that is different from the did value in 'iss'`,
+          context: { expected: [issuer], actual: didOfDidUrl(header.kid) },
+        },
       })
     } else if (!header.kid?.startsWith('did:') && !isRelativeDidUrl(header.kid)) {
-      found.push({
-        method: 'did',
-        valid: false,
-        error: `kid in header must start with 'did:', '/', '?' or '#' when the 'iss' value is a did`,
-      })
+      found.push(
+        invalidKid(
+          'did',
+          `kid in header must start with 'did:', '/', '?' or '#' when the 'iss' value is a did`,
+          header.kid
+        )
+      )
     } else if (!header.kid.startsWith('did:') && !isDid(issuer)) {
-      found.push({
-        method: 'did',
-        valid: false,
-        error: `'iss' value must be a valid did to resolve the relative kid in header against`,
-      })
+      found.push(
+        invalidKid('did', `'iss' value must be a valid did to resolve the relative kid in header against`, header.kid)
+      )
     } else {
       found.push({
         method: 'did',
@@ -214,8 +231,11 @@ export function jwsSignerFromHeader({
   const allowedFound = found.filter((f) => !allowedSignerMethods || allowedSignerMethods.includes(f.method))
   const allowedValid = allowedFound.filter((f) => f.valid)
 
+  const keyNotFound = (message: string) =>
+    new JoseError(message, { code: 'key_not_found', context: { kid: header.kid } })
+
   if (allowedValid.length > 1 && !allowMultipleSignerMethods) {
-    throw new JoseSignerError(
+    throw keyNotFound(
       `Unable to establish the signer of the JWS. The header identifies the signer in ${allowedValid.length} ways (${allowedValid
         .map((f) => `'${f.method}'`)
         .join(
@@ -227,17 +247,20 @@ export function jwsSignerFromHeader({
   if (allowedValid.length > 0) return allowedValid[0].signer
 
   if (allowedFound.length > 0) {
-    throw new JoseSignerError(
-      `Unable to establish the signer of the JWS. Found ${allowedFound.length} allowed signer method(s), but they contained an invalid configuration:\n${allowedFound
-        .map((f) => (f.valid ? '' : `FAILED: method ${f.method} - ${f.error}`))
-        .join('\n')}`
+    throw new JoseError(
+      `Unable to establish the signer of the JWS. Found ${allowedFound.length} allowed signer method(s), but they contained an invalid configuration.`,
+      {
+        issues: allowedFound.flatMap((f) =>
+          f.valid ? [] : [{ ...f.issue, message: `method ${f.method}: ${f.issue.message}` }]
+        ),
+      }
     )
   }
 
   if (found.length > 0) {
-    throw new JoseSignerError(
+    throw keyNotFound(
       `Unable to establish the signer of the JWS. Found ${found.length} signer method(s) that are not allowed:\n${found
-        .map((f) => (f.valid ? `SUCCEEDED: method ${f.method}` : `FAILED: method ${f.method} - ${f.error}`))
+        .map((f) => (f.valid ? `SUCCEEDED: method ${f.method}` : `FAILED: method ${f.method} - ${f.issue.message}`))
         .join('\n')}`
     )
   }
@@ -246,7 +269,7 @@ export function jwsSignerFromHeader({
     return { method: 'custom', alg: header.alg, kid: header.kid }
   }
 
-  throw new JoseSignerError(
+  throw keyNotFound(
     `Unable to establish the signer of the JWS. The header identifies no signer method, and the 'custom' signer method is not allowed.`
   )
 }

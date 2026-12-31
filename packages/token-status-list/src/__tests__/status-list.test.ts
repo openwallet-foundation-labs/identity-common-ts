@@ -3,6 +3,9 @@ import { StatusList } from '../status-list'
 import { StatusListError } from '../status-list-error'
 import type { BitsPerStatus } from '../types'
 import { StatusType } from '../types'
+import { statusListIssue } from './context'
+
+const statusOutOfRange = (index: number) => statusListIssue('invalid_argument', { argument: 'status' }, [index])
 
 describe('StatusList', () => {
   const listLength = 10000
@@ -112,24 +115,28 @@ describe('StatusList', () => {
         const statusList = createList(listLength, bitsPerStatus as BitsPerStatus)
         manager = new StatusList(statusList, bitsPerStatus as BitsPerStatus)
 
-        expect(() => manager.getStatus(-1)).toThrow('Index out of bounds')
-        expect(() => manager.getStatus(listLength)).toThrow('Index out of bounds')
-        expect(() => manager.getStatus(1.5)).toThrow(StatusListError)
-        expect(() => manager.getStatus(Number.NaN)).toThrow(StatusListError)
+        expect(() => manager.getStatus(-1)).toThrow(
+          statusListIssue('index_out_of_range', { idx: -1, totalStatuses: listLength })
+        )
+        expect(() => manager.getStatus(listLength)).toThrow(
+          statusListIssue('index_out_of_range', { idx: listLength, totalStatuses: listLength })
+        )
+        expect(() => manager.getStatus(1.5)).toThrow(statusListIssue('index_out_of_range'))
+        expect(() => manager.getStatus(Number.NaN)).toThrow(statusListIssue('index_out_of_range'))
       })
 
       it('setStatus throws an error for out of bounds index', () => {
         const statusList = createList(listLength, bitsPerStatus as BitsPerStatus)
         manager = new StatusList(statusList, bitsPerStatus as BitsPerStatus)
 
-        expect(() => manager.setStatus(-1, 5)).toThrow('Index out of bounds')
-        expect(() => manager.setStatus(listLength, 6)).toThrow('Index out of bounds')
+        expect(() => manager.setStatus(-1, 5)).toThrow(statusListIssue('index_out_of_range'))
+        expect(() => manager.setStatus(listLength, 6)).toThrow(statusListIssue('index_out_of_range'))
       })
 
       it('decompressStatusListFromBytes throws an error when decompression fails', () => {
-        expect(() =>
-          StatusList.decompressStatusListFromBytes(new Uint8Array([0, 1, 2, 3]), bitsPerStatus)
-        ).toThrowError()
+        expect(() => StatusList.decompressStatusListFromBytes(new Uint8Array([0, 1, 2, 3]), bitsPerStatus)).toThrow(
+          statusListIssue('invalid_status_list')
+        )
       })
 
       test('encodeStatusList covers remaining bits in last byte', () => {
@@ -153,7 +160,7 @@ describe('StatusList', () => {
           (bps) => {
             expect(() => {
               new StatusList([], bps as BitsPerStatus)
-            }).toThrow('bitsPerStatus must be 1, 2, 4, or 8')
+            }).toThrow(statusListIssue('invalid_argument', { argument: 'bitsPerStatus' }))
           }
         )
 
@@ -231,30 +238,28 @@ describe('StatusList', () => {
 
 describe('status values', () => {
   it('rejects the values from the bug report instead of corrupting neighbouring entries', () => {
-    expect(() => new StatusList([0, 0, 2, 0, 0, 1, 0, 1], 1)).toThrow(
-      'Status value out of range at index 2 with value 2, expected an integer from 0 to 1 for 1 bits per status'
-    )
-    expect(() => new StatusList([4, 0, 0, 0], 2)).toThrow('Status value out of range at index 0 with value 4')
+    expect(() => new StatusList([0, 0, 2, 0, 0, 1, 0, 1], 1)).toThrow(statusOutOfRange(2))
+    expect(() => new StatusList([4, 0, 0, 0], 2)).toThrow(statusOutOfRange(0))
   })
 
   it.each([1, 2, 4, 8] as BitsPerStatus[])('accepts 2^%i - 1 and rejects 2^bits', (bitsPerStatus) => {
     const max = 2 ** bitsPerStatus - 1
     expect(() => new StatusList([0, max], bitsPerStatus)).not.toThrow()
-    expect(() => new StatusList([0, max + 1], bitsPerStatus)).toThrow('Status value out of range at index 1')
+    expect(() => new StatusList([0, max + 1], bitsPerStatus)).toThrow(statusOutOfRange(1))
   })
 
   it.each([-1, 1.5, Number.NaN])('rejects %d in the constructor and in setStatus', (value) => {
-    expect(() => new StatusList([0, value], 2)).toThrow('Status value out of range at index 1')
+    expect(() => new StatusList([0, value], 2)).toThrow(statusOutOfRange(1))
 
     const list = new StatusList([0, 0], 2)
-    expect(() => list.setStatus(1, value)).toThrow('Status value out of range at index 1')
+    expect(() => list.setStatus(1, value)).toThrow(statusOutOfRange(1))
     expect(list.getStatus(1)).toBe(0)
     expect(list.isModified).toBe(false)
   })
 
   it('rejects a value wider than bitsPerStatus in setStatus', () => {
     const list = new StatusList([0, 0, 0, 0, 0, 0, 0, 1], 1)
-    expect(() => list.setStatus(2, 2)).toThrow('Status value out of range at index 2 with value 2')
+    expect(() => list.setStatus(2, 2)).toThrow(statusOutOfRange(2))
     expect(StatusList.decompressStatusListFromBytes(list.compressStatusListToBytes(), 1).getStatus(7)).toBe(1)
   })
 

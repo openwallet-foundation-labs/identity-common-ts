@@ -1,6 +1,6 @@
 import { base64, base64url, concatBytes, stringToBytes } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import * as entryPoint from '../index'
 import { zJweHeader } from '../jwe/z-jwe'
 import { zJwk, zJwkSet } from '../jwk/z-jwk'
@@ -218,15 +218,15 @@ describe('the x5c schemas for the schemas of other packages', () => {
 })
 
 describe('an x5c that is not valid in a token', () => {
-  it('fails parsing a compact JWS with a JoseValidationError naming the entry', () => {
+  it('fails parsing a compact JWS with a JoseError naming the entry', () => {
     const jws = unsignedCompactJws({ alg: 'ES256', x5c: [leafCertificate, rootCertificate.replace(/\//g, '_')] }, {})
 
-    expect(() => parseJws({ jws })).toThrow(joseError(JoseValidationError, `x5c.1: ${base64Problem}`))
+    expect(() => parseJws({ jws })).toThrow(joseError(JoseError, `x5c.1: ${base64Problem}`))
   })
 
-  it('fails parsing a compact JWS whose x5c holds no certificate with a JoseValidationError', () => {
+  it('fails parsing a compact JWS whose x5c holds no certificate with a JoseError', () => {
     expect(() => parseJws({ jws: unsignedCompactJws({ alg: 'ES256', x5c: [] }, {}) })).toThrow(
-      joseError(JoseValidationError, 'x5c: Expected a certificate chain of at least one certificate')
+      joseError(JoseError, 'x5c: Expected a certificate chain of at least one certificate')
     )
   })
 
@@ -242,7 +242,7 @@ describe('an x5c that is not valid in a token', () => {
           return { verified: true, signerJwk: ecJwk }
         },
       })
-    ).rejects.toThrow(joseError(JoseValidationError, 'Expected a certificate chain of at least one certificate'))
+    ).rejects.toThrow(joseError(JoseError, 'Expected a certificate chain of at least one certificate'))
     expect(callbackCalled).toBe(false)
   })
 
@@ -250,7 +250,7 @@ describe('an x5c that is not valid in a token', () => {
     const jws = unsignedCompactJws({ alg: 'ES256', jwk: { ...ecJwk, x5c: [base64.encode(stringToBytes('cert'))] } }, {})
 
     expect(() => parseJws({ jws })).toThrow(
-      joseError(JoseValidationError, `jwk.x5c.0: ${derProblem('they do not start with the SEQUENCE tag (0x30)')}`)
+      joseError(JoseError, `jwk.x5c.0: ${derProblem('they do not start with the SEQUENCE tag (0x30)')}`)
     )
   })
 
@@ -259,7 +259,7 @@ describe('an x5c that is not valid in a token', () => {
     const jwe = `${header}..aXY.Y3Q.dGFn`
 
     expect(() => decodeJwtHeader({ jwt: jwe })).toThrow(
-      joseError(JoseValidationError, 'x5c: Expected a certificate chain of at least one certificate')
+      joseError(JoseError, 'x5c: Expected a certificate chain of at least one certificate')
     )
   })
 
@@ -286,7 +286,7 @@ describe('an x5c that is not valid in a token', () => {
           return { signature: 'c2lnbmF0dXJl', signerJwk: publicJwk }
         },
       })
-    ).rejects.toThrow(joseError(JoseValidationError, `x5c.0: ${base64Problem}`))
+    ).rejects.toThrow(joseError(JoseError, `x5c.0: ${base64Problem}`))
     expect(callbackCalled).toBe(false)
   })
 })

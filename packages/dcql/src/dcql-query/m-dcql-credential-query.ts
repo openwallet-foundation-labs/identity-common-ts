@@ -195,7 +195,7 @@ export namespace DcqlCredentialQuery {
 
   /**
    * @deprecated `zModel` checks that the claim sets only refer to claims of the query.
-   * @throws {DcqlValidationError} with the `issues` of the credential query
+   * @throws {DcqlError} with the `issues` of the credential query
    */
   export const validate = (credentialQuery: Output) => {
     parseWithIssues(zModel, credentialQuery, 'DCQL credential query')

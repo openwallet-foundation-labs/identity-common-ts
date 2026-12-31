@@ -1,15 +1,10 @@
-import { addValidationIssue, bytesToString, concatBytes, stringToBytes } from '@owf/identity-common'
+import { addValidationIssue, bytesToString, concatBytes, errorMessageValue, stringToBytes } from '@owf/identity-common'
 import { z } from 'zod'
 import { CborStructure } from '../../cbor'
 import { toLoggable } from '../../utils/loggable'
 import { type AnyTypedMap, extendTypedMapEntries, keyLabel, TypedMap, typedMap } from '../../utils/typed-map'
 import { zUint8Array } from '../../utils/zod'
-import {
-  CoseInvalidKtyForRawError,
-  CoseInvalidValueForKtyError,
-  CoseXNotDefinedError,
-  CoseYNotDefinedError,
-} from '../error'
+import { CoseError } from '../error'
 import { type MacAlgorithm, SignatureAlgorithm } from '../headers/defaults'
 import { Curve } from './curve'
 import { coseKeyToJwkClaim, coseOptionsJwkMap, jwkCoseOptionsMap, jwkToCoseKey } from './jwk'
@@ -128,6 +123,23 @@ const validateLength = (
     pathLabels: [keyLabel(label, keyLabels)],
   })
 }
+
+/** A parameter the key needs for what it is used for, but does not have */
+const missingParameter = (parameter: number, keyLabels: Record<string | number, unknown>, usage: string) =>
+  new CoseError(`The key has no ${keyLabel(parameter, keyLabels)} parameter, which ${usage} requires`, {
+    code: 'missing_value',
+    path: [parameter],
+    pathLabels: [keyLabel(parameter, keyLabels)],
+    context: { expected: 'Uint8Array' },
+  })
+
+/** The key type does not support what the key is used for */
+const keyTypeNotSupported = (keyType: unknown, usage: string) =>
+  new CoseError(`Key type ${errorMessageValue(String(keyType))} is not supported for ${usage}`, {
+    code: 'unsupported',
+    path: [CoseKeyParameter.KeyType],
+    pathLabels: [keyLabel(CoseKeyParameter.KeyType, CoseKeyParameter)],
+  })
 
 // Only for a key the schema accepted, so that its parameters have their types
 const whenValid = { when: (payload: z.core.ParsePayload) => payload.issues.length === 0 }
@@ -425,7 +437,11 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
   // TODO: add jwk zod schema
   public static fromJwk(jwk: Record<string, unknown>) {
     if (!('kty' in jwk)) {
-      throw new CoseInvalidValueForKtyError('JWK does not contain required kty value')
+      throw new CoseError('JWK does not contain required kty value', {
+        code: 'missing_value',
+        path: ['kty'],
+        context: { expected: 'string' },
+      })
     }
 
     const options = Object.entries(jwk).reduce((prev, [key, value]) => {
@@ -452,11 +468,11 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
     if (this.pub) return this.pub
 
     if (this.keyType !== KeyType.Ec && this.keyType !== KeyType.Okp) {
-      throw new CoseInvalidKtyForRawError()
+      throw keyTypeNotSupported(this.keyType, 'a raw public key')
     }
 
     if (!this.x) {
-      throw new CoseXNotDefinedError()
+      throw missingParameter(EcKeyParameter.X, ecKeyLabels, 'the public key')
     }
 
     if (this.keyType === KeyType.Okp) {
@@ -464,7 +480,7 @@ export class CoseKey extends CborStructure<CoseKeyEncodedStructure, CoseKeyDecod
     }
 
     if (!this.y) {
-      throw new CoseYNotDefinedError()
+      throw missingParameter(EcKeyParameter.Y, ecKeyLabels, 'the public key of an EC2 key')
     }
 
     return concatBytes(Uint8Array.from([0x04]), this.x, this.y)

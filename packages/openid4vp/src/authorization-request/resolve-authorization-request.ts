@@ -81,7 +81,8 @@ export type ResolvedOpenid4vpAuthorizationRequest = {
 export async function resolveOpenid4vpAuthorizationRequest(
   options: ResolveOpenid4vpAuthorizationRequestOptions
 ): Promise<ResolvedOpenid4vpAuthorizationRequest> {
-  const { wallet, callbacks } = options
+  const { callbacks, wallet } = options
+  let expectedWalletNonce = wallet?.nonce
 
   const parsed = parseWithErrorHandling(
     z.union([zOpenid4vpAuthorizationRequestPayload, zOpenid4vpJarAuthorizationRequest]),
@@ -101,6 +102,12 @@ export async function resolveOpenid4vpAuthorizationRequest(
       now: options.now,
       allowedSkewInSeconds: options.allowedSkewInSeconds,
     })
+
+    // The verifier only receives the wallet_nonce in a POST request (OpenID4VP 1.0 Section 5.10), so the request object
+    // is not expected to contain it otherwise
+    if (parsed.request_uri && parsed.request_uri_method !== 'post') {
+      expectedWalletNonce = undefined
+    }
 
     authorizationRequestPayload = parseWithErrorHandling(
       zOpenid4vpAuthorizationRequestPayload,
@@ -153,7 +160,7 @@ export async function resolveOpenid4vpAuthorizationRequest(
     authorizationRequestPayload = withResponseUriFromClientId(authorizationRequestPayload)
     validateAuthorizationRequestPayloadForResponseMode({
       authorizationRequestPayload,
-      wallet,
+      wallet: { ...wallet, nonce: expectedWalletNonce },
       jar: jar !== undefined,
       responseMode: options.responseMode,
     })

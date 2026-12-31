@@ -1,16 +1,19 @@
 import { base64url, stringToBytes } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
-import { JoseInvalidArgumentError, JoseNotSupportedError, JoseParseError } from '../error'
 import { parseJws } from '../jws/parse-jws'
 import { signCompactJws } from '../jws/sign-jws'
 import { verifyJwsSignature } from '../jws/verify-jws'
-import { createEs256Context } from './context'
+import { createEs256Context, validationIssue } from './context'
 
 const unencodedHeader = { alg: 'ES256', b64: false, crit: ['b64'] }
 
-/** Matches a thrown error by its class and a part of its message. */
-const joseError = (type: { name: string }, message: string) =>
-  expect.objectContaining({ name: type.name, message: expect.stringContaining(message) })
+/** Matches a `JoseError` with one issue of `code` at `path`, and a part of its message. */
+const joseError = (path: string[], code: string, message: string) =>
+  expect.objectContaining({
+    name: 'JoseError',
+    message: expect.stringContaining(message),
+    issues: [expect.objectContaining({ code, path })],
+  })
 const encode = (value: unknown) => base64url.encode(stringToBytes(JSON.stringify(value)))
 
 /**
@@ -20,11 +23,8 @@ const encode = (value: unknown) => base64url.encode(stringToBytes(JSON.stringify
  */
 describe('an unencoded payload that is not valid UTF-8', () => {
   const binaryPayload = new Uint8Array([0xff, 0xfe, 0x00, 0x01])
-  // Matched on name and message, as the error also carries the decoding error as its cause
-  const notSupported = expect.objectContaining({
-    name: JoseNotSupportedError.name,
-    message: `An unencoded payload ('b64' is false) that is not valid UTF-8 is not supported.`,
-  })
+  // Matched on its issue, as the error also carries the decoding error as its cause
+  const notSupported = joseError(['payload'], 'unsupported', `that is not valid UTF-8 is not supported.`)
 
   it('is not supported as the detached payload of a JWS that is parsed', () => {
     expect(() =>
@@ -113,7 +113,7 @@ describe('signing and verifying an unencoded payload', () => {
         signJwsCallback: signJws,
       })
     ).rejects.toThrow(
-      joseError(JoseInvalidArgumentError, `The payload is unencoded ('b64' is false) and contains a '.'`)
+      joseError(['payload'], 'invalid_argument', `The payload is unencoded ('b64' is false) and contains a '.'`)
     )
   })
 })
@@ -151,11 +151,11 @@ describe('the characters of an unencoded payload in a compact JWS', () => {
     ['a tab', 'tab\there'],
     ['the DEL control character', 'del\u007f'],
   ])('refuses to carry an unencoded payload with %s', async (_, payload) => {
-    await expect(sign(payload)).rejects.toThrow(joseError(JoseInvalidArgumentError, outsidePrintableAscii))
+    await expect(sign(payload)).rejects.toThrow(joseError(['payload'], 'invalid_argument', outsidePrintableAscii))
   })
 
   it('reports a period rather than a character outside printable ASCII when the payload has both', async () => {
-    await expect(sign('caf\u00e9 3.50')).rejects.toThrow(joseError(JoseInvalidArgumentError, containsPeriod))
+    await expect(sign('caf\u00e9 3.50')).rejects.toThrow(joseError(['payload'], 'invalid_argument', containsPeriod))
   })
 
   it('refuses before the signing callback is called', async () => {
@@ -172,7 +172,7 @@ describe('the characters of an unencoded payload in a compact JWS', () => {
           return { signature: 'c2lnbmF0dXJl', signerJwk: publicJwk }
         },
       })
-    ).rejects.toThrow(JoseInvalidArgumentError)
+    ).rejects.toThrow(validationIssue(['payload'], 'invalid_argument'))
     expect(callbackCalled).toBe(false)
   })
 
@@ -201,7 +201,7 @@ describe('the characters of an unencoded payload in a compact JWS', () => {
     const jws = `${encode(unencodedHeader)}.h\u00e9llo.c2ln`
 
     expect(() => parseJws({ jws, understoodCriticalParameters: ['b64'] })).toThrow(
-      joseError(JoseParseError, outsidePrintableAscii)
+      joseError(['payload'], 'invalid_format', outsidePrintableAscii)
     )
   })
 
@@ -209,7 +209,7 @@ describe('the characters of an unencoded payload in a compact JWS', () => {
     const jws = `${encode(unencodedHeader)}.line\nbreak.c2ln`
 
     expect(() => parseJws({ jws, understoodCriticalParameters: ['b64'] })).toThrow(
-      joseError(JoseParseError, outsidePrintableAscii)
+      joseError(['payload'], 'invalid_format', outsidePrintableAscii)
     )
   })
 
@@ -217,13 +217,13 @@ describe('the characters of an unencoded payload in a compact JWS', () => {
     const jws = `${encode(unencodedHeader)}.transfer 10.50.c2ln`
 
     expect(() => parseJws({ jws, understoodCriticalParameters: ['b64'] })).toThrow(
-      joseError(JoseParseError, containsPeriod)
+      joseError(['payload'], 'invalid_format', containsPeriod)
     )
   })
 
   it('rejects a compact JWS of more than three parts whose header does not unencode the payload as such', () => {
     expect(() => parseJws({ jws: `${encode({ alg: 'ES256' })}.cGF5.bG9hZA.c2ln` })).toThrow(
-      joseError(JoseParseError, 'a compact JWS must consist of exactly three parts')
+      joseError([], 'invalid_format', 'a compact JWS must consist of exactly three parts')
     )
   })
 

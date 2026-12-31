@@ -3,7 +3,7 @@ import * as referenceJose from 'jose'
 import { describe, expect, it } from 'vitest'
 import z from 'zod'
 import type { VerifyJwsCallback, VerifyJwsCallbackContext } from '../callbacks'
-import { JoseParseError, JoseSignatureVerificationError, JoseValidationError } from '../error'
+import { JoseError } from '../error'
 import type { Jwk } from '../jwk/z-jwk'
 import { parseJws } from '../jws/parse-jws'
 import { signCompactJws } from '../jws/sign-jws'
@@ -70,36 +70,34 @@ describe('the flattened JSON serialization', () => {
 
   it('rejects a carried payload that is not base64url', () => {
     expect(() => parseJws({ jws: { protected: protectedHeader, payload: 'ey+/', signature } })).toThrow(
-      joseError(JoseParseError, 'Unable to decode the JWS payload, it is not valid base64url')
+      validationIssue(['payload'], 'invalid_format', { format: 'base64url' })
     )
   })
 
   it('rejects an unprotected header that is not an object', () => {
     const jws = { protected: protectedHeader, header: 'key-1', payload, signature } as unknown as FlattenedJws
 
-    expect(() => parseJws({ jws })).toThrow(
-      joseError(JoseValidationError, 'Unable to parse the flattened JSON serialized JWS')
-    )
+    expect(() => parseJws({ jws })).toThrow(joseError(JoseError, 'Unable to parse the flattened JSON serialized JWS'))
   })
 
   it('validates the unprotected header with the schema given for it', () => {
     const jws = { protected: protectedHeader, header: { kid: 1 }, payload, signature }
 
     expect(() => parseJws({ jws, unprotectedHeaderSchema: z.object({ kid: z.string() }) })).toThrow(
-      joseError(JoseValidationError, 'Invalid JWS unprotected header')
+      joseError(JoseError, 'Invalid JWS unprotected header')
     )
   })
 
   it('rejects a JWS without a payload when no detached payload is given', () => {
     expect(() => parseJws({ jws: { protected: protectedHeader, signature } })).toThrow(
-      joseError(JoseParseError, 'The JWS does not carry a payload and no detached payload was provided')
+      validationIssue(['payload'], 'invalid_format')
     )
   })
 
   it('rejects a detached payload for a JWS that carries its payload', () => {
     expect(() =>
       parseJws({ jws: { protected: protectedHeader, payload, signature }, detachedPayload: 'another payload' })
-    ).toThrow(joseError(JoseParseError, 'Only one of the two can be the payload that was signed'))
+    ).toThrow(validationIssue(['payload'], 'invalid_format'))
   })
 
   it('verifies a JWS whose payload member was removed to detach the payload', async () => {
@@ -162,16 +160,14 @@ describe('the flattened JSON serialization', () => {
 describe('the general JSON serialization', () => {
   it('rejects a JWS without signatures', () => {
     expect(() => parseJws({ jws: { payload, signatures: [] } })).toThrow(
-      joseError(JoseValidationError, 'Unable to parse the general JSON serialized JWS')
+      joseError(JoseError, 'Unable to parse the general JSON serialized JWS')
     )
   })
 
   it('rejects a signature with a padded protected header', () => {
     const jws = { payload, signatures: [{ protected: `${protectedHeader}=`, signature }] }
 
-    expect(() => parseJws({ jws })).toThrow(
-      joseError(JoseValidationError, 'Unable to parse the general JSON serialized JWS')
-    )
+    expect(() => parseJws({ jws })).toThrow(joseError(JoseError, 'Unable to parse the general JSON serialized JWS'))
   })
 
   it('rejects a signature index past the last signature', () => {
@@ -183,17 +179,13 @@ describe('the general JSON serialization', () => {
       ],
     }
 
-    expect(() => parseJws({ jws, signatureIndex: 2 })).toThrow(
-      joseError(JoseParseError, 'it does not contain a signature at index 2. It contains 2 signature(s).')
-    )
+    expect(() => parseJws({ jws, signatureIndex: 2 })).toThrow(validationIssue(['signatures', 2], 'invalid_format'))
   })
 
   it('rejects a negative signature index', () => {
     const jws = { payload, signatures: [{ protected: protectedHeader, signature }] }
 
-    expect(() => parseJws({ jws, signatureIndex: -1 })).toThrow(
-      joseError(JoseParseError, 'it does not contain a signature at index -1.')
-    )
+    expect(() => parseJws({ jws, signatureIndex: -1 })).toThrow(validationIssue(['signatures', -1], 'invalid_format'))
   })
 
   it('verifies the first signature of a JWS that an independent JOSE implementation signed', async () => {
@@ -219,7 +211,7 @@ describe('the general JSON serialization', () => {
     const jws = parseJws({ jws: general, signatureIndex: 1 })
 
     await expect(verifyJwsSignature({ jws, verifyJwsCallback: verifyEs256 })).rejects.toThrow(
-      joseError(JoseSignatureVerificationError, 'Error during verification of the JWS.')
+      validationIssue([], 'invalid_signature')
     )
   })
 })

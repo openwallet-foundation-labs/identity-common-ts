@@ -2,7 +2,7 @@ import { base64 } from '@owf/identity-common'
 import { EU_LOTL_SIGNING_CERTIFICATES } from './eu-lotl-anchors'
 import { type ParseTrustedListOptions, parseTrustedList } from './parse'
 import { TrustedListProfiles } from './profiles'
-import { TrustedListValidationError } from './trusted-list-error'
+import { TrustedListError } from './trusted-list-error'
 import type { TrustedList } from './types'
 import { validateTrustedListProfile } from './validate'
 import { type VerifyTrustedListOptions, type VerifyTrustedListResult, verifyTrustedListSignature } from './verify'
@@ -59,6 +59,6 @@ export async function loadEuLotl(
   const lotl = parseTrustedList(xml, options)
   const profile = validateTrustedListProfile(lotl, TrustedListProfiles.euLotl)
   if (!profile.valid)
-    throw new TrustedListValidationError('Not a conforming EU List of Trusted Lists', { issues: profile.issues })
+    throw new TrustedListError('Not a conforming EU List of Trusted Lists', { issues: profile.issues })
   return lotl
 }

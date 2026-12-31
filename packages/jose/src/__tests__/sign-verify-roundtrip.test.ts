@@ -2,7 +2,6 @@ import { base64url, stringToBytes } from '@owf/identity-common'
 import * as referenceJose from 'jose'
 import { describe, expect, it } from 'vitest'
 import type { SignJwsCallback, SignJwsCallbackContext, VerifyJwsCallback, VerifyJwsCallbackContext } from '../callbacks'
-import { JoseSignatureVerificationError } from '../error'
 import type { Jwk } from '../jwk/z-jwk'
 import { parseJws } from '../jws/parse-jws'
 import { signCompactJws } from '../jws/sign-jws'
@@ -21,7 +20,7 @@ import { validationIssue } from './context'
  */
 
 /** Matches a thrown error by its class and a part of its message. */
-const joseError = (type: { name: string }, message: string) =>
+const _joseError = (type: { name: string }, message: string) =>
   expect.objectContaining({ name: type.name, message: expect.stringContaining(message) })
 
 const rsaKeyGenParams = { modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }
@@ -180,7 +179,7 @@ describe.each(Object.keys(webCryptoAlgorithms) as Algorithm[])('%s', (alg) => {
     const jws = parseJws({ jws: compact, detachedPayload: new Uint8Array([0, 1, 254, 254]) })
 
     await expect(verifyJwsSignature({ jws, verifyJwsCallback: verifyJws })).rejects.toThrow(
-      joseError(JoseSignatureVerificationError, 'Error during verification of the JWS.')
+      validationIssue([], 'invalid_signature')
     )
   })
 
@@ -195,7 +194,7 @@ describe.each(Object.keys(webCryptoAlgorithms) as Algorithm[])('%s', (alg) => {
 
     await expect(
       verifyJwt({ jwt: `${header}.${payload}.${alterFirstCharacter(signature)}`, verifyJwsCallback: verifyJws, now })
-    ).rejects.toThrow(joseError(JoseSignatureVerificationError, 'Error during verification of the JWT.'))
+    ).rejects.toThrow(validationIssue([], 'invalid_signature'))
   })
 
   it('signs a JWT that an independent JOSE implementation verifies', async () => {

@@ -8,7 +8,7 @@ import {
 } from '@owf/x509'
 import { describe, expect, it } from 'vitest'
 import {
-  AccessCertificateValidationError,
+  AccessCertificateError,
   assembleAccessCertificate,
   type CreateAccessCertificateOptions,
   createAccessCertificate,
@@ -187,7 +187,10 @@ describe('createAccessCertificate', () => {
     it('never accepts private key material for the subject', async () => {
       const options = await legalPersonOptions()
       await expect(createAccessCertificate({ ...options, subjectPublicKey: CA_PRIVATE_JWK })).rejects.toThrow(
-        /must not contain private key material/
+        expect.objectContaining({
+          name: AccessCertificateError.name,
+          issues: [expect.objectContaining({ code: 'invalid_argument', context: { argument: 'jwk' } })],
+        })
       )
     })
 
@@ -236,9 +239,9 @@ describe('createAccessCertificate', () => {
         contact: {},
         subject: { ...options.subject, countryName: 'Germany' },
       }).catch((error) => error)
-      expect(error).toBeInstanceOf(AccessCertificateValidationError)
+      expect(error).toBeInstanceOf(AccessCertificateError)
       expect(
-        (error as AccessCertificateValidationError).issues.map(({ code, path, requirement }) => ({
+        (error as AccessCertificateError).issues.map(({ code, path, requirement }) => ({
           code,
           path,
           requirement,

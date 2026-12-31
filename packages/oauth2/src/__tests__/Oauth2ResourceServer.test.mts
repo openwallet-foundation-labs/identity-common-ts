@@ -1,5 +1,5 @@
 import { CommonMediaTypes } from '@owf/identity-common'
-import { JoseValidationError, type Jwk, type JwkSet, jwsHeaderFromSigner, signJwt } from '@owf/jose'
+import { JoseError, type Jwk, type JwkSet, jwsHeaderFromSigner, signJwt } from '@owf/jose'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
@@ -785,7 +785,7 @@ describe('Oauth2ResourceServer', () => {
       }
     )
 
-    test('rejects a jwt whose typ is not at+jwt with a JoseValidationError for the typ', async () => {
+    test('rejects a jwt whose typ is not at+jwt with a JoseError for the typ', async () => {
       // A resource server takes a jwt that is not an access token for an opaque token, so the reason is
       // only visible when verifying it as an access token
       const error = await verifyJwtProfileAccessToken({
@@ -796,7 +796,7 @@ describe('Oauth2ResourceServer', () => {
         now: new Date('2024-10-01'),
       }).catch((e) => e)
 
-      expect(error).toBeInstanceOf(JoseValidationError)
+      expect(error).toBeInstanceOf(JoseError)
       expect(error.message).toContain(`typ: typ must be at+jwt (invalid_typ)`)
     })
   })

@@ -3,11 +3,12 @@ import z from 'zod'
 import { zX5c } from './z-x5c'
 
 /**
- * The JWK members that hold private or symmetric key material. `k` is the whole secret of an `oct` key.
+ * The JWK members that hold private or symmetric key material. `k` is the whole secret of an `oct` key, `priv` the
+ * private key of an `AKP` key.
  *
  * @see https://www.rfc-editor.org/rfc/rfc7518#section-6
  */
-export const jwkPrivateMembers = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'] as const
+export const jwkPrivateMembers = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k', 'priv'] as const
 
 /**
  * A JSON Web Key. Only `kty` is required, as in RFC 7517. Loose, so unknown members survive when the
@@ -58,6 +59,7 @@ export const zJwk = z
       )
       .optional(),
     k: zNonEmptyString.optional(),
+    priv: zNonEmptyString.optional(),
   })
   .loose()
 

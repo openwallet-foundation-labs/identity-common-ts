@@ -7,17 +7,7 @@ export {
   setGlobalConfig,
 } from '@openid4vc/utils'
 // The jwt parsing and verification errors are raised by `@owf/jose`, so they are exported here as well.
-export {
-  JoseAlgorithmNotAllowedError,
-  JoseError,
-  JoseInvalidArgumentError,
-  JoseNotSupportedError,
-  JoseParseError,
-  JoseSignatureVerificationError,
-  JoseSignerError,
-  JoseValidationError,
-  JoseVerificationError,
-} from '@owf/jose'
+export { JoseError } from '@owf/jose'
 export type {
   RetrieveAccessTokenReturn,
   RetrieveAuthorizationCodeAccessTokenOptions,

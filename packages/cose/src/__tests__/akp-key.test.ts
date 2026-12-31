@@ -2,10 +2,10 @@ import { createPrivateKey, createPublicKey, sign as nodeSign, verify as nodeVeri
 import { base64url, hex } from '@owf/identity-common'
 import { describe, expect, test, vi } from 'vitest'
 import {
-  CoseInvalidAlgorithmError,
+  CoseError,
   CoseKey,
   type CoseKeyOptions,
-  CoseValidationError,
+  CoseKeyParameter,
   Curve,
   cborDecode,
   cborEncode,
@@ -15,6 +15,7 @@ import {
   type Sign1Context,
   SignatureAlgorithm,
 } from '..'
+import { coseIssue } from './context'
 import { rfc9964Vectors } from './rfc9964-vectors'
 
 const vectors = rfc9964Vectors.map((vector) => ({
@@ -146,7 +147,7 @@ describe('AKP keys (RFC 9964)', () => {
     { name: 'a priv that is not base64url', jwk: { ...validJwk, priv: '+' } },
     { name: 'an expanded priv', jwk: { ...validJwk, priv: base64url.encode(new Uint8Array(2560)) } },
   ])('fromJwk rejects an AKP JWK with $name', ({ jwk }) => {
-    expect(() => CoseKey.fromJwk(jwk)).toThrow(CoseValidationError)
+    expect(() => CoseKey.fromJwk(jwk)).toThrow(CoseError)
   })
 
   test('fromJwk ignores the parameters of another key type, which share their COSE labels', () => {
@@ -191,9 +192,7 @@ describe('AKP keys (RFC 9964)', () => {
       ],
     },
   ])('decode rejects an AKP COSE_Key with $name', ({ parameters }) => {
-    expect(() => CoseKey.decode(cborEncode(new Map<number, unknown>([[1, 7], ...parameters])))).toThrow(
-      CoseValidationError
-    )
+    expect(() => CoseKey.decode(cborEncode(new Map<number, unknown>([[1, 7], ...parameters])))).toThrow(CoseError)
   })
 
   test.each<{ name: string; parameters: [number, unknown][]; issues: string[] }>([
@@ -258,8 +257,8 @@ describe('AKP keys (RFC 9964)', () => {
       signature: new Uint8Array(64),
     })
 
-    await expect(sign1.verifySignature({ key }, { verify: async () => true })).rejects.toThrow(
-      CoseInvalidAlgorithmError
+    await expect(sign1.verifySignature({ key }, { verify: async () => true })).rejects.toEqual(
+      coseIssue(['key', CoseKeyParameter.KeyType], 'invalid_value', { allowed: [KeyType.Ec] })
     )
   })
 })

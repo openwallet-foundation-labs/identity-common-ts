@@ -1,4 +1,4 @@
-import { calculateJwkThumbprint, JoseInvalidArgumentError, JoseValidationError, type Jwk } from '@owf/jose'
+import { calculateJwkThumbprint, JoseError, type Jwk } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { callbacks, getSignJwsCallback } from '../../__tests__/util.mjs'
 import { Oauth2ServerErrorResponseError } from '../../error/Oauth2ServerErrorResponseError'
@@ -397,7 +397,7 @@ describe('verifyDpopJwt', () => {
     ).rejects.toThrow(/nonce: .* \(claim_value_mismatch\)/)
   })
 
-  test('keeps the JoseValidationError as cause, so a caller can tell a wrong nonce from other failures', async () => {
+  test('keeps the JoseError as cause, so a caller can tell a wrong nonce from other failures', async () => {
     const dpopJwt = await createDpopJwt({
       callbacks: { ...callbacks, signJws: getSignJwsCallback([dpopSignerJwk]) },
       request,
@@ -407,7 +407,7 @@ describe('verifyDpopJwt', () => {
 
     const error = await verifyDpopJwt({ callbacks, dpopJwt, request, expectedNonce: 'different-nonce' }).catch((e) => e)
     expect(error).toBeInstanceOf(Oauth2ServerErrorResponseError)
-    expect(error.cause).toBeInstanceOf(JoseValidationError)
+    expect(error.cause).toBeInstanceOf(JoseError)
     expect(error.cause.findIssue('claim_value_mismatch')).toMatchObject({ path: ['nonce'] })
   })
 
@@ -431,8 +431,8 @@ describe('verifyDpopJwt', () => {
       signer: { method: 'jwk', alg: 'ES256', publicJwk: dpopSignerPublicJwk },
     })
 
-    await expect(verifyDpopJwt({ callbacks, dpopJwt, request, allowedSkewInSeconds: -1 })).rejects.toBeInstanceOf(
-      JoseInvalidArgumentError
+    await expect(verifyDpopJwt({ callbacks, dpopJwt, request, allowedSkewInSeconds: -1 })).rejects.toThrow(
+      expect.objectContaining({ name: 'JoseError', issues: [expect.objectContaining({ code: 'invalid_argument' })] })
     )
   })
 

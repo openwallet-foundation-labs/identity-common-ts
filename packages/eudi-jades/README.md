@@ -69,7 +69,7 @@ try {
 }
 ```
 
-The JWS itself is parsed, signed and verified by `@owf/jose`, whose errors are thrown as they are: `JoseValidationError`, also with `issues`, for a JWS that does not validate, and `JoseSignatureVerificationError` for a signature that does not verify.
+The JWS itself is parsed, signed and verified by `@owf/jose`, whose `JoseError` is thrown as it is. The code of its issue says what failed, e.g. `invalid_format` for a JWS that is not well-formed and `invalid_signature` for a signature that does not verify.
 
 ## Unsigned Properties and B-T
 
