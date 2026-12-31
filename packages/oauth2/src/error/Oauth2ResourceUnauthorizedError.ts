@@ -28,15 +28,21 @@ export interface WwwAuthenticateHeaderChallenge {
 export class Oauth2ResourceUnauthorizedError extends Oauth2Error {
   public readonly wwwAuthenticateHeaders: WwwAuthenticateHeaderChallenge[]
 
+  /**
+   * Headers to add to the response next to `WWW-Authenticate`, such as `DPoP-Nonce` for a `use_dpop_nonce` error.
+   */
+  public readonly headers: Record<string, string>
+
   public constructor(
     internalMessage: string | undefined,
     wwwAuthenticateHeaders: WwwAuthenticateHeaderChallenge | Array<WwwAuthenticateHeaderChallenge>,
-    options?: Pick<Oauth2ErrorOptions, 'cause'>
+    options?: Pick<Oauth2ErrorOptions, 'cause'> & { headers?: Record<string, string> }
   ) {
     super(`${internalMessage}\n${JSON.stringify(wwwAuthenticateHeaders, null, 2)}`, options)
     this.wwwAuthenticateHeaders = Array.isArray(wwwAuthenticateHeaders)
       ? wwwAuthenticateHeaders
       : [wwwAuthenticateHeaders]
+    this.headers = options?.headers ?? {}
   }
 
   static fromHeaderValue(value: string) {

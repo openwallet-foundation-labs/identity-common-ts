@@ -1,12 +1,15 @@
 import { base64url, dateToSeconds, errorMessageValue, parseWithErrorHandling } from '@owf/identity-common'
 import { decodeJwt, type JwsSignerJwk, signJwt, verifyJwt } from '@owf/jose'
 import type { CallbackContext } from '../callbacks'
+import { Oauth2ErrorCodes } from '../common/z-oauth2-error'
 import { Oauth2Error } from '../error/Oauth2Error'
+import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorResponseError'
 import {
   type ClientAttestationJwtHeader,
   type ClientAttestationJwtPayload,
   type ClientAttestationPopJwtHeader,
   type ClientAttestationPopJwtPayload,
+  oauthClientAttestationChallengeHeader,
   oauthClientAttestationHeader,
   oauthClientAttestationPopHeader,
   zClientAttestationJwtHeader,
@@ -86,6 +89,9 @@ export interface VerifyClientAttestationPopJwtOptions {
    *
    * Matched against the `challenge` claim (draft 06+) and, for backwards compatibility,
    * the legacy `nonce` claim.
+   *
+   * A PoP with another challenge, or without one, is rejected with a `use_attestation_challenge` error, which has
+   * this challenge in its `headers`.
    */
   expectedChallenge?: string
 
@@ -141,12 +147,6 @@ export async function verifyClientAttestationPopJwt(options: VerifyClientAttesta
     )
   }
 
-  // `challenge` (draft 06+) replaced `nonce`. Accept either claim for backwards compatibility.
-  const expectedChallenge = options.expectedChallenge ?? options.expectedNonce
-  if (expectedChallenge !== undefined && expectedChallenge !== (payload.challenge ?? payload.nonce)) {
-    throw new Oauth2Error("Client Attestation Pop jwt 'challenge' does not match expected value.")
-  }
-
   const { signer } = await verifyJwt({
     signer: {
       alg: header.alg,
@@ -162,6 +162,20 @@ export async function verifyClientAttestationPopJwt(options: VerifyClientAttesta
     errorMessage: 'client attestation pop jwt verification failed',
     skewSeconds: options.allowedSkewInSeconds,
   })
+
+  // Checked last, as a new challenge does not help a PoP that is invalid for another reason.
+  // `challenge` (draft 06+) replaced `nonce`. Accept either claim for backwards compatibility.
+  const expectedChallenge = options.expectedChallenge ?? options.expectedNonce
+  if (expectedChallenge !== undefined && expectedChallenge !== (payload.challenge ?? payload.nonce)) {
+    // draft 12 §6.1: a 400 with the challenge to use in the header
+    throw new Oauth2ServerErrorResponseError(
+      {
+        error: Oauth2ErrorCodes.UseAttestationChallenge,
+        error_description: "Client Attestation Pop jwt 'challenge' does not match expected value.",
+      },
+      { headers: { [oauthClientAttestationChallengeHeader]: expectedChallenge } }
+    )
+  }
 
   return {
     header,

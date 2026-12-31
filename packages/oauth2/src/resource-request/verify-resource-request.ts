@@ -14,6 +14,7 @@ import { Oauth2ErrorCodes } from '../common/z-oauth2-error'
 import { type DpopVerificationOptions, extractDpopJwtFromHeaders, verifyDpopJwt } from '../dpop/dpop'
 import { Oauth2Error } from '../error/Oauth2Error'
 import { Oauth2ResourceUnauthorizedError } from '../error/Oauth2ResourceUnauthorizedError'
+import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorResponseError'
 import {
   isAuthorizationServerMetadata,
   resolveAuthorizationServerMetadata,
@@ -245,6 +246,21 @@ export async function verifyResourceRequest(options: VerifyResourceRequestOption
       dpopJwk = decodedDpopJwt.header.jwk
     } catch (error) {
       if (error instanceof JoseError && error.findIssue('invalid_argument')) throw error
+      if (
+        error instanceof Oauth2ServerErrorResponseError &&
+        error.errorResponse.error === Oauth2ErrorCodes.UseDpopNonce
+      ) {
+        // RFC 9449 §9: always a DPoP challenge, also when the access token was sent with the Bearer scheme
+        throw new Oauth2ResourceUnauthorizedError(
+          error.message,
+          {
+            scheme: SupportedAuthenticationScheme.DPoP,
+            error: error.errorResponse.error,
+            error_description: error.errorResponse.error_description,
+          },
+          { cause: error, headers: error.headers }
+        )
+      }
       const errorMessage = error instanceof IdentityError ? error.message : 'Error verifying DPoP jwt'
       throw new Oauth2ResourceUnauthorizedError(
         `Error occurred during verification of jwt profile access token: ${error instanceof Error ? error.message : error}`,

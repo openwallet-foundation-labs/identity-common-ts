@@ -199,7 +199,11 @@ describe('DPoP-bound client attestation (attest_jwt_client_auth_dpop)', () => {
     test('rejects when the expected challenge does not match the DPoP nonce', async () => {
       const dpopJwt = await createCombinedDpopProof(instance, 'the-challenge')
 
-      await expect(verify(dpopJwt, { expectedNonce: 'a-different-challenge' })).rejects.toThrow()
+      // draft 12 §7.4: the combined mode uses the DPoP error instead of `use_attestation_challenge`
+      await expect(verify(dpopJwt, { expectedNonce: 'a-different-challenge' })).rejects.toMatchObject({
+        errorResponse: { error: 'use_dpop_nonce' },
+        headers: { 'DPoP-Nonce': 'a-different-challenge' },
+      })
     })
 
     test('rejects when the AS advertises client auth methods but not attest_jwt_client_auth_dpop', async () => {
