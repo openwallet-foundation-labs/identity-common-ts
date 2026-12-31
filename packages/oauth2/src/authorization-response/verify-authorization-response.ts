@@ -1,11 +1,15 @@
 import { Oauth2ErrorCodes } from '../common/z-oauth2-error'
 import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorResponseError'
 import type { AuthorizationServerMetadata } from '../metadata/authorization-server/z-authorization-server-metadata'
-import type { AuthorizationErrorResponse, AuthorizationResponse } from './z-authorization-response'
+import type {
+  AuthorizationErrorResponse,
+  AuthorizationResponse,
+  AuthorizationSessionResponse,
+} from './z-authorization-response'
 
 export interface VerifyAuthorizationResponseOptions {
   authorizationServerMetadata: AuthorizationServerMetadata
-  authorizationResponse: AuthorizationResponse | AuthorizationErrorResponse
+  authorizationResponse: AuthorizationResponse | AuthorizationErrorResponse | AuthorizationSessionResponse
 }
 
 /**

@@ -180,7 +180,13 @@ export { fetchWellKnownMetadata } from './metadata/fetch-well-known-metadata'
 export { Oauth2AuthorizationServer, type Oauth2AuthorizationServerOptions } from './Oauth2AuthorizationServer'
 export { Oauth2Client, type Oauth2ClientOptions } from './Oauth2Client'
 export { Oauth2ResourceServer, type Oauth2ResourceServerOptions } from './Oauth2ResourceServer'
-export { type CreatePkceReturn, createPkce, PkceCodeChallengeMethod } from './pkce'
+export {
+  type CreatePkceReturn,
+  createPkce,
+  PkceCodeChallengeMethod,
+  type VerifyPkceOptions,
+  verifyPkce,
+} from './pkce'
 export {
   type ResourceRequestOptions,
   type ResourceRequestResponseNotOk,

@@ -66,6 +66,12 @@ export interface VerifyPkceOptions {
   callbacks: Pick<CallbackContext, 'hash'>
 }
 
+/**
+ * Verify the `code_verifier` of a request against the `code_challenge` of the authorization request (RFC 7636
+ * Section 4.6).
+ *
+ * @throws {Oauth2Error} if the `code_verifier` does not match
+ */
 export async function verifyPkce(options: VerifyPkceOptions) {
   const calculatedCodeChallenge = await calculateCodeChallenge({
     codeChallengeMethod: options.codeChallengeMethod,
