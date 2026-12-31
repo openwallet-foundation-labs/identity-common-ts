@@ -10,10 +10,20 @@ type Oauth2ServerErrorResponseErrorOptions = Oauth2ErrorOptions & {
    * @default 400
    */
   status?: number
+
+  /**
+   * Headers the error response must have.
+   */
+  headers?: Record<string, string>
 }
 
 export class Oauth2ServerErrorResponseError extends Oauth2Error {
   public readonly status: number
+
+  /**
+   * Headers to add to the error response, such as `DPoP-Nonce` for a `use_dpop_nonce` error.
+   */
+  public readonly headers: Record<string, string>
 
   public constructor(
     public readonly errorResponse: Oauth2ErrorResponse,
@@ -24,6 +34,7 @@ export class Oauth2ServerErrorResponseError extends Oauth2Error {
       options
     )
     this.status = options?.status ?? 400
+    this.headers = options?.headers ?? {}
   }
 
   /**

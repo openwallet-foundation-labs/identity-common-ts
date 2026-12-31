@@ -156,7 +156,33 @@ describe('Client (Wallet) Attestation', () => {
       })
 
     await expect(verify('issued-challenge')).rejects.toThrow("'challenge' does not match expected value")
+    // draft 12 §6.1
+    await expect(verify('issued-challenge')).rejects.toMatchObject({
+      status: 400,
+      errorResponse: { error: 'use_attestation_challenge' },
+      headers: { 'OAuth-Client-Attestation-Challenge': 'issued-challenge' },
+    })
     await expect(verify('stale-challenge')).resolves.toBeDefined()
+  })
+
+  test('does not request a challenge for a PoP JWT that is not signed by the client instance', async () => {
+    const other = await generateEs256Key()
+    const clientAttestationPopJwt = await createClientAttestationPopJwt({
+      callbacks: { signJws: getSignJwsCallback([other.privateJwk]), generateRandom: callbacks.generateRandom },
+      authorizationServer,
+      clientAttestation: clientAttestationJwt,
+      signer: { method: 'jwk', alg: 'ES256', publicJwk: other.publicJwk },
+    })
+
+    await expect(
+      verifyClientAttestation({
+        callbacks,
+        authorizationServer,
+        clientAttestationJwt,
+        clientAttestationPopJwt,
+        expectedChallenge: 'issued-challenge',
+      })
+    ).rejects.toMatchObject({ status: 401, errorResponse: { error: 'invalid_client' }, headers: {} })
   })
 
   test('verifies a legacy (<= draft 07) PoP JWT carrying `iss` and `nonce`', async () => {

@@ -37,7 +37,29 @@ describe('DPoP proof freshness', () => {
         callbacks,
       })
 
-    await expect(verify('stale-nonce')).rejects.toThrow()
+    await expect(verify('stale-nonce')).rejects.toMatchObject({
+      status: 400,
+      errorResponse: { error: 'use_dpop_nonce' },
+      headers: { 'DPoP-Nonce': 'server-nonce' },
+    })
     await expect(verify('server-nonce')).resolves.toBeDefined()
+  })
+
+  test('requests a nonce from a client that did not send one', async () => {
+    const dpopJwt = await createProof({})
+
+    await expect(verifyDpopJwt({ dpopJwt, request, callbacks, expectedNonce: 'server-nonce' })).rejects.toMatchObject({
+      errorResponse: { error: 'use_dpop_nonce' },
+      headers: { 'DPoP-Nonce': 'server-nonce' },
+    })
+  })
+
+  test('does not request a nonce for a proof that is also invalid for another reason', async () => {
+    const dpopJwt = await createProof({ issuedAt: new Date(Date.now() - 400_000) })
+
+    await expect(verifyDpopJwt({ dpopJwt, request, callbacks, expectedNonce: 'server-nonce' })).rejects.toMatchObject({
+      errorResponse: { error: 'invalid_dpop_proof' },
+      headers: {},
+    })
   })
 })
