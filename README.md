@@ -60,7 +60,7 @@ Generic, reusable utilities that can be used across any identity solution:
 | [`@owf/bitstring-status-list`](./packages/bitstring-status-list) | W3C Bitstring Status List v1.0: status lists, and the status of a credential in one | ✅ Available |
 | [`@owf/jose`](./packages/jose) | JOSE (JWK, JWA, JWS, JWT and JWE) with strict, schema based parsing and verification | ✅ Available |
 | `@owf/cose` | COSE/CWT implementation with common validation methods | 📋 Planned |
-| [`@owf/x509`](./packages/x509) | X.509 certificate and CRL parsing, creation, verification and revocation checking | ✅ Available |
+| [`@owf/x509`](./packages/x509) | X.509 certificate and CRL parsing, creation, chain verification and revocation checking | ✅ Available |
 | [`@owf/openid-federation`](./packages/openid-federation) | OpenID Federation 1.0 entity statements, trust chain resolution and metadata policies | ✅ Available |
 
 #### EUDI-Specific Tools
@@ -182,7 +182,7 @@ npm install @owf/bitstring-status-list
 
 [![@owf/x509 version](https://img.shields.io/npm/v/@owf/x509)](https://npmjs.com/package/@owf/x509)
 
-Environment agnostic X.509 certificates and CRLs (RFC 5280): parsing, creation, signature verification and revocation checking. Signing and verification are callbacks, so private keys never enter the library.
+Environment agnostic X.509 certificates and CRLs (RFC 5280): parsing, creation, signature and certificate chain verification, and revocation checking. Signing and verification are callbacks, so private keys never enter the library.
 
 ```bash
 npm install @owf/x509

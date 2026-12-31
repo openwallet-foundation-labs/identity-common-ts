@@ -26,6 +26,23 @@ The `Issuer`, `Holder` and `Verifier` classes cover issuing, presenting and veri
 
 A device MAC (ISO/IEC 18013-5 9.1.3.5) is created and verified with `crypto.deviceMac` of the context. It gets the `CoseKey` passed to the library, so the device key and the ephemeral reader key can stay in a key management system.
 
+### Certificate chains
+
+`x509.verifyCertificateChain` of the context can use the function of the same name in [`@owf/x509`](../x509#verifying-a-certificate-chain), which validates the chain up to a trusted certificate (RFC 5280 clause 6.1):
+
+```typescript
+import { verifyCertificateChain } from '@owf/x509'
+
+const x509: Pick<MdocContext['x509'], 'verifyCertificateChain'> = {
+  verifyCertificateChain: async ({ x5chain, trustedCertificates, now }) => {
+    const { chain } = await verifyCertificateChain({ chain: x5chain, trustedCertificates, now, verifier })
+    return { chain: chain.map((certificate) => certificate.der) }
+  },
+}
+```
+
+The `verifier` checks a signature with your crypto implementation, as shown in the README of `@owf/x509`. The function does not check revocation, nor the certificate profiles of ISO/IEC 18013-5 Annex B, such as the extended key usage of a document signer.
+
 ### Reader authentication
 
 A reader signs each doc request with a `ReaderAuth`, the whole device request with a `ReaderAuthAll` (ISO/IEC 18013-5 second edition 12.5), or both. Only a `ReaderAuthAll` signs the `deviceRequestInfo`, such as the use cases. `IsoMdocDcApi.createRequest` creates them with its `readerAuth` and `readerAuthAll` options. In proximity, only send `readerAuthAll` when `deviceEngagement.capabilities?.readerAuthAllSupport` is true.
