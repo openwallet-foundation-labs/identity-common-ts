@@ -55,6 +55,63 @@ const verifyJws: VerifyJwsCallback = async (signer, context) => {
 
 A signed JARM response (`direct_post.jwt`) can carry its key as `jwk` or `x5c` too. Its `issuer` in the result of `verifyJarmAuthorizationResponse` is only as trusted as the callback makes it.
 
+### Request based on the wallet metadata
+
+With the `request_uri_method` `post`, the wallet sends its metadata and a nonce to the `request_uri` before it gets the
+request object (OpenID4VP 1.0 Section 5.10). First create the authorization request with the `request_uri_method`:
+
+```ts
+const { authorizationRequest, jar } = await verifier.createOpenid4vpAuthorizationRequest({
+  authorizationRequestPayload,
+  jar: { jwtSigner, expiresInSeconds: 300, requestUri, requestUriMethod: 'post' },
+})
+```
+
+A wallet that does not support `post` fetches `jar.authorizationRequestJwt` with GET. When the wallet sends a POST
+request, create the request object again with what it sent:
+
+```ts
+const wallet = verifier.parseRequestUriPostRequest({ requestUriPostRequest: request.body })
+
+const { jar } = await verifier.createOpenid4vpAuthorizationRequest({
+  authorizationRequestPayload,
+  jar: { jwtSigner, expiresInSeconds: 300, requestUri },
+  wallet,
+})
+// Respond with jar.authorizationRequestJwt and the content type application/oauth-authz-req+jwt
+```
+
+This library:
+
+- parses and validates the form parameters
+- adds the nonce of the wallet to the request object as `wallet_nonce`
+- throws an `Oauth2ServerErrorResponseError` with the `status` and `errorResponse` to respond with, if the wallet
+  supports none of the credential formats, response encryption algorithms or the signing algorithm of the request
+
+Your verifier:
+
+- serves the `request_uri` for GET and POST, decodes the form body, and finds the session of the request
+- keeps the `client_id` of the authorization request, which can't change anymore
+- chooses between the options it has. `matchWalletMetadata` returns what both sides support, for example to choose the
+  signer or the credential formats to query:
+
+  ```ts
+  const { vpFormats, responseEncryptionEncs, requestObjectSigningAlgs } = verifier.matchWalletMetadata({
+    walletMetadata: wallet.metadata ?? {},
+    clientMetadata,
+    responseMode: 'direct_post.jwt',
+    requestObjectSigningAlgs: ['ES256', 'ES384'],
+  })
+  ```
+
+- encrypts the request object with `jar.jweEncryptor` if the wallet sent keys for it in `wallet.metadata.jwks`
+
+List every `enc` value the verifier supports in `encrypted_response_enc_values_supported`, and the wallet chooses one it
+supports. ISO/IEC 18013-7 requires `A256GCM`, and HAIP 1.0 Section 5 requires verifiers to list both `A128GCM` and
+`A256GCM`. Without the parameter, only `A128GCM` is supported (OpenID4VP 1.0 Section 5.1). There is no need to reduce the
+list to `responseEncryptionEncs`, which is meant for `authorization_encrypted_response_enc` of older drafts, a single
+value.
+
 ### HAIP
 
 `validateHaipAuthorizationRequest` checks the result of `resolveOpenid4vpAuthorizationRequest` against the

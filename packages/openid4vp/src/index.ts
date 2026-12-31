@@ -115,6 +115,13 @@ export {
 export { Openid4vpClient } from './Openid4vpClient'
 export { Openid4vpVerifier } from './Openid4vpVerifier'
 export {
+  type MatchWalletMetadataOptions,
+  type MatchWalletMetadataResult,
+  matchWalletMetadata,
+  type ParseRequestUriPostRequestOptions,
+  parseRequestUriPostRequest,
+} from './request-uri-post'
+export {
   type ParseTransactionDataOptions,
   parseTransactionData,
 } from './transaction-data/parse-transaction-data'

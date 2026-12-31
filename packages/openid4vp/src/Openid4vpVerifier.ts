@@ -15,6 +15,12 @@ import {
   type ValidateOpenid4vpAuthorizationResponseOptions,
   validateOpenid4vpAuthorizationResponsePayload,
 } from './authorization-response/validate-authorization-response'
+import {
+  type MatchWalletMetadataOptions,
+  matchWalletMetadata,
+  type ParseRequestUriPostRequestOptions,
+  parseRequestUriPostRequest,
+} from './request-uri-post'
 import type { ParseTransactionDataOptions } from './transaction-data/parse-transaction-data'
 import { parseTransactionData } from './transaction-data/parse-transaction-data'
 import { type VerifyTransactionDataOptions, verifyTransactionData } from './transaction-data/verify-transaction-data'
@@ -46,6 +52,14 @@ export class Openid4vpVerifier {
 
   public parseOpenid4vpAuthorizationRequestPayload(options: ParseOpenid4vpAuthorizationRequestOptions) {
     return parseOpenid4vpAuthorizationRequest(options)
+  }
+
+  public parseRequestUriPostRequest(options: ParseRequestUriPostRequestOptions) {
+    return parseRequestUriPostRequest(options)
+  }
+
+  public matchWalletMetadata(options: MatchWalletMetadataOptions) {
+    return matchWalletMetadata(options)
   }
 
   public parseOpenid4vpAuthorizationResponse(options: ParseOpenid4vpAuthorizationResponseOptions) {
