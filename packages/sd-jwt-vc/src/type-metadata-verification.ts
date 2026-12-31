@@ -9,11 +9,12 @@ export type TypeMetadataVerificationResult = {
   invalidSelectivelyDisclosableClaims: ClaimPath[]
 }
 
-const REGISTERED_CLAIMS = ['iss', 'nbf', 'exp', 'iat', 'sub', 'cnf', 'vct', 'vct#integrity', 'status']
+const REGISTERED_CLAIMS = ['iss', 'nbf', 'exp', 'iat', 'sub', 'cnf', 'vct', 'vct#integrity', 'aka_vcts', 'status']
 
 type PresentClaim = {
   path: Array<string | number>
   isSd: boolean
+  isUndisclosed?: boolean
 }
 
 export function claimPathsEqual(path1: ClaimPath, path2: ClaimPath): boolean {
@@ -43,6 +44,14 @@ function isArrayElementDigest(value: unknown): value is { [SD_LIST_KEY]: string 
   )
 }
 
+// biome-ignore lint/suspicious/noPrototypeBuiltins: `Object.hasOwn` is not in the ES2020 lib this package targets
+const hasOwn = (record: object, key: string) => Object.prototype.hasOwnProperty.call(record, key)
+
+// The digests are untrusted, so one such as `constructor` must not select an inherited property
+function findDisclosure(disclosures: Record<string, Disclosure>, digest: unknown): Disclosure | undefined {
+  return typeof digest === 'string' && hasOwn(disclosures, digest) ? disclosures[digest] : undefined
+}
+
 function collectPresentClaims(payload: Record<string, unknown>, disclosures: Record<string, Disclosure>) {
   const claims: PresentClaim[] = []
 
@@ -52,8 +61,12 @@ function collectPresentClaims(payload: Record<string, unknown>, disclosures: Rec
     if (Array.isArray(node)) {
       node.forEach((element, index) => {
         if (isArrayElementDigest(element)) {
-          const disclosure = disclosures[element[SD_LIST_KEY]]
-          if (!disclosure) return
+          const disclosure = findDisclosure(disclosures, element[SD_LIST_KEY])
+          if (!disclosure) {
+            // SD-JWT VC draft -28 Section 5.6: a path selects an element that is not disclosed too
+            claims.push({ path: [...path, index], isSd: true, isUndisclosed: true })
+            return
+          }
           claims.push({ path: [...path, index], isSd: true })
           visit(disclosure.value, [...path, index])
         } else {
@@ -73,7 +86,7 @@ function collectPresentClaims(payload: Record<string, unknown>, disclosures: Rec
 
     const digests = Array.isArray(record[SD_DIGEST]) ? record[SD_DIGEST] : []
     for (const digest of digests) {
-      const disclosure = typeof digest === 'string' ? disclosures[digest] : undefined
+      const disclosure = findDisclosure(disclosures, digest)
       if (!disclosure || typeof disclosure.key !== 'string') continue
       claims.push({ path: [...path, disclosure.key], isSd: true })
       visit(disclosure.value, [...path, disclosure.key])
@@ -86,18 +99,19 @@ function collectPresentClaims(payload: Record<string, unknown>, disclosures: Rec
 
 type ClaimStatus = 'present' | 'missing' | 'undisclosed'
 
-function childEntries(node: unknown, segment: string | null, disclosures: Record<string, Disclosure>) {
+function childEntries(node: unknown, segment: ClaimPath[number], disclosures: Record<string, Disclosure>) {
   const present: Array<{ index: string | number; value: unknown }> = []
   let hidden = false
 
-  if (segment === null) {
+  if (typeof segment !== 'string') {
     if (!Array.isArray(node)) return { present, hidden }
     node.forEach((element, index) => {
+      if (segment !== null && segment !== index) return
       if (!isArrayElementDigest(element)) {
         present.push({ index, value: element })
         return
       }
-      const disclosure = disclosures[element[SD_LIST_KEY]]
+      const disclosure = findDisclosure(disclosures, element[SD_LIST_KEY])
       if (disclosure) present.push({ index, value: disclosure.value })
       else hidden = true
     })
@@ -106,14 +120,13 @@ function childEntries(node: unknown, segment: string | null, disclosures: Record
 
   if (typeof node !== 'object' || node === null || Array.isArray(node)) return { present, hidden }
   const record = node as Record<string, unknown>
-  // biome-ignore lint/suspicious/noPrototypeBuiltins: `Object.hasOwn` is not in the ES2020 lib this package targets
-  if (segment !== SD_DIGEST && Object.prototype.hasOwnProperty.call(record, segment)) {
+  if (segment !== SD_DIGEST && hasOwn(record, segment)) {
     present.push({ index: segment, value: record[segment] })
   }
 
   const digests = Array.isArray(record[SD_DIGEST]) ? record[SD_DIGEST] : []
   for (const digest of digests) {
-    const disclosure = typeof digest === 'string' ? disclosures[digest] : undefined
+    const disclosure = findDisclosure(disclosures, digest)
     if (!disclosure) hidden = true
     else if (disclosure.key === segment) present.push({ index: segment, value: disclosure.value })
   }
@@ -126,17 +139,17 @@ function mandatoryClaimStatus(
   packedPayload: Record<string, unknown>,
   disclosures: Record<string, Disclosure>
 ): ClaimStatus {
-  const sdOf = (length: number) =>
-    metadataClaims.find((mc) => claimPathsEqual(mc.path, claim.path.slice(0, length)))?.sd
+  const isNeverSd = (path: Array<string | number>) =>
+    metadataClaims.some((mc) => mc.sd === 'never' && claimPathMatches(mc.path, path))
 
-  const walk = (node: unknown, depth: number): ClaimStatus => {
-    if (depth === claim.path.length) return 'present'
+  const walk = (node: unknown, path: Array<string | number>): ClaimStatus => {
+    if (path.length === claim.path.length) return 'present'
 
-    const segment = claim.path[depth]
+    const segment = claim.path[path.length]
     const { present, hidden } = childEntries(node, segment, disclosures)
     let status: ClaimStatus = 'present'
     for (const child of present) {
-      const childStatus = walk(child.value, depth + 1)
+      const childStatus = walk(child.value, [...path, child.index])
       if (childStatus === 'missing') return 'missing'
       if (childStatus === 'undisclosed') status = 'undisclosed'
     }
@@ -146,27 +159,44 @@ function mandatoryClaimStatus(
       return present.length === 0 && hidden ? 'undisclosed' : status
     }
     if (present.length > 0) return status
+    if (!hidden) return 'missing'
 
-    return hidden && sdOf(depth + 1) !== 'never' ? 'undisclosed' : 'missing'
+    // A hidden digest in an object can be of any key, but not of one that must not be selectively disclosable
+    return typeof segment === 'string' && isNeverSd([...path, segment]) ? 'missing' : 'undisclosed'
   }
 
-  return walk(packedPayload, 0)
+  return walk(packedPayload, [])
 }
 
-function toCanonicalClaimPath(path: Array<string | number>): ClaimPath {
-  return path.map((seg) => (typeof seg === 'number' ? null : seg))
+/**
+ * The path to report a claim with: an index is kept when the metadata names it, and null stands for the other elements
+ * of an array. The number of reported paths then does not grow with the length of an array.
+ */
+function toCanonicalClaimPath(path: Array<string | number>, metadataClaims: Claim[]): ClaimPath {
+  const isNamed = (idx: number) =>
+    metadataClaims.some((mc) => mc.path[idx] === path[idx] && segmentsMatch(mc.path, path, idx))
+
+  return path.map((seg, idx) => (typeof seg === 'number' && !isNamed(idx) ? null : seg))
 }
 
 function createClaimPathSet() {
   const paths = new Map<string, ClaimPath>()
   return {
     add: (path: ClaimPath) => paths.set(JSON.stringify(path), path),
+    has: (path: ClaimPath) => paths.has(JSON.stringify(path)),
     values: () => Array.from(paths.values()),
   }
 }
 
 /**
  * Verifies the claims of an SD-JWT VC against type metadata.
+ *
+ * An array element that is not disclosed counts as selectively disclosable (SD-JWT VC draft -28 Section 5.6). A decoy
+ * digest cannot be told apart from one, so an issuer must not add decoy digests to an array whose elements have
+ * `sd: 'never'`: they are reported in `invalidSelectivelyDisclosableClaims`.
+ *
+ * A path that does not fit the credential, such as an index into a string, selects nothing and is only reported when
+ * the claim is mandatory. Section 5.6.1.2 makes it an error for every claim.
  *
  * @param typeMetadata The type metadata to verify against. When it extends other type metadata, pass the merged
  * type metadata of the resolved chain.
@@ -188,10 +218,8 @@ export function verifyClaimsAgainstTypeMetadata(
   const invalidNonSelectivelyDisclosableClaims = createClaimPathSet()
   const invalidSelectivelyDisclosableClaims = createClaimPathSet()
 
-  const hasDeclaredChildren = (claimPath: ClaimPath) =>
-    metadataClaims.some(
-      (mc) => mc.path.length > claimPath.length && claimPathsEqual(mc.path.slice(0, claimPath.length), claimPath)
-    )
+  const hasDeclaredChildren = (path: Array<string | number>, length: number) =>
+    metadataClaims.some((mc) => mc.path.length > length && segmentsMatch(mc.path, path, length))
 
   const isCovered = (path: Array<string | number>) => {
     if (REGISTERED_CLAIMS.includes(String(path[0])) && !metadataClaims.some((mc) => mc.path[0] === path[0])) {
@@ -201,7 +229,9 @@ export function verifyClaimsAgainstTypeMetadata(
     return metadataClaims.some(
       (mc) =>
         (path.length < mc.path.length && segmentsMatch(mc.path, path, path.length)) ||
-        (path.length > mc.path.length && segmentsMatch(mc.path, path, mc.path.length) && !hasDeclaredChildren(mc.path))
+        (path.length > mc.path.length &&
+          segmentsMatch(mc.path, path, mc.path.length) &&
+          !hasDeclaredChildren(path, mc.path.length))
     )
   }
 
@@ -209,7 +239,9 @@ export function verifyClaimsAgainstTypeMetadata(
     const matchingMetadataClaims = metadataClaims.filter((mc) => claimPathMatches(mc.path, presentClaim.path))
 
     if (matchingMetadataClaims.length === 0) {
-      if (typeMetadata.claims && !isCovered(presentClaim.path)) extraClaims.add(toCanonicalClaimPath(presentClaim.path))
+      if (typeMetadata.claims && !presentClaim.isUndisclosed && !isCovered(presentClaim.path)) {
+        extraClaims.add(toCanonicalClaimPath(presentClaim.path, metadataClaims))
+      }
       continue
     }
 
@@ -229,14 +261,9 @@ export function verifyClaimsAgainstTypeMetadata(
     else if (status === 'undisclosed') undisclosedMandatoryClaims.add(metadataClaim.path)
   }
 
-  const extraClaimPaths = extraClaims.values()
   return {
-    extraClaims: extraClaimPaths.filter(
-      (path) =>
-        !extraClaimPaths.some(
-          (other) => other.length < path.length && claimPathsEqual(other, path.slice(0, other.length))
-        )
-    ),
+    // Only the topmost extra claim, without the claims inside it
+    extraClaims: extraClaims.values().filter((path) => !path.some((_, idx) => extraClaims.has(path.slice(0, idx)))),
     missingMandatoryClaims: missingMandatoryClaims.values(),
     undisclosedMandatoryClaims: undisclosedMandatoryClaims.values(),
     invalidNonSelectivelyDisclosableClaims: invalidNonSelectivelyDisclosableClaims.values(),
