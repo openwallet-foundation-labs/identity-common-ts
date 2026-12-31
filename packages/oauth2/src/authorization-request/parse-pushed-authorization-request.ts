@@ -1,11 +1,10 @@
 import { parseWithSchema } from '@owf/identity-common'
-import { decodeJwt, zCompactJwe } from '@owf/jose'
 import z from 'zod'
 import type { CallbackContext } from '../callbacks'
 import type { RequestLike } from '../common/z-common'
 import { Oauth2ErrorCodes } from '../common/z-oauth2-error'
 import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorResponseError'
-import { parseJarRequest } from '../jar/handle-jar-request/verify-jar-request'
+import { decodeJarRequestObject, parseJarRequest } from '../jar/handle-jar-request/verify-jar-request'
 import { hasRequestUri, isJarAuthorizationRequest, zJarAuthorizationRequest } from '../jar/z-jar-authorization-request'
 import { type ParseAuthorizationRequestResult, parseAuthorizationRequest } from './parse-authorization-request'
 import {
@@ -70,29 +69,8 @@ export async function parsePushedAuthorizationRequest(
       allowRequestUri: false,
     })
 
-    // RFC 9101 Section 7: invalid_request_object for an invalid request object
-    const requestObjectIsEncrypted = zCompactJwe.safeParse(parsedJar.authorizationRequestJwt).success
-    if (requestObjectIsEncrypted) {
-      throw new Oauth2ServerErrorResponseError({
-        error: Oauth2ErrorCodes.InvalidRequestObject,
-        error_description: 'Encrypted JWE request objects are not supported.',
-      })
-    }
-
-    let jwt: ReturnType<typeof decodeJwt>
-    try {
-      jwt = decodeJwt({ jwt: parsedJar.authorizationRequestJwt })
-    } catch (error) {
-      throw new Oauth2ServerErrorResponseError(
-        {
-          error: Oauth2ErrorCodes.InvalidRequestObject,
-          error_description: 'JAR request object is not a valid JWT.',
-        },
-        { cause: error }
-      )
-    }
-
-    const parsedAuthorizationRequest = parseWithSchema(zAuthorizationRequest, jwt.payload)
+    const payload = decodeJarRequestObject(parsedJar.authorizationRequestJwt)
+    const parsedAuthorizationRequest = parseWithSchema(zAuthorizationRequest, payload)
     if (!parsedAuthorizationRequest.success) {
       throw Oauth2ServerErrorResponseError.fromValidationIssues(
         {

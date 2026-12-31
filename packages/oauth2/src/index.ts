@@ -41,6 +41,10 @@ export type {
   CreatePushedAuthorizationResponseOptions,
 } from './authorization-request/create-pushed-authorization-response'
 export type {
+  ParseAuthorizationEndpointRequestOptions,
+  ParseAuthorizationEndpointRequestResult,
+} from './authorization-request/parse-authorization-endpoint-request'
+export type {
   ParseAuthorizationRequestOptions,
   ParseAuthorizationRequestResult,
 } from './authorization-request/parse-authorization-request'
@@ -51,6 +55,10 @@ export {
   parsePushedAuthorizationRequestUriReferenceValue,
 } from './authorization-request/parse-pushed-authorization-request'
 export type {
+  VerifyAuthorizationEndpointRequestOptions,
+  VerifyAuthorizationEndpointRequestReturn,
+} from './authorization-request/verify-authorization-endpoint-request'
+export type {
   VerifyAuthorizationRequestOptions,
   VerifyAuthorizationRequestReturn,
 } from './authorization-request/verify-authorization-request'
@@ -60,6 +68,7 @@ export type {
   VerifyPushedAuthorizationRequestReturn,
 } from './authorization-request/verify-pushed-authorization-request'
 export {
+  type AuthorizationEndpointRequest,
   type AuthorizationRequest,
   type PushedAuthorizationRequestUriPrefix,
   pushedAuthorizationRequestUriPrefix,
@@ -132,6 +141,7 @@ export {
 export type { RequestDpopOptions } from './dpop/dpop'
 export { createDpopHeadersForRequest, extractDpopNonceFromHeaders } from './dpop/dpop'
 export { authorizationServerRequestWithDpopRetry } from './dpop/dpop-retry'
+export { Oauth2AuthorizationEndpointError } from './error/Oauth2AuthorizationEndpointError'
 export { Oauth2ClientAuthorizationChallengeError } from './error/Oauth2ClientAuthorizationChallengeError'
 export { Oauth2ClientErrorResponseError } from './error/Oauth2ClientErrorResponseError'
 export { Oauth2Error, type Oauth2ErrorOptions } from './error/Oauth2Error'

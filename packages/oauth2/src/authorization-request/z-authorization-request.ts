@@ -29,6 +29,16 @@ export const zAuthorizationRequest = z
   .loose()
 export type AuthorizationRequest = z.infer<typeof zAuthorizationRequest>
 
+export const zAuthorizationEndpointRequest = zAuthorizationRequest.extend({
+  // RFC 8707 Section 2: more than one resource may be requested. In a request object they are an array (Section 2.1)
+  resource: z.optional(z.union([zHttpsUrl, z.array(zHttpsUrl).min(1)])),
+
+  // RFC 9101 Section 4: not allowed in a request object
+  request: z.optional(z.never()),
+  request_uri: z.optional(z.never()),
+})
+export type AuthorizationEndpointRequest = z.infer<typeof zAuthorizationEndpointRequest>
+
 export const zPushedAuthorizationRequest = z
   .object({
     request_uri: zNonEmptyString,

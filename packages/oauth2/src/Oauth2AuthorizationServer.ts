@@ -36,9 +36,17 @@ import {
   createPushedAuthorizationResponse,
 } from './authorization-request/create-pushed-authorization-response'
 import {
+  type ParseAuthorizationEndpointRequestOptions,
+  parseAuthorizationEndpointRequest,
+} from './authorization-request/parse-authorization-endpoint-request'
+import {
   type ParsePushedAuthorizationRequestOptions,
   parsePushedAuthorizationRequest,
 } from './authorization-request/parse-pushed-authorization-request'
+import {
+  type VerifyAuthorizationEndpointRequestOptions,
+  verifyAuthorizationEndpointRequest,
+} from './authorization-request/verify-authorization-endpoint-request'
 import {
   type VerifyPushedAuthorizationRequestOptions,
   verifyPushedAuthorizationRequest,
@@ -207,6 +215,34 @@ export class Oauth2AuthorizationServer {
       cNonce: options.cNonce,
       cNonceExpiresIn: options.cNonceExpiresIn,
       additionalPayload: options.additionalAccessTokenResponsePayload,
+    })
+  }
+
+  /**
+   * Parse a request to the authorization endpoint: the authorization request parameters, a request object (RFC 9101)
+   * or the `request_uri` of a pushed authorization request (RFC 9126), as told by the `type` of the result.
+   *
+   * Only an `Oauth2AuthorizationEndpointError` may be sent to the client with a redirect, after checking its
+   * `unverifiedRequest`. Any other error must be shown to the user (RFC 6749 Section 4.1.2.1).
+   */
+  public parseAuthorizationEndpointRequest(options: ParseAuthorizationEndpointRequestOptions) {
+    return parseAuthorizationEndpointRequest(options)
+  }
+
+  /**
+   * Verify a request to the authorization endpoint.
+   *
+   * Make sure to provide the `authorizationRequestJwt` or `pushedAuthorizationRequest` if this was returned in the
+   * `parseAuthorizationEndpointRequest`.
+   *
+   * Only an `Oauth2AuthorizationEndpointError` may be sent to the client, by redirecting to its `redirectUri`. Any
+   * other error must be shown to the user (RFC 6749 Section 4.1.2.1).
+   */
+  public verifyAuthorizationEndpointRequest(options: Omit<VerifyAuthorizationEndpointRequestOptions, 'callbacks'>) {
+    return verifyAuthorizationEndpointRequest({
+      ...options,
+      callbacks: this.options.callbacks,
+      allowedSkewInSeconds: options.allowedSkewInSeconds ?? this.options.allowedSkewInSeconds,
     })
   }
 

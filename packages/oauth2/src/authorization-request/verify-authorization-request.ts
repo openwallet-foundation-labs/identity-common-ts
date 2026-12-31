@@ -180,7 +180,7 @@ export async function verifyAuthorizationRequest(
   }
 }
 
-function verifyAuthorizationRequestRedirectUri(redirectUri: string | undefined, allowedRedirectUris: string[]) {
+export function verifyAuthorizationRequestRedirectUri(redirectUri: string | undefined, allowedRedirectUris: string[]) {
   if (redirectUri === undefined) {
     if (allowedRedirectUris.length === 1) return
 
@@ -199,7 +199,7 @@ function verifyAuthorizationRequestRedirectUri(redirectUri: string | undefined, 
   }
 }
 
-function verifyAuthorizationRequestResponseType(responseType?: string, responseTypesSupported?: string[]) {
+export function verifyAuthorizationRequestResponseType(responseType?: string, responseTypesSupported?: string[]) {
   if (responseType === undefined || !responseTypesSupported) return
 
   // RFC 6749 §3.1.1: the order of the space-delimited values does not matter
