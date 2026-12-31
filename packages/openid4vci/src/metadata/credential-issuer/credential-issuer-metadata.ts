@@ -5,6 +5,7 @@ import {
   IdentityError,
   isFetchFailedRequestError,
   parseWithErrorHandling,
+  ValidationError,
 } from '@owf/identity-common'
 import { type DecodeJwtResult, decodeJwt, type JwsSignerWithJwk, verifyJwt, zCompactJwt } from '@owf/jose'
 import type { CredentialFormatIdentifier } from '../../formats/credential'
@@ -91,10 +92,14 @@ export async function fetchCredentialIssuerMetadata(
   const parsedIssuerUrl = new URL(credentialIssuer)
 
   const legacyWellKnownMetadataUrl = joinUriParts(credentialIssuer, [wellKnownCredentialIssuerSuffix])
-  const wellKnownMetadataUrl = joinUriParts(parsedIssuerUrl.origin, [
+  const wellKnownMetadataUrlWithoutTrailingSlash = joinUriParts(parsedIssuerUrl.origin, [
     wellKnownCredentialIssuerSuffix,
     parsedIssuerUrl.pathname,
   ])
+  // Unlike RFC 8414 Section 3.1, OpenID4VCI 1.0 Section 12.2.2 does not remove a trailing slash of the issuer
+  const wellKnownMetadataUrl = credentialIssuer.endsWith('/')
+    ? `${wellKnownMetadataUrlWithoutTrailingSlash}/`
+    : wellKnownMetadataUrlWithoutTrailingSlash
 
   const signedMetadata = options?.signedMetadata ?? (options?.callbacks?.verifyJws ? 'preferred' : 'disallowed')
   const acceptedContentTypeBySignedMetadata = {
@@ -126,34 +131,45 @@ export async function fetchCredentialIssuerMetadata(
   // The url that served the metadata, for the error messages
   let metadataUrl = wellKnownMetadataUrl
 
-  try {
-    result = await fetchWellKnownMetadata(wellKnownMetadataUrl, zResponse, {
+  const fetchMetadata = (url: string) =>
+    fetchWellKnownMetadata(url, zResponse, {
       type: 'credentialIssuerMetadata',
       fetch: options?.callbacks?.fetch,
       fetchLimits: options?.callbacks?.fetchLimits,
       acceptedContentType,
     })
-  } catch (error) {
-    // An error response or metadata that does not validate is thrown. A failed request, e.g. because a CORS-policy
-    // blocked it, is kept, and thrown if the legacy url fails too.
-    if (error instanceof IdentityError && !isFetchFailedRequestError(error)) throw error
-    firstError = error
+
+  // Issuers that publish their metadata without the trailing slash may answer the url with it with e.g. a 403 or a
+  // catch-all page, so these fall back to the url without it. Metadata there that does not validate is thrown.
+  if (wellKnownMetadataUrl !== wellKnownMetadataUrlWithoutTrailingSlash) {
+    try {
+      result = await fetchMetadata(wellKnownMetadataUrl)
+    } catch (error) {
+      if (error instanceof ValidationError) throw error
+      firstError = error
+    }
+  }
+
+  if (!result) {
+    metadataUrl = wellKnownMetadataUrlWithoutTrailingSlash
+    try {
+      result = await fetchMetadata(wellKnownMetadataUrlWithoutTrailingSlash)
+    } catch (error) {
+      // An error response or metadata that does not validate is thrown. A failed request, e.g. because a CORS-policy
+      // blocked it, is kept, and thrown if the legacy url fails too.
+      if (error instanceof IdentityError && !isFetchFailedRequestError(error)) throw error
+      firstError ??= error
+    }
   }
 
   // If the metadata is not available at the new URL, fetch it at the legacy URL
   // The legacy url is the same if no subpath is used by the issuer
-  if (!result && legacyWellKnownMetadataUrl !== wellKnownMetadataUrl) {
+  if (!result && legacyWellKnownMetadataUrl !== wellKnownMetadataUrlWithoutTrailingSlash) {
     metadataUrl = legacyWellKnownMetadataUrl
     try {
-      result = await fetchWellKnownMetadata(legacyWellKnownMetadataUrl, zResponse, {
-        type: 'credentialIssuerMetadata',
-        fetch: options?.callbacks?.fetch,
-        fetchLimits: options?.callbacks?.fetchLimits,
-        acceptedContentType,
-      })
+      result = await fetchMetadata(legacyWellKnownMetadataUrl)
     } catch (error) {
-      // If the first attempt also errored, rethrow that original error; otherwise rethrow this one
-      throw firstError ?? error
+      firstError ??= error
     }
   }
 
