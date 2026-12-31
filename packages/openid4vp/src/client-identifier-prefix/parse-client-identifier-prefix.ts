@@ -302,6 +302,14 @@ export function getOpenid4vpClientId(options: GetOpenid4vpClientIdOptions): {
 }
 
 /**
+ * Every URI the response, or an error response, can be sent to. A request with both is invalid, but its error response
+ * is still sent to one of them, so a client is only authenticated when all of them belong to it.
+ */
+function getResponseEndpointUris({ redirect_uri, response_uri }: Openid4vpAuthorizationRequest) {
+  return [redirect_uri, response_uri].filter((uri) => uri !== undefined)
+}
+
+/**
  * Configuration options for the parser
  */
 export interface ValidateOpenid4vpClientIdParserConfig {
@@ -523,12 +531,12 @@ export async function validateOpenid4vpClientId(
         !isOpenid4vpAuthorizationRequestDcApi(authorizationRequestPayload) &&
         !isOpenid4vpAuthorizationRequestIae(authorizationRequestPayload)
       ) {
-        const uri = authorizationRequestPayload.redirect_uri ?? authorizationRequestPayload.response_uri
-        if (!uri || new URL(uri).hostname !== clientIdIdentifier) {
+        const uris = getResponseEndpointUris(authorizationRequestPayload)
+        if (uris.length === 0 || uris.some((uri) => new URL(uri).hostname !== clientIdIdentifier)) {
           throw new Oauth2ServerErrorResponseError({
             error: Oauth2ErrorCodes.InvalidRequest,
             error_description:
-              'Invalid client identifier. The fully qualified domain name of the redirect_uri value MUST match the Client Identifier without the prefix x509_san_dns.',
+              'Invalid client identifier. The fully qualified domain name of the redirect_uri or response_uri value MUST match the Client Identifier without the prefix x509_san_dns.',
           })
         }
       }
@@ -549,12 +557,12 @@ export async function validateOpenid4vpClientId(
         !isOpenid4vpAuthorizationRequestDcApi(authorizationRequestPayload) &&
         !isOpenid4vpAuthorizationRequestIae(authorizationRequestPayload)
       ) {
-        const uri = authorizationRequestPayload.redirect_uri || authorizationRequestPayload.response_uri
-        if (!uri || uri !== clientIdIdentifier) {
+        const uris = getResponseEndpointUris(authorizationRequestPayload)
+        if (uris.length === 0 || uris.some((uri) => uri !== clientIdIdentifier)) {
           throw new Oauth2ServerErrorResponseError({
             error: Oauth2ErrorCodes.InvalidRequest,
             error_description:
-              'The redirect_uri value MUST match the Client Identifier without the prefix x509_san_uri',
+              'The redirect_uri or response_uri value MUST match the Client Identifier without the prefix x509_san_uri',
           })
         }
       }
@@ -607,6 +615,20 @@ export async function validateOpenid4vpClientId(
       throw new Oauth2ServerErrorResponseError({
         error: Oauth2ErrorCodes.InvalidRequest,
         error_description: 'Using client identifier prefix "verifier_attestation" requires a signed JAR request.',
+      })
+    }
+
+    // `verifyJarRequest` only checks the redirect_uri, so a response_uri next to it is checked here
+    const redirectUris = jar.verifierAttestation?.payload.redirect_uris
+    if (
+      redirectUris &&
+      !isOpenid4vpAuthorizationRequestDcApi(authorizationRequestPayload) &&
+      !isOpenid4vpAuthorizationRequestIae(authorizationRequestPayload) &&
+      getResponseEndpointUris(authorizationRequestPayload).some((uri) => !redirectUris.includes(uri))
+    ) {
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.InvalidRequest,
+        error_description: `The redirect_uri or response_uri value MUST be one of the 'redirect_uris' of the verifier attestation.`,
       })
     }
   }

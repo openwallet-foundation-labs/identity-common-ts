@@ -5,7 +5,6 @@ import { CommonMediaTypes } from '@owf/identity-common'
 interface JarmAuthorizationResponseSendOptions {
   authorizationRequestPayload: {
     response_uri?: string
-    redirect_uri?: string
   }
   jarmAuthorizationResponseJwt: string
   callbacks: Pick<CallbackContext, 'fetch' | 'fetchLimits'>
@@ -14,9 +13,9 @@ interface JarmAuthorizationResponseSendOptions {
 export const jarmAuthorizationResponseSend = (options: JarmAuthorizationResponseSendOptions) => {
   const { authorizationRequestPayload, jarmAuthorizationResponseJwt, callbacks } = options
 
-  const responseEndpoint = authorizationRequestPayload.response_uri ?? authorizationRequestPayload.redirect_uri
+  const responseEndpoint = authorizationRequestPayload.response_uri
   if (!responseEndpoint) {
-    throw new Oauth2Error(`Either 'response_uri' or 'redirect_uri' MUST  be present in the authorization request`)
+    throw new Oauth2Error(`The 'response_uri' MUST be present in the authorization request`)
   }
 
   const responseEndpointUrl = new URL(responseEndpoint)

@@ -90,6 +90,37 @@ describe('createOpenid4vpAuthorizationRequest', () => {
     expect(authorizationRequest).toEqual(expect.stringMatching(/^openid4vp:\/\/\?/))
   })
 
+  // OpenID4VP 1.0 Section 8.2 and Section 8.3.1
+  test.each([
+    ['direct_post', undefined],
+    ['direct_post', 'https://verifier.example/response'],
+    ['direct_post.jwt', undefined],
+    ['direct_post.jwt', 'https://verifier.example/response'],
+  ] as const)(
+    'rejects a redirect_uri with response_mode %s and response_uri %s',
+    async (response_mode, response_uri) => {
+      await expect(
+        createOpenid4vpAuthorizationRequest({
+          authorizationRequestPayload: {
+            client_id: 'redirect_uri:https://verifier.example/response',
+            response_type: 'vp_token',
+            response_mode,
+            redirect_uri: 'https://verifier.example/response',
+            response_uri,
+            nonce: 'nonce',
+            dcql_query: dcqlQuery,
+          },
+          callbacks: unsignedCallbacks,
+        })
+      ).rejects.toMatchObject({
+        errorResponse: {
+          error: 'invalid_request',
+          error_description: `The 'redirect_uri' parameter MUST NOT be present when 'response_mode' is '${response_mode}'.`,
+        },
+      })
+    }
+  )
+
   test('rejects an unsigned request with a client id prefix that requires signing (OpenID4VP 1.0 Section 5.9.3)', async () => {
     await expect(
       createOpenid4vpAuthorizationRequest({

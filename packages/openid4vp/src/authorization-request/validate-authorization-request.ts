@@ -49,6 +49,14 @@ export const validateOpenid4vpAuthorizationRequestPayload = (
     })
   }
 
+  // OpenID4VP 1.0 Section 8.2, which also applies to direct_post.jwt (Section 8.3.1)
+  if (params.redirect_uri && (params.response_mode === 'direct_post' || params.response_mode === 'direct_post.jwt')) {
+    throw new Oauth2ServerErrorResponseError({
+      error: Oauth2ErrorCodes.InvalidRequest,
+      error_description: `The 'redirect_uri' parameter MUST NOT be present when 'response_mode' is '${params.response_mode}'.`,
+    })
+  }
+
   if (
     [params.presentation_definition_uri, params.presentation_definition, params.dcql_query, params.scope].filter(
       Boolean
