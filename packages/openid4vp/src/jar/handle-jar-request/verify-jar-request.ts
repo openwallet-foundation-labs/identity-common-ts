@@ -79,6 +79,11 @@ export interface VerifiedJarRequest {
   sendBy: 'value' | 'reference'
   decryptionJwk?: Jwk
   signer: JwsSignerWithJwk
+
+  /**
+   * The decoded request object. For a multi-signed request it is the compact serialization of the signature that was
+   * verified, with the request parameters of its protected header added to the `payload`.
+   */
   jwt: DecodeJwtResult<undefined, typeof zJarRequestObjectPayload>
 
   /** The verified Verifier Attestation JWT, when the client identifier prefix is `verifier_attestation` */
@@ -142,7 +147,7 @@ export async function verifyJarRequest(options: VerifyJarRequestOptions): Promis
 
   try {
     const { authorizationRequestPayload, signer, jwt, verifierAttestation } = await verifyJarRequestObject({
-      decryptedRequestObject,
+      jwt: decodeJwt({ jwt: decryptedRequestObject, payloadSchema: zJarRequestObjectPayload }),
       callbacks,
       now: options.now,
       allowedSkewInSeconds: options.allowedSkewInSeconds,
@@ -188,32 +193,36 @@ export async function verifyJarRequest(options: VerifyJarRequestOptions): Promis
   }
 }
 
+/** The error response for a request object that does not verify, or undefined for a mistake of the caller */
+export function requestObjectServerError(error: unknown) {
+  return error instanceof Oauth2ServerErrorResponseError
+    ? error
+    : error instanceof JoseError && error.findIssue(['invalid_signature', 'key_not_found'])
+      ? new Oauth2ServerErrorResponseError(
+          {
+            error: Oauth2ErrorCodes.InvalidRequestObject,
+            error_description: 'The signature of the request object could not be verified.',
+          },
+          { cause: error, internalMessage: error.message }
+        )
+      : // e.g. a request object that is expired or not yet valid, not a mistake of the caller
+        error instanceof JoseError && !error.findIssue(['invalid_argument', 'unsupported'])
+        ? new Oauth2ServerErrorResponseError(
+            {
+              error: Oauth2ErrorCodes.InvalidRequestObject,
+              error_description: validationErrorMessage('The request object is not valid.', error.issues),
+            },
+            { cause: error, internalMessage: error.message }
+          )
+        : undefined
+}
+
 /**
  * The request object could be decoded, but not verified. The error can still be sent to the
  * `response_uri` in the request object, which is why the unverified payload is attached.
  */
 function withUnverifiedAuthorizationRequest(error: unknown, requestObject: string) {
-  const serverError =
-    error instanceof Oauth2ServerErrorResponseError
-      ? error
-      : error instanceof JoseError && error.findIssue(['invalid_signature', 'key_not_found'])
-        ? new Oauth2ServerErrorResponseError(
-            {
-              error: Oauth2ErrorCodes.InvalidRequestObject,
-              error_description: 'The signature of the request object could not be verified.',
-            },
-            { cause: error, internalMessage: error.message }
-          )
-        : // e.g. a request object that is expired or not yet valid, not a mistake of the caller
-          error instanceof JoseError && !error.findIssue(['invalid_argument', 'unsupported'])
-          ? new Oauth2ServerErrorResponseError(
-              {
-                error: Oauth2ErrorCodes.InvalidRequestObject,
-                error_description: validationErrorMessage('The request object is not valid.', error.issues),
-              },
-              { cause: error, internalMessage: error.message }
-            )
-          : undefined
+  const serverError = requestObjectServerError(error)
   if (!serverError) return error
 
   let payload: unknown
@@ -253,15 +262,13 @@ async function decryptJarRequest(options: { jwe: string; callbacks: Pick<Callbac
   return decryptionResult
 }
 
-async function verifyJarRequestObject(options: {
-  decryptedRequestObject: string
+export async function verifyJarRequestObject(options: {
+  jwt: VerifiedJarRequest['jwt']
   callbacks: Pick<CallbackContext, 'verifyJws'>
   now?: Date
   allowedSkewInSeconds?: number
 }) {
-  const { decryptedRequestObject, callbacks } = options
-
-  const jwt = decodeJwt({ jwt: decryptedRequestObject, payloadSchema: zJarRequestObjectPayload })
+  const { jwt, callbacks } = options
 
   let jwtSigner: JwsSigner
   let verifierAttestation: VerifiedVerifierAttestation | undefined

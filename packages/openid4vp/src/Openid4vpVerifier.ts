@@ -4,6 +4,10 @@ import {
   createOpenid4vpAuthorizationRequest,
 } from './authorization-request/create-authorization-request'
 import {
+  type CreateOpenid4vpMultiSignedAuthorizationRequestOptions,
+  createOpenid4vpMultiSignedAuthorizationRequest,
+} from './authorization-request/create-multi-signed-authorization-request'
+import {
   type ParseOpenid4vpAuthorizationRequestOptions,
   parseOpenid4vpAuthorizationRequest,
 } from './authorization-request/parse-authorization-request-params'
@@ -42,6 +46,12 @@ export class Openid4vpVerifier {
     options: Omit<CreateOpenid4vpAuthorizationRequestOptions, 'callbacks'>
   ) {
     return createOpenid4vpAuthorizationRequest({ ...options, callbacks: this.options.callbacks })
+  }
+
+  public async createOpenid4vpMultiSignedAuthorizationRequest(
+    options: Omit<CreateOpenid4vpMultiSignedAuthorizationRequestOptions, 'callbacks'>
+  ) {
+    return createOpenid4vpMultiSignedAuthorizationRequest({ ...options, callbacks: this.options.callbacks })
   }
 
   public parseOpenid4vpAuthorizationRequestPayload(options: ParseOpenid4vpAuthorizationRequestOptions) {

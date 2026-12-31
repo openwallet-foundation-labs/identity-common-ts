@@ -5,7 +5,7 @@
 
 An implementation of the [OpenID for Verifiable Presentations](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html) specification:
 
-- Signed and unsigned requests
+- Signed, multi-signed and unsigned requests
 - Support for response mode `direct_post`, `direct_post.jwt`, `dc_api` and `dc_api.jwt`
 - No out of the box support for Presentation Exchange or DCQL, this needs to be provided using e.g. [`dcql`](https://github.com/openwallet-foundation-labs/identity-common-ts/tree/main/packages/dcql) or [PEX](https://github.com/Sphereon-Opensource/PEX)
 - Transaction Data
@@ -54,6 +54,48 @@ const verifyJws: VerifyJwsCallback = async (signer, context) => {
 ```
 
 A signed JARM response (`direct_post.jwt`) can carry its key as `jwk` or `x5c` too. Its `issuer` in the result of `verifyJarmAuthorizationResponse` is only as trusted as the callback makes it.
+
+### Multi-signed requests
+
+Over the Digital Credentials API, one request can be signed for several client identifiers, so that wallets of different
+trust frameworks can authenticate the verifier (OpenID4VP 1.0 Appendix A.3.2.2). The `client_id`, the `verifier_info` and
+the parameters of a client identifier prefix are in the protected header of each signature. All other parameters,
+including `client_metadata`, are in the payload that the signatures share.
+
+```ts
+const { authorizationRequest, authorizationRequestPayload } =
+  await verifier.createOpenid4vpMultiSignedAuthorizationRequest({
+    authorizationRequestPayload: {
+      response_type: 'vp_token',
+      response_mode: 'dc_api',
+      expected_origins: ['https://verifier.example.com'],
+      nonce,
+      dcql_query,
+      client_metadata,
+    },
+    signatures: [
+      {
+        protectedHeader: { client_id: 'x509_san_dns:verifier.example.com', verifier_info },
+        signer: { method: 'x5c', alg: 'ES256', x5c },
+      },
+      {
+        protectedHeader: { client_id: 'decentralized_identifier:did:web:verifier.example.com' },
+        signer: { method: 'did', alg: 'ES256', didUrl: 'did:web:verifier.example.com#key-1' },
+      },
+    ],
+    expiresInSeconds: 300,
+  })
+
+const request = { protocol: 'openid4vp-v1-multisigned', data: authorizationRequest }
+```
+
+Pass the `authorizationRequestPayload` and the `origin` to `parseOpenid4vpAuthorizationResponse`.
+
+The wallet passes the `data` to `resolveOpenid4vpAuthorizationRequest`, like any other request. It tries the signatures
+in their order, and uses the first one that `verifyJws` verifies, so return `{ verified: false }` for a signer of a trust
+framework that the wallet doesn't support. Signatures with a client identifier prefix that is not in
+`wallet.metadata.client_id_prefixes_supported` are skipped, if it is set. The `client` and `authorizationRequestPayload` of
+the result only have the parameters of the signature that was used.
 
 ### HAIP
 
