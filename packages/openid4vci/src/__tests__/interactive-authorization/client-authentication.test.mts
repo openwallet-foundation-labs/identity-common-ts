@@ -1,9 +1,13 @@
 import {
   type AuthorizationServerMetadata,
+  type ClientAuthenticationVerificationOptions,
   clientAuthenticationClientAttestationJwt,
+  clientAuthenticationClientSecretBasic,
+  clientAuthenticationClientSecretPost,
   createClientAttestationJwt,
   createDpopHeadersForRequest,
   type RequestDpopOptions,
+  SupportedClientAuthenticationMethod,
 } from '@openid4vc/oauth2'
 import { calculateJwkThumbprint, type Jwk } from '@owf/jose'
 import * as jose from 'jose'
@@ -69,7 +73,7 @@ type Wallet = Awaited<ReturnType<typeof createWallet>>
 type VerifyOptions = Partial<
   Pick<VerifyInteractiveAuthorizationFollowUpRequestOptions, 'expectedClientId' | 'interactiveAuthorizationRequest'>
 > & {
-  clientAttestation?: VerifyInteractiveAuthorizationFollowUpRequestOptions['clientAttestation']
+  clientAuthentication?: Partial<Omit<ClientAuthenticationVerificationOptions, 'expectedClientId'>>
   dpop?: VerifyInteractiveAuthorizationFollowUpRequestOptions['dpop']
 }
 
@@ -113,7 +117,11 @@ async function verifyFollowUp(request: Request, options: VerifyOptions = {}) {
     authorizationServerMetadata,
     expectedClientId: 'wallet',
     ...options,
-    clientAttestation: { required: true, ...parsed.clientAttestation, ...options.clientAttestation },
+    clientAuthentication: {
+      allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
+      ...options.clientAuthentication,
+      ...parsed.clientAuthentication,
+    },
     dpop: { ...parsed.dpop, ...options.dpop },
   })
 }
@@ -148,11 +156,11 @@ describe('Interactive authorization client authentication', () => {
     const request = await sendFollowUp(wallet, { dpop: wallet.dpop })
 
     const result = await verifyFollowUp(request, {
-      clientAttestation: { expectedConfirmationJwkThumbprint: wallet.thumbprint },
+      clientAuthentication: { expectedConfirmationJwkThumbprint: wallet.thumbprint },
       dpop: { expectedJwkThumbprint: wallet.thumbprint },
     })
 
-    expect(result.clientAttestation?.clientAttestation.payload.sub).toBe('wallet')
+    expect(result.clientAuthentication?.clientAttestation?.payload.sub).toBe('wallet')
     expect(result.dpop?.jwkThumbprint).toBe(wallet.thumbprint)
   })
 
@@ -227,7 +235,7 @@ describe('Interactive authorization client authentication', () => {
     const request = await sendFollowUp(await createWallet())
 
     await expect(
-      verifyFollowUp(request, { clientAttestation: { expectedConfirmationJwkThumbprint: wallet.thumbprint } })
+      verifyFollowUp(request, { clientAuthentication: { expectedConfirmationJwkThumbprint: wallet.thumbprint } })
     ).rejects.toMatchObject({ errorResponse: { error: 'invalid_client' } })
   })
 
@@ -263,5 +271,60 @@ describe('Interactive authorization client authentication', () => {
     await expect(verifyFollowUp(request, { dpop: { expectedJwkThumbprint: wallet.thumbprint } })).rejects.toMatchObject(
       { errorResponse: { error: 'invalid_dpop_proof' } }
     )
+  })
+
+  test.each([
+    { method: SupportedClientAuthenticationMethod.ClientSecretBasic, create: clientAuthenticationClientSecretBasic },
+    { method: SupportedClientAuthenticationMethod.ClientSecretPost, create: clientAuthenticationClientSecretPost },
+  ])('authenticates a client with $method in the initial and the follow-up request', async ({ method, create }) => {
+    const client = new Openid4vciClient({
+      callbacks: {
+        ...callbacks,
+        fetch,
+        signJws: getSignJwsCallback([]),
+        clientAuthentication: create({ clientId: 'wallet', clientSecret: 'secret' }),
+      },
+    })
+    const received: Request[] = []
+    server.use(
+      http.post(endpoint, ({ request }) => {
+        received.push(request.clone())
+        return HttpResponse.json({ status: 'ok', code: 'code' })
+      })
+    )
+    await client.sendInteractiveAuthorizationRequest({
+      authorizationServerMetadata,
+      request: { response_type: 'code', client_id: 'wallet', interaction_types_supported: 'openid4vp_presentation' },
+    })
+    await client.sendInteractiveAuthorizationRequest({ authorizationServerMetadata, request: followUpRequest })
+
+    const verification = (secret: string) => ({
+      allowedMethods: [method],
+      verifyClientSecret: ({ clientSecret }: { clientSecret: string }) => clientSecret === secret,
+    })
+
+    const initial = await parse(received[0])
+    if (initial.parsed.type !== 'Initial') throw new Error('Expected an initial request')
+    await expect(
+      issuer.verifyInteractiveAuthorizationInitialRequest({
+        interactiveAuthorizationRequest: initial.parsed.interactiveAuthorizationRequest,
+        request: initial.requestLike,
+        authorizationServerMetadata,
+        clientAuthentication: { ...initial.parsed.clientAuthentication, ...verification('secret') },
+      })
+    ).resolves.toMatchObject({ clientAuthentication: { method, clientId: 'wallet' } })
+
+    await expect(
+      verifyFollowUp(received[1].clone(), { clientAuthentication: verification('secret') })
+    ).resolves.toMatchObject({ clientAuthentication: { method, clientId: 'wallet' } })
+    await expect(
+      verifyFollowUp(received[1].clone(), { clientAuthentication: verification('other') })
+    ).rejects.toMatchObject({ errorResponse: { error: 'invalid_client' } })
+    await expect(
+      verifyFollowUp(received[1].clone(), {
+        expectedClientId: 'other-wallet',
+        clientAuthentication: verification('secret'),
+      })
+    ).rejects.toMatchObject({ errorResponse: { error: 'invalid_client' } })
   })
 })

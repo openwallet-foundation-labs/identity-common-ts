@@ -67,7 +67,7 @@ export interface ParseInteractiveAuthorizationInitialRequestResult extends Parse
 }
 
 export interface ParseInteractiveAuthorizationFollowUpRequestResult
-  extends Pick<ParseAuthorizationRequestResult, 'clientAttestation'> {
+  extends Pick<ParseAuthorizationRequestResult, 'clientAuthentication'> {
   type: 'FollowUp'
 
   /**
@@ -146,9 +146,9 @@ export async function parseInteractiveAuthorizationRequest(
 
   // Check if it's a follow-up request first
   if (isInteractiveAuthorizationFollowUpRequest(parsed)) {
-    // Follow-up requests have minimal parameters, so we only parse the headers
-    const { clientAttestation, dpop } = parseAuthorizationRequest({
-      authorizationRequest: {},
+    // Follow-up requests have minimal parameters, so we only parse the client authentication and the DPoP proof
+    const { clientAuthentication, dpop } = parseAuthorizationRequest({
+      authorizationRequest: { client_id: parsed.client_id, client_secret: parsed.client_secret },
       request: options.request,
     })
 
@@ -156,7 +156,7 @@ export async function parseInteractiveAuthorizationRequest(
       type: InteractiveAuthorizationRequestType.FollowUp,
       interactiveAuthorizationRequest: parsed,
       dpop: dpop?.jwt ? { jwt: dpop.jwt } : undefined,
-      clientAttestation,
+      clientAuthentication,
     }
   }
 
@@ -190,8 +190,8 @@ export async function parseInteractiveAuthorizationRequest(
     interactiveAuthorizationRequest = parsed
   }
 
-  const { clientAttestation, dpop } = parseAuthorizationRequest({
-    authorizationRequest: interactiveAuthorizationRequest,
+  const { clientAuthentication, dpop } = parseAuthorizationRequest({
+    authorizationRequest: { ...interactiveAuthorizationRequest, client_secret: parsed.client_secret },
     request: options.request,
   })
 
@@ -200,7 +200,7 @@ export async function parseInteractiveAuthorizationRequest(
     interactiveAuthorizationRequest,
     interactiveAuthorizationRequestJwt,
     dpop,
-    clientAttestation,
+    clientAuthentication,
 
     interactionTypesSupported: interactiveAuthorizationRequest.interaction_types_supported.split(','),
   }

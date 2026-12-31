@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { parseAccessTokenRequest } from '../../access-token/parse-access-token-request'
+import { SupportedClientAuthenticationMethod } from '../../client-authentication'
 import { Oauth2ServerErrorResponseError } from '../../error/Oauth2ServerErrorResponseError'
 import type { AuthorizationServerMetadata } from '../../index'
 import {
@@ -155,6 +156,7 @@ describe('Parse Access Token Request', () => {
         },
       })
     ).toEqual({
+      clientAuthentication: { method: 'anonymous' },
       accessTokenRequest: {
         grant_type: preAuthorizedCodeGrantIdentifier,
         'pre-authorized_code': 'pre-auth',
@@ -200,7 +202,8 @@ describe('Parse Access Token Request', () => {
         grantType: authorizationCodeGrantIdentifier,
         code: 'auth-code',
       },
-      clientAttestation: {
+      clientAuthentication: {
+        method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
         clientAttestationJwt:
           'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.client-attestation',
         clientAttestationPopJwt:
@@ -227,6 +230,7 @@ describe('Parse Access Token Request', () => {
         },
       })
     ).toEqual({
+      clientAuthentication: { method: 'anonymous' },
       accessTokenRequest: {
         grant_type: refreshTokenGrantIdentifier,
         refresh_token: 'mamma-mia',
@@ -262,6 +266,7 @@ describe('Parse Access Token Request', () => {
         },
       })
     ).toEqual({
+      clientAuthentication: { method: 'anonymous' },
       accessTokenRequest: {
         grant_type: clientCredentialsGrantIdentifier,
         scope: 'read write',

@@ -14,13 +14,13 @@ export interface VerifyAuthorizationChallengeRequestOptions
 export async function verifyAuthorizationChallengeRequest(
   options: VerifyAuthorizationChallengeRequestOptions
 ): Promise<VerifyAuthorizationChallengeRequestReturn> {
-  const { clientAttestation, dpop } = await verifyAuthorizationRequest({
+  const { clientAuthentication, dpop } = await verifyAuthorizationRequest({
     ...options,
     authorizationRequest: options.authorizationChallengeRequest,
   })
 
   return {
     dpop,
-    clientAttestation,
+    clientAuthentication,
   }
 }

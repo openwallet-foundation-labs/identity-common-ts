@@ -51,6 +51,7 @@ export {
   parsePushedAuthorizationRequestUriReferenceValue,
 } from './authorization-request/parse-pushed-authorization-request'
 export type {
+  VerifyAuthorizationRequestClientAuthentication,
   VerifyAuthorizationRequestDpop,
   VerifyAuthorizationRequestOptions,
   VerifyAuthorizationRequestReturn,
@@ -191,6 +192,21 @@ export {
   type VerifyResourceRequestOptions,
   verifyResourceRequest,
 } from './resource-request/verify-resource-request'
+export {
+  type ClientAuthenticationVerificationOptions,
+  type ParseClientAuthenticationOptions,
+  type ParsedClientAuthentication,
+  type ParsedClientAuthenticationAnonymous,
+  type ParsedClientAuthenticationClientAttestationJwt,
+  type ParsedClientAuthenticationClientAttestationJwtDpop,
+  type ParsedClientAuthenticationClientSecret,
+  type ParsedClientAuthenticationNone,
+  parseClientAuthentication,
+  type VerifiedClientAuthentication,
+  type VerifyClientAuthenticationOptions,
+  type VerifyRequestClientAuthentication,
+  verifyClientAuthentication,
+} from './verify-client-authentication'
 export {
   type AuthorizationCodeGrantIdentifier,
   authorizationCodeGrantIdentifier,

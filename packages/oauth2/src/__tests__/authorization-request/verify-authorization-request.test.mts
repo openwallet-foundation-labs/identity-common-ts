@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { verifyAuthorizationRequest } from '../../authorization-request/verify-authorization-request'
 import { createClientAttestationJwt } from '../../client-attestation/client-attestation'
 import { createClientAttestationPopJwt } from '../../client-attestation/client-attestation-pop'
+import { SupportedClientAuthenticationMethod } from '../../client-authentication'
 import { Oauth2ErrorCodes } from '../../common/z-oauth2-error'
 import type { AuthorizationServerMetadata } from '../../metadata/authorization-server/z-authorization-server-metadata'
 import { callbacks, getSignJwsCallback, testAttester } from '../util.mjs'
@@ -43,7 +44,12 @@ const verify = (clientAttestation: Awaited<ReturnType<typeof createClientAttesta
     authorizationServerMetadata,
     authorizationRequest: { client_id: 'wallet' },
     request: { headers: new Headers(), method: 'POST', url: 'https://server.com/par' },
-    clientAttestation: { ...clientAttestation, expectedConfirmationJwkThumbprint: expected },
+    clientAuthentication: {
+      method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
+      allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
+      ...clientAttestation,
+      expectedConfirmationJwkThumbprint: expected,
+    },
     callbacks,
   })
 
@@ -51,10 +57,10 @@ describe('Verify client instance key of Authorization Request', () => {
   test('accepts the client instance key of an earlier request of the session', async () => {
     const instance = await generateEs256Key()
     const first = await verify(await createClientAttestation(instance))
-    const thumbprint = first.clientAttestation?.clientAttestation.confirmationJwkThumbprint
+    const thumbprint = first.clientAuthentication?.clientAttestation?.confirmationJwkThumbprint
 
     const second = await verify(await createClientAttestation(instance), thumbprint)
-    expect(second.clientAttestation?.clientAttestation.confirmationJwkThumbprint).toEqual(thumbprint)
+    expect(second.clientAuthentication?.clientAttestation?.confirmationJwkThumbprint).toEqual(thumbprint)
   })
 
   test('rejects another client instance key than in an earlier request of the session', async () => {
@@ -63,7 +69,7 @@ describe('Verify client instance key of Authorization Request', () => {
     await expect(
       verify(
         await createClientAttestation(await generateEs256Key()),
-        first.clientAttestation?.clientAttestation.confirmationJwkThumbprint
+        first.clientAuthentication?.clientAttestation?.confirmationJwkThumbprint
       )
     ).rejects.toMatchObject({ errorResponse: { error: Oauth2ErrorCodes.InvalidClient } })
   })

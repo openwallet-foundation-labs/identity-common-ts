@@ -25,7 +25,7 @@ export interface VerifyPushedAuthorizationRequestOptions extends VerifyAuthoriza
 
   /**
    * Allowed clock skew in seconds for the `exp`, `nbf` and `iat` checks of the request object, the DPoP
-   * proof and the client attestation. A `dpop.allowedSkewInSeconds` or `clientAttestation.allowedSkewInSeconds`
+   * proof and the client attestation. A `dpop.allowedSkewInSeconds` or `clientAuthentication.allowedSkewInSeconds`
    * takes precedence for that one.
    *
    * @default 30
@@ -50,15 +50,15 @@ export async function verifyPushedAuthorizationRequest(
 
   const withSkew = <T extends { allowedSkewInSeconds?: number }>(nested: T | undefined) =>
     nested && { ...nested, allowedSkewInSeconds: nested.allowedSkewInSeconds ?? options.allowedSkewInSeconds }
-  const { clientAttestation, dpop } = await verifyAuthorizationRequest({
+  const { clientAuthentication, dpop } = await verifyAuthorizationRequest({
     ...options,
     dpop: withSkew(options.dpop),
-    clientAttestation: withSkew(options.clientAttestation),
+    clientAuthentication: withSkew(options.clientAuthentication),
   })
 
   return {
     dpop,
-    clientAttestation,
+    clientAuthentication,
     jar,
   }
 }

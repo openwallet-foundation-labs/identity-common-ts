@@ -76,9 +76,9 @@ absent, and a failed check throws `invalid_proof`.
 The client authenticates in every request to the interactive authorization endpoint, so also in the follow-up
 requests of an `auth_session`. `Openid4vciClient` uses the `clientAuthentication` callback for this.
 
-On the server, `Openid4vciIssuer.parseInteractiveAuthorizationRequest` returns the `clientAttestation` and `dpop` of
-the request. Store the client id and the key thumbprints of the initial request with the `auth_session`, and pass them
-to `verifyInteractiveAuthorizationFollowUpRequest`:
+On the server, `Openid4vciIssuer.parseInteractiveAuthorizationRequest` returns the `clientAuthentication` and `dpop` of
+the request. Store the client id, the client authentication method and the key thumbprints of the verified initial
+request with the `auth_session`, and pass them to `verifyInteractiveAuthorizationFollowUpRequest`:
 
 ```ts
 await issuer.verifyInteractiveAuthorizationFollowUpRequest({
@@ -86,13 +86,16 @@ await issuer.verifyInteractiveAuthorizationFollowUpRequest({
   request,
   authorizationServerMetadata,
   expectedClientId: session.clientId,
-  clientAttestation: {
-    ...parsed.clientAttestation,
+  clientAuthentication: {
+    ...parsed.clientAuthentication,
+    allowedMethods: [session.clientAuthenticationMethod],
     expectedConfirmationJwkThumbprint: session.clientAttestationJwkThumbprint,
   },
   dpop: { ...parsed.dpop, expectedJwkThumbprint: session.dpopJwkThumbprint },
 })
 ```
+
+See the README of `@openid4vc/oauth2` for the other options of `clientAuthentication`, such as `verifyClientSecret`.
 
 It does not verify the `auth_session`, the `openid4vp_response` or the `code_verifier`.
 

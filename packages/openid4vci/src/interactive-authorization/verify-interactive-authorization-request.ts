@@ -51,12 +51,12 @@ export interface VerifyInteractiveAuthorizationInitialRequestOptions
  *
  * This function verifies the interactive authorization request including:
  * - JAR (JWT-secured Authorization Request) signature verification (if present)
- * - Client attestation (if present)
+ * - Client authentication (if `clientAuthentication` is provided)
  * - DPoP binding (if present)
  * - Authorization request parameters
  *
  * @param options - Verification options
- * @returns Verification result with client attestation and DPoP info
+ * @returns Verification result with client authentication and DPoP info
  *
  * @example Verify initial request
  * ```ts
@@ -96,14 +96,14 @@ export async function verifyInteractiveAuthorizationInitialRequest(
     })
   }
 
-  const { clientAttestation, dpop } = await verifyAuthorizationRequest({
+  const { clientAuthentication, dpop } = await verifyAuthorizationRequest({
     ...options,
     authorizationRequest: options.interactiveAuthorizationRequest,
   })
 
   return {
     dpop,
-    clientAttestation,
+    clientAuthentication,
     jar,
   }
 }
@@ -116,8 +116,8 @@ export interface VerifyInteractiveAuthorizationFollowUpRequestOptions
   interactiveAuthorizationRequest: InteractiveAuthorizationFollowUpRequest
 
   /**
-   * The client id of the initial request of the `auth_session`. The client attestation, and the `client_id` of the
-   * follow-up request if it has one, must be of this client.
+   * The client id of the initial request of the `auth_session`. The client authentication, and the `client_id`
+   * of the follow-up request if it has one, must be of this client.
    */
   expectedClientId: string
 
@@ -133,9 +133,9 @@ export interface VerifyInteractiveAuthorizationFollowUpRequestOptions
 /**
  * Verify a follow-up Interactive Authorization Request
  *
- * The client authenticates in every request of an `auth_session`, so this verifies the client attestation and the
- * DPoP proof against the client and the keys of the initial request:
- * - pass `clientAttestation.expectedConfirmationJwkThumbprint` if the initial request had a client attestation
+ * The client authenticates in every request of an `auth_session`, so this verifies the client authentication and
+ * the DPoP proof against the client and the keys of the initial request:
+ * - pass `clientAuthentication.expectedConfirmationJwkThumbprint` if the initial request had a client attestation
  * - pass `dpop.expectedJwkThumbprint` if the initial request was bound to a DPoP key
  *
  * It does not verify the `auth_session`, the `openid4vp_response` or the `code_verifier`.
@@ -149,8 +149,9 @@ export interface VerifyInteractiveAuthorizationFollowUpRequestOptions
  *   request,
  *   authorizationServerMetadata,
  *   expectedClientId: session.clientId,
- *   clientAttestation: {
- *     ...clientAttestation,
+ *   clientAuthentication: {
+ *     ...clientAuthentication,
+ *     allowedMethods: [session.clientAuthenticationMethod],
  *     expectedConfirmationJwkThumbprint: session.clientAttestationJwkThumbprint,
  *   },
  *   dpop: { ...dpop, expectedJwkThumbprint: session.dpopJwkThumbprint },

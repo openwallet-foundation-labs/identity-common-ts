@@ -390,7 +390,7 @@ export class Openid4vciIssuer {
    *
    * This method verifies the interactive authorization request including:
    * - JAR (JWT-secured Authorization Request) signature verification (if present)
-   * - Client attestation (if present)
+   * - Client authentication (if `clientAuthentication` is provided)
    * - DPoP binding (if present)
    * - Authorization request parameters
    */
@@ -400,7 +400,7 @@ export class Openid4vciIssuer {
     return verifyInteractiveAuthorizationInitialRequest({
       callbacks: this.options.callbacks,
       ...this.withDefaultSkew(options),
-      clientAttestation: this.withDefaultSkew(options.clientAttestation),
+      clientAuthentication: this.withDefaultSkew(options.clientAuthentication),
       dpop: this.withDefaultSkew(options.dpop),
     })
   }
@@ -408,7 +408,7 @@ export class Openid4vciIssuer {
   /**
    * Verify a follow-up Interactive Authorization Request
    *
-   * This method verifies the client attestation and the DPoP proof of the request against the client and the keys
+   * This method verifies the client authentication and the DPoP proof of the request against the client and the keys
    * of the initial request of the `auth_session`.
    */
   public async verifyInteractiveAuthorizationFollowUpRequest(
@@ -417,7 +417,7 @@ export class Openid4vciIssuer {
     return verifyInteractiveAuthorizationFollowUpRequest({
       callbacks: this.options.callbacks,
       ...options,
-      clientAttestation: this.withDefaultSkew(options.clientAttestation),
+      clientAuthentication: this.withDefaultSkew(options.clientAuthentication),
       dpop: this.withDefaultSkew(options.dpop),
     })
   }

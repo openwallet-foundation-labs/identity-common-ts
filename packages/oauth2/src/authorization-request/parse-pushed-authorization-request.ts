@@ -109,8 +109,8 @@ export async function parsePushedAuthorizationRequest(
     authorizationRequest = parsed
   }
 
-  const { clientAttestation, dpop } = parseAuthorizationRequest({
-    authorizationRequest,
+  const { clientAuthentication, dpop } = parseAuthorizationRequest({
+    authorizationRequest: { ...authorizationRequest, client_secret: parsed.client_secret },
     request: options.request,
   })
 
@@ -118,7 +118,7 @@ export async function parsePushedAuthorizationRequest(
     authorizationRequest,
     authorizationRequestJwt,
     dpop,
-    clientAttestation,
+    clientAuthentication,
   }
 }
 
