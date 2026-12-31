@@ -163,6 +163,11 @@ export class Openid4vciClient {
     credentialOffer: CredentialOfferObject
     issuerMetadata: IssuerMetadataResult
     dpop?: RequestDpopOptions
+
+    /**
+     * The `walletAttestation.attestationChallenge` that {@link initiateAuthorization} returned
+     */
+    attestationChallenge?: string
   }) {
     const authorizationServerMetadata = getAuthorizationCodeServerMetadataForOffer(options)
 
@@ -177,6 +182,7 @@ export class Openid4vciClient {
         openid4vp_response: options.openid4vpResponse,
       },
       dpop: options.dpop,
+      attestationChallenge: options.attestationChallenge,
     })
 
     if (interactiveAuthorizationResponse.status !== 'ok') {
@@ -244,6 +250,9 @@ export class Openid4vciClient {
         })
 
         const response = result.interactiveAuthorizationResponse
+        const walletAttestation = result.attestationChallenge
+          ? { attestationChallenge: result.attestationChallenge }
+          : undefined
 
         // Not supported at the moment, should not happen
         if (response.status === 'ok') {
@@ -269,6 +278,7 @@ export class Openid4vciClient {
               authorizationFlow: AuthorizationFlow.Oauth2Redirect,
               authorizationServer: authorizationServerMetadata.issuer,
               dpop: result.dpop,
+              walletAttestation,
 
               authorizationRequestUrl,
               pkce,
@@ -283,6 +293,7 @@ export class Openid4vciClient {
               authorizationFlow: AuthorizationFlow.InteractiveAuthorizationOpenid4vp,
               authorizationServer: authorizationServerMetadata.issuer,
               dpop: result.dpop,
+              walletAttestation,
 
               openid4vpRequest: response.openid4vp_request,
               authSession: response.auth_session,
@@ -716,7 +727,7 @@ export class Openid4vciClient {
    * Supports both initial requests and follow-up requests.
    *
    * @param options - Request options
-   * @returns The interactive authorization response and updated DPoP config
+   * @returns The interactive authorization response, updated DPoP config and most recent attestation challenge
    */
   public async sendInteractiveAuthorizationRequest(
     options: Omit<SendInteractiveAuthorizationRequestOptions, 'callbacks'>

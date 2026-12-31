@@ -76,8 +76,10 @@ export {
   sendInteractiveAuthorizationRequest,
 } from './interactive-authorization/send-interactive-authorization-request'
 export {
+  type VerifyInteractiveAuthorizationFollowUpRequestOptions,
   type VerifyInteractiveAuthorizationInitialRequestOptions,
   type VerifyInteractiveAuthorizationInitialRequestReturn,
+  verifyInteractiveAuthorizationFollowUpRequest,
   verifyInteractiveAuthorizationInitialRequest,
 } from './interactive-authorization/verify-interactive-authorization-request'
 export type {

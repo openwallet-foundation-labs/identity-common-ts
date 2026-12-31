@@ -66,13 +66,19 @@ export interface ParseInteractiveAuthorizationInitialRequestResult extends Parse
   interactionTypesSupported: string[]
 }
 
-export interface ParseInteractiveAuthorizationFollowUpRequestResult {
+export interface ParseInteractiveAuthorizationFollowUpRequestResult
+  extends Pick<ParseAuthorizationRequestResult, 'clientAttestation'> {
   type: 'FollowUp'
 
   /**
    * The parsed interactive authorization request
    */
   interactiveAuthorizationRequest: InteractiveAuthorizationFollowUpRequest
+
+  /**
+   * The DPoP proof from the request headers. It has not been verified yet.
+   */
+  dpop?: { jwt: string }
 }
 
 /**
@@ -140,10 +146,17 @@ export async function parseInteractiveAuthorizationRequest(
 
   // Check if it's a follow-up request first
   if (isInteractiveAuthorizationFollowUpRequest(parsed)) {
-    // Follow-up requests have minimal parameters, so we don't parse authorization request details
+    // Follow-up requests have minimal parameters, so we only parse the headers
+    const { clientAttestation, dpop } = parseAuthorizationRequest({
+      authorizationRequest: {},
+      request: options.request,
+    })
+
     return {
       type: InteractiveAuthorizationRequestType.FollowUp,
       interactiveAuthorizationRequest: parsed,
+      dpop: dpop?.jwt ? { jwt: dpop.jwt } : undefined,
+      clientAttestation,
     }
   }
 
