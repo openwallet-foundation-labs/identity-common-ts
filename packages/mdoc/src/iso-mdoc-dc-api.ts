@@ -17,10 +17,10 @@ import {
   DeviceResponse,
   type DeviceResponseDocumentOptions,
   type DeviceResponseVerificationResult,
+  type DeviceResponseVerifyOptions,
   DocRequest,
   type DocRequestInfo,
   type DocRequestInfoOptions,
-  defaultVerificationCallback,
   EncryptedResponse,
   EncryptedResponseData,
   EncryptionInfo,
@@ -32,6 +32,7 @@ import {
   InvalidEncryptionInfoError,
   InvalidOriginError,
   ItemsRequest,
+  type MdocVerificationResult,
   MissingOriginError,
   ReaderAuth,
   ReaderAuthAll,
@@ -39,11 +40,9 @@ import {
   ReaderAuthenticationAll,
   SessionTranscript,
   SignatureAlgorithmDoesNotMatchSigningKeyAlgorithmError,
-  type StatusVerificationOptions,
-  type VerificationCallback,
 } from './mdoc'
+import { assertVerified, MdocVerificationIssues } from './mdoc/verification-result'
 import { verifyAgeOverRequestLimit } from './utils/ageOver'
-import type { DeviceRequestMatchOptions } from './utils/matchDeviceRequest'
 import { type DocRequestReaderAuthVerificationResult, verifyDeviceRequestReaderAuth } from './utils/readerAuth'
 import { verifyVersion } from './utils/version'
 import { x5chainHeaderValue, x5tHeaderValue } from './utils/x5chain'
@@ -99,20 +98,51 @@ export type IsoMdocDcApiParsedDocRequest = {
    * Whether the doc request carries its own reader auth, which is optional in Annex C. The
    * `readerAuthAll` of the device request, which covers every doc request, does not count. This does
    * not say whether reader auth is valid: an invalid signature or an untrusted certificate chain
-   * surfaces through the verification callback.
+   * is an issue of the parsed request.
    */
   hasReaderAuth: boolean
   /** The certificate chain of the reader auth as the reader sent it, whether or not it is trusted */
   readerCertificateChain?: Array<Uint8Array>
 } & DocRequestReaderAuthVerificationResult
 
-export type IsoMdocDcApiParsedRequest = {
+export type IsoMdocDcApiParsedRequest = MdocVerificationResult & {
   origin: string
   deviceRequest: DeviceRequest
   encryptionInfo: EncryptionInfo
   encryptionInfoBase64Url: string
   sessionTranscript: SessionTranscript
   docRequests: Array<IsoMdocDcApiParsedDocRequest>
+}
+
+export type IsoMdocDcApiParseRequestOptions = {
+  request: IsoMdocDcApiRequest
+  origin: string | undefined
+  /**
+   * Trust anchors for reader certificate chains, or a {@link GetTrustedReaderCertificatesCallback}
+   * that returns them for each doc request. Without trust anchors the chain check of a doc request
+   * with reader auth fails, unless `disableReaderCertificateChainValidation` is set.
+   */
+  trustedReaderCertificates?: Array<Uint8Array> | GetTrustedReaderCertificatesCallback
+  /**
+   * Only verify reader signatures, without establishing trust in the reader certificate chains.
+   */
+  disableReaderCertificateChainValidation?: boolean
+  now?: Date
+}
+
+export type IsoMdocDcApiVerifyResponseOptions = Omit<
+  DeviceResponseVerifyOptions,
+  'sessionTranscript' | 'ephemeralReaderKey'
+> & {
+  response: IsoMdocDcApiResponse | string
+  origin: string
+  encryptionInfo: string
+  recipientKey: CoseKey
+}
+
+export type IsoMdocDcApiVerifiedResponse = {
+  deviceResponse: DeviceResponse
+  verificationResult: DeviceResponseVerificationResult
 }
 
 /**
@@ -278,24 +308,23 @@ export class IsoMdocDcApi {
    *
    * `origin` must be the origin the platform provided; C.5 requires the mdoc to abort when no
    * origin was received.
+   *
+   * @throws VerificationError with the issues when a check fails
    */
   public static async parseRequest(
-    options: {
-      request: IsoMdocDcApiRequest
-      origin: string | undefined
-      /**
-       * Trust anchors for reader certificate chains, or a {@link GetTrustedReaderCertificatesCallback}
-       * that returns them for each doc request. Without trust anchors the chain check of a doc request
-       * with reader auth FAILS, unless `disableReaderCertificateChainValidation` is set.
-       */
-      trustedReaderCertificates?: Array<Uint8Array> | GetTrustedReaderCertificatesCallback
-      /**
-       * Only verify reader signatures, without establishing trust in the reader certificate chains.
-       */
-      disableReaderCertificateChainValidation?: boolean
-      verificationCallback?: VerificationCallback
-      now?: Date
-    },
+    options: IsoMdocDcApiParseRequestOptions,
+    ctx: Pick<MdocContext, 'crypto' | 'cose' | 'x509'>
+  ): Promise<IsoMdocDcApiParsedRequest> {
+    return assertVerified(await IsoMdocDcApi.safeParseRequest(options, ctx))
+  }
+
+  /**
+   * {@link IsoMdocDcApi.parseRequest}, but returns a failed check as an issue of a result that is not `valid`, e.g. to
+   * answer only the doc requests with a `trustedReaderCertificateChain`. The paths of the issues are relative to the
+   * `deviceRequest`. A request that can't be decoded still throws.
+   */
+  public static async safeParseRequest(
+    options: IsoMdocDcApiParseRequestOptions,
     ctx: Pick<MdocContext, 'crypto' | 'cose' | 'x509'>
   ): Promise<IsoMdocDcApiParsedRequest> {
     const { origin } = options
@@ -322,23 +351,24 @@ export class IsoMdocDcApi {
       InvalidDcApiRequestError,
       'device request'
     )
-    const onCheck = options.verificationCallback ?? defaultVerificationCallback
-    verifyVersion({ structure: 'Device Request', version: deviceRequest.version }, onCheck)
-    verifyAgeOverRequestLimit(deviceRequest, onCheck)
+    const issues = new MdocVerificationIssues()
+    verifyVersion({ structure: 'Device Request', version: deviceRequest.version }, issues)
+    verifyAgeOverRequestLimit(deviceRequest, issues)
 
     const sessionTranscript = await SessionTranscript.forIsoMdocDcApi({ encryptionInfoBase64Url, origin }, ctx)
 
-    const readerAuthResults = await verifyDeviceRequestReaderAuth(
+    const readerAuthResult = await verifyDeviceRequestReaderAuth(
       {
         deviceRequest,
         sessionTranscript,
-        verificationCallback: options.verificationCallback,
         trustedCertificates: options.trustedReaderCertificates,
         disableCertificateChainValidation: options.disableReaderCertificateChainValidation,
         now: options.now,
       },
       ctx
     )
+
+    issues.issues.push(...readerAuthResult.issues)
 
     const docRequests = deviceRequest.docRequests.map(
       (docRequest, index): IsoMdocDcApiParsedDocRequest => ({
@@ -347,11 +377,12 @@ export class IsoMdocDcApi {
         namespaces: docRequest.itemsRequest.namespaces,
         hasReaderAuth: !!docRequest.readerAuth,
         readerCertificateChain: docRequest.readerAuth?.certificateChain,
-        ...readerAuthResults[index],
+        ...readerAuthResult.docRequests[index],
       })
     )
 
     return {
+      ...issues.result(),
       origin,
       deviceRequest,
       encryptionInfo,
@@ -488,37 +519,35 @@ export class IsoMdocDcApi {
 
   /**
    * Decrypt and verify an Annex C response (verifier side).
+   *
+   * @throws VerificationError with the issues when a check fails
    */
   public static async verifyResponse(
-    options: {
-      response: IsoMdocDcApiResponse | string
-      origin: string
-      encryptionInfo: string
-      recipientKey: CoseKey
-      deviceRequest?: DeviceRequest
-      deviceRequestMatchOptions?: DeviceRequestMatchOptions
-      trustedCertificates: Array<{ issuance: Array<Uint8Array>; status?: Array<Uint8Array> }>
-      disableCertificateChainValidation?: boolean
-      onCheck?: VerificationCallback
-      now?: Date
-      skewSeconds?: number
-      status?: StatusVerificationOptions
-    },
+    options: IsoMdocDcApiVerifyResponseOptions,
     ctx: Pick<MdocContext, 'crypto' | 'cose' | 'x509' | 'fetch' | 'fetchLimits'>
-  ): Promise<{
-    deviceResponse: DeviceResponse
-    verificationResult: DeviceResponseVerificationResult
-  }> {
+  ): Promise<IsoMdocDcApiVerifiedResponse> {
+    const result = await IsoMdocDcApi.safeVerifyResponse(options, ctx)
+    assertVerified(result.verificationResult)
+    return result
+  }
+
+  /**
+   * {@link IsoMdocDcApi.verifyResponse}, but returns a failed check as an issue of a `verificationResult` that is not
+   * `valid`. A response that can't be decrypted or decoded still throws.
+   */
+  public static async safeVerifyResponse(
+    options: IsoMdocDcApiVerifyResponseOptions,
+    ctx: Pick<MdocContext, 'crypto' | 'cose' | 'x509' | 'fetch' | 'fetchLimits'>
+  ): Promise<IsoMdocDcApiVerifiedResponse> {
     const { deviceResponse, sessionTranscript } = await IsoMdocDcApi.decryptResponse(options, ctx)
 
-    const verificationResult = await deviceResponse.verify(
+    const verificationResult = await deviceResponse.safeVerify(
       {
         deviceRequest: options.deviceRequest,
         deviceRequestMatchOptions: options.deviceRequestMatchOptions,
         sessionTranscript,
         trustedCertificates: options.trustedCertificates,
         disableCertificateChainValidation: options.disableCertificateChainValidation,
-        onCheck: options.onCheck,
         now: options.now,
         skewSeconds: options.skewSeconds,
         status: options.status,

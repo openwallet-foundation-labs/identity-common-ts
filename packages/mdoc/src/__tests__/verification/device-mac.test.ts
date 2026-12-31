@@ -107,7 +107,7 @@ describe('device MAC (18013-5 9.1.3.5)', async () => {
         { sessionTranscript, ephemeralReaderKey: otherReaderPrivateKey, trustedCertificates },
         mdocContext
       )
-    ).rejects.toThrow('Device MAC must be valid')
+    ).rejects.toThrow('The device MAC is invalid')
   })
 
   test.each([
@@ -384,6 +384,6 @@ describe('device MAC with `crypto.deviceMac`', async () => {
         },
         ctx
       )
-    ).rejects.toThrow('Device MAC must be valid')
+    ).rejects.toThrow('The device MAC is invalid')
   })
 })

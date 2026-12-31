@@ -4,7 +4,7 @@ import { StatusList, StatusListCwt, StatusListInfo, StatusListMediaTypes, Status
 import { X509Certificate } from '@peculiar/x509'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, expect, suite, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, suite, test } from 'vitest'
 import z from 'zod'
 import {
   CoseKey,
@@ -12,6 +12,7 @@ import {
   DeviceRequest,
   DeviceResponse,
   DocRequest,
+  Document,
   Holder,
   IdentifierList,
   IdentifierListCwt,
@@ -31,7 +32,6 @@ import {
   type StatusVerificationOptions,
   UnprotectedHeaders,
   //StatusListInfo,
-  type VerificationAssessment,
   VerificationError,
   Verifier,
 } from '../..'
@@ -583,13 +583,9 @@ suite('Verification', () => {
     const credential = await issueMdocWithStatus({ statusList: { idx, uri } })
 
     const verification = verifyIssuerSigned(credential)
-    await expect(verification).rejects.toThrow(
-      `Verifying the status list ${uri} failed: Could not fetch either a JWT or CWT as status list`
-    )
+    await expect(verification).rejects.toThrow(`Fetching the status list ${uri} failed: `)
     await expect(verification).rejects.toMatchObject({
-      assessment: {
-        issues: [{ code: 'fetch_failed', context: { type: 'statusList', url: uri, failure: 'request' } }],
-      },
+      issues: [{ code: 'fetch_failed', context: { type: 'statusList', url: uri, failure: 'request' } }],
     })
   })
 
@@ -604,7 +600,7 @@ suite('Verification', () => {
       `Verifying the status list ${uri} failed: Status for id '${idx}' is not Valid (0), but is instead '1'`
     )
     await expect(verification).rejects.toMatchObject({
-      assessment: { result: { type: 'statusListEntryNotValid', uri, idx, status: StatusType.Invalid } },
+      issues: [{ code: 'status_not_valid', context: { uri, idx, status: StatusType.Invalid } }],
     })
   })
 
@@ -617,7 +613,7 @@ suite('Verification', () => {
     const verification = verifyIssuerSigned(credential)
     await expect(verification).rejects.toThrow(`Status for id '${idx}' is not Valid (0), but is instead '2'`)
     await expect(verification).rejects.toMatchObject({
-      assessment: { result: { type: 'statusListEntryNotValid', uri, idx, status: StatusType.Suspended } },
+      issues: [{ code: 'status_not_valid', context: { uri, idx, status: StatusType.Suspended } }],
     })
   })
 
@@ -645,7 +641,7 @@ suite('Verification', () => {
     const verification = verifyIssuerSigned(credential)
     await expect(verification).rejects.toThrow(`Status for id '${idx}' is not Valid (0), but is instead '1'`)
     await expect(verification).rejects.toMatchObject({
-      assessment: { result: { type: 'statusListEntryNotValid', uri, idx, status: StatusType.Invalid } },
+      issues: [{ code: 'status_not_valid', context: { uri, idx, status: StatusType.Invalid } }],
     })
   })
 
@@ -726,7 +722,9 @@ suite('Verification', () => {
     const error = await verifyIssuerSigned(credential).catch((error) => error)
     expect(error).toBeInstanceOf(VerificationError)
     expect(error.message).toContain('is in the past')
-    expect(error.assessment.result).toBeUndefined()
+    expect(error.issues).toMatchObject([
+      { code: 'status_unverified', path: ['issuerAuth', 'mobileSecurityObject', 'status'] },
+    ])
   })
 
   const signIdentifierListCwt = async ({
@@ -802,15 +800,13 @@ suite('Verification', () => {
     await expect(
       verifyIssuerSigned(credential, { fetchLimits: { maxResponseBytesByType: { identifierList: 100 } } })
     ).rejects.toMatchObject({
-      assessment: {
-        issues: [
-          {
-            code: 'fetch_failed',
-            message: 'The response is larger than the maximum of 100 bytes',
-            context: { type: 'identifierList', url: uri, failure: 'too_large' },
-          },
-        ],
-      },
+      issues: [
+        {
+          code: 'fetch_failed',
+          message: `Fetching the identifier list ${uri} failed: The response is larger than the maximum of 100 bytes`,
+          context: { type: 'identifierList', url: uri, failure: 'too_large' },
+        },
+      ],
     })
     await expect(verifyIssuerSigned(credential)).resolves.toBeDefined()
   })
@@ -845,48 +841,38 @@ suite('Verification', () => {
       statusList: { idx: 3, uri: 'https://example.org/status-list/forged-mso' },
     })
     const { ctx, requestedUris } = recordingContext()
-    const verificationCallback = vi.fn()
 
-    await Holder.verifyIssuerSigned(
-      { issuerSigned: credential, trustedCertificates: validTrustedCertificates, verificationCallback },
+    const { issues } = await Holder.safeVerifyIssuerSigned(
+      { issuerSigned: credential, trustedCertificates: validTrustedCertificates },
       { ...ctx, cose: { ...ctx.cose, sign1: { ...ctx.cose.sign1, verify: async () => false } } }
     )
 
     expect(requestedUris).toEqual([])
-    expect(verificationCallback).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'FAILED', check: 'Issuer auth signature is invalid' })
-    )
+    expect(issues).toMatchObject([{ code: 'invalid_signature', path: ['issuerAuth', 'signature'] }])
   })
 
   // Token Status List § 8.3: the Referenced Token is validated before its status is evaluated, and an
-  // invalid one is rejected without it, also by a verification callback that does not throw.
+  // invalid one is rejected without it.
   test.each([
-    ['expired', { signed, validFrom, validUntil: new Date('2024-10-24T14:55:18Z') }],
-    ['not yet valid', { signed, validFrom: new Date(Date.now() + 86_400_000), validUntil }],
-  ])('Verify mdoc with a status list that is %s does not fetch the list', async (_, validityInfo) => {
+    ['expired', 'expired', { signed, validFrom, validUntil: new Date('2024-10-24T14:55:18Z') }],
+    ['not yet valid', 'not_yet_valid', { signed, validFrom: new Date(Date.now() + 86_400_000), validUntil }],
+  ])('Verify mdoc with a status list that is %s does not fetch the list', async (_, code, validityInfo) => {
     const credential = await issueMdocWithStatus(
       { statusList: { idx: 3, uri: 'https://example.org/status-list/outside-validity-period' } },
       validityInfo
     )
     const { ctx, requestedUris } = recordingContext()
-    const checks: VerificationAssessment[] = []
 
     await expect(
       Holder.verifyIssuerSigned({ issuerSigned: credential, trustedCertificates: validTrustedCertificates }, ctx)
     ).rejects.toThrow('The MSO must be valid at the time of verification')
-    await Holder.verifyIssuerSigned(
-      {
-        issuerSigned: credential,
-        trustedCertificates: validTrustedCertificates,
-        verificationCallback: (check) => checks.push(check),
-      },
+    const { issues } = await Holder.safeVerifyIssuerSigned(
+      { issuerSigned: credential, trustedCertificates: validTrustedCertificates },
       ctx
     )
 
     expect(requestedUris).toEqual([])
-    expect(checks.filter((check) => check.status !== 'PASSED')).toEqual([
-      expect.objectContaining({ status: 'FAILED', check: 'The MSO must be valid at the time of verification' }),
-    ])
+    expect(issues).toMatchObject([{ code }])
   })
 
   test('Verify mdoc with a status list within its validity period fetches the list', async () => {
@@ -896,7 +882,7 @@ suite('Verification', () => {
 
     await expect(
       Holder.verifyIssuerSigned({ issuerSigned: credential, trustedCertificates: validTrustedCertificates }, ctx)
-    ).rejects.toThrow(`Verifying the status list ${uri} failed`)
+    ).rejects.toThrow(`the status list ${uri} failed`)
     expect(requestedUris).toEqual([uri])
   })
 
@@ -935,18 +921,65 @@ suite('Verification', () => {
     expect(requestedUris).toEqual([])
   })
 
+  // Token Status List § 8.3, for the checks of the document that are not part of its issuer signed data
+  test('Verify a device response only fetches the status list of a document that passed its other checks', async () => {
+    const uri = 'https://example.org/status-list/other-doc-type'
+    const issuerSigned = await issueMdocWithStatus({ statusList: { idx: 3, uri } })
+    const sessionTranscript = await SessionTranscript.forOid4Vp(
+      { clientId: 'my-client-id', responseUri: 'my-response-uri.com', nonce: 'my-random-nonce' },
+      mdocContext
+    )
+    const { documents: [document] = [] } = await Holder.createDeviceResponseForDeviceRequest(
+      {
+        deviceRequest: DeviceRequest.create({
+          docRequests: [
+            DocRequest.create({
+              itemsRequest: ItemsRequest.create({
+                docType: 'org.iso.18013.5.1',
+                namespaces: { 'org.iso.18013.5.1.mDL': { first_name: true } },
+              }),
+            }),
+          ],
+        }),
+        sessionTranscript,
+        documents: [
+          {
+            issuerSigned,
+            docRequestIndex: 0,
+            signature: { signingKey: CoseKey.fromJwk(DEVICE_JWK_PRIVATE), algorithm: SignatureAlgorithm.ES256 },
+          },
+        ],
+      },
+      mdocContext
+    )
+    const verify = async (documents: Array<Document>) => {
+      const { ctx, requestedUris } = recordingContext()
+      const deviceResponse = DeviceResponse.createSimple({ documents })
+      const { valid } = await Verifier.safeVerifyDeviceResponse(
+        { deviceResponse, sessionTranscript, trustedCertificates: validTrustedCertificates },
+        ctx
+      )
+      expect(valid).toBe(false)
+      return requestedUris
+    }
+    const invalid = Document.create({
+      docType: 'org.example.other',
+      issuerSigned: document.issuerSigned,
+      deviceSigned: document.deviceSigned,
+    })
+
+    expect(await verify([invalid])).toEqual([])
+    expect(await verify([invalid, document])).toEqual([uri])
+  })
+
   // Disabling certificate chain validation also applies to the signer of a revocation list, but the
   // revocation status itself is still checked.
-  const verifyWithoutChainValidation = (
-    credential: IssuerSigned,
-    verificationCallback?: (check: VerificationAssessment) => void
-  ) =>
+  const verifyWithoutChainValidation = (credential: IssuerSigned) =>
     Holder.verifyIssuerSigned(
       {
         issuerSigned: credential,
         trustedCertificates: [],
         disableCertificateChainValidation: true,
-        verificationCallback,
       },
       mdocContext
     )
@@ -957,13 +990,10 @@ suite('Verification', () => {
     // Not mocked, so a request to it fails
     const uri = 'https://example.org/status-list/not-fetched'
     const credential = await issueMdocWithStatus({ statusList: { idx: 3, uri } })
-    const checks: VerificationAssessment[] = []
 
-    const { statusList } = await verifyWithoutChainValidation(credential, (check) => checks.push(check))
+    const { statusList, issues } = await verifyWithoutChainValidation(credential)
     expect(statusList).toBeUndefined()
-    expect(checks.filter((check) => check.status !== 'PASSED')).toEqual([
-      expect.objectContaining({ status: 'WARNING', check: 'Status information must be valid' }),
-    ])
+    expect(issues).toMatchObject([{ severity: 'warning', code: 'status_not_checked' }])
   })
 
   // How a verifier that establishes the trust in the issuer itself checks the status
@@ -1011,11 +1041,9 @@ suite('Verification', () => {
     const credential = await issueMdocWithStatus({ identifierList: { id, uri } })
 
     const verification = verifyIssuerSigned(credential)
-    await expect(verification).rejects.toThrow('Could not fetch the identifier list')
+    await expect(verification).rejects.toThrow(`Fetching the identifier list ${uri} failed: `)
     await expect(verification).rejects.toMatchObject({
-      assessment: {
-        issues: [{ code: 'fetch_failed', context: { type: 'identifierList', url: uri, failure: 'request' } }],
-      },
+      issues: [{ code: 'fetch_failed', context: { type: 'identifierList', url: uri, failure: 'request' } }],
     })
   })
 
@@ -1028,7 +1056,7 @@ suite('Verification', () => {
     const verification = verifyIssuerSigned(credential)
     await expect(verification).rejects.toThrow(`Identifier abcd found in the revoked identifier list at '${uri}'`)
     await expect(verification).rejects.toMatchObject({
-      assessment: { result: { type: 'identifierListEntryRevoked', uri, id } },
+      issues: [{ code: 'identifier_revoked', context: { uri, id } }],
     })
   })
 
@@ -1073,16 +1101,13 @@ suite('Verification', () => {
     const credential = await issueMdocWithStatus({ identifierList: { id, uri } })
 
     await expect(verifyIssuerSigned(credential)).rejects.toMatchObject({
-      assessment: {
-        issues: [
-          {
-            code: 'fetch_failed',
-            message:
-              "The response was served as 'application/statuslist+cwt', expected 'application/identifierlist+cwt'",
-            context: { type: 'identifierList', url: uri, failure: 'content_type' },
-          },
-        ],
-      },
+      issues: [
+        {
+          code: 'fetch_failed',
+          message: `Fetching the identifier list ${uri} failed: The response was served as 'application/statuslist+cwt', expected 'application/identifierlist+cwt'`,
+          context: { type: 'identifierList', url: uri, failure: 'content_type' },
+        },
+      ],
     })
   })
 

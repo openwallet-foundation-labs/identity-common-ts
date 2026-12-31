@@ -1,4 +1,4 @@
-import { assert, describe, expect, expectTypeOf, test } from 'vitest'
+import { assert, describe, expect, expectTypeOf, test, vi } from 'vitest'
 import { z } from 'zod'
 import {
   CoseKey,
@@ -18,7 +18,6 @@ import {
   KeyAuthorizations,
   SessionTranscript,
   SignatureAlgorithm,
-  type VerificationAssessment,
   VerificationError,
   Verifier,
 } from '../..'
@@ -711,7 +710,7 @@ describe('matchDeviceRequest', () => {
       expect(match).toMatchObject({ success: true, useCasesSource: 'allDocRequests' })
     })
 
-    test('verify reports a single check for the alternatives', async () => {
+    test('verify reports a single issue for the alternatives', async () => {
       const deviceRequest = alternativesRequest()
       const deviceResponse = await createDeviceResponse({
         deviceRequest,
@@ -719,32 +718,24 @@ describe('matchDeviceRequest', () => {
       })
 
       const verify = async (disclosedResponse: DeviceResponse) => {
-        const checks: Array<VerificationAssessment> = []
-        await disclosedResponse.verify(
+        const { issues } = await disclosedResponse.safeVerify(
           {
             deviceRequest,
             deviceRequestMatchOptions: { treatAmbiguousMultipleDocRequestsAsAlternatives: true },
             sessionTranscript,
             trustedCertificates: [],
             disableCertificateChainValidation: true,
-            onCheck: (check) => checks.push(check),
           },
           mdocContext
         )
-        return checks.filter((check) => check.check.startsWith('Device response must satisfy'))
+        return issues.filter((issue) => issue.code === 'unsatisfied_device_request')
       }
 
-      expect(await verify(deviceResponse)).toMatchObject([
-        {
-          status: 'PASSED',
-          check: `Device response must satisfy at least one of the alternative doc requests 0 for docType '${mdlDocType}', 1 for docType '${photoIdDocType}'`,
-        },
-      ])
+      expect(await verify(deviceResponse)).toStrictEqual([])
 
       expect(await verify(DeviceResponse.createSimple({ documents: [] }))).toMatchObject([
         {
-          status: 'FAILED',
-          reason: `Doc request 0: Device response does not contain a document with docType '${mdlDocType}'. Doc request 1: Device response does not contain a document with docType '${photoIdDocType}'`,
+          message: `None of the alternative doc requests is satisfied. Doc request 0: Device response does not contain a document with docType '${mdlDocType}'. Doc request 1: Device response does not contain a document with docType '${photoIdDocType}'`,
         },
       ])
     })
@@ -769,7 +760,7 @@ describe('matchDeviceRequest', () => {
 describe('DeviceResponse.verify with a device request', () => {
   const trustedCertificates: Array<{ issuance: Uint8Array[] }> = []
 
-  test('an unsatisfied doc request is a FAILED check', async () => {
+  test('an unsatisfied doc request is an error', async () => {
     const disclosedRequest = createDeviceRequest([{ namespaces: { [mdlNamespace]: { family_name: true } } }])
     const deviceRequest = createDeviceRequest([
       { namespaces: { [mdlNamespace]: { family_name: true, birth_date: true } } },
@@ -780,23 +771,20 @@ describe('DeviceResponse.verify with a device request', () => {
       issuerSigned: [await createIssuerSigned()],
     })
 
-    const checks: Array<VerificationAssessment> = []
-    const { deviceRequestMatch } = await deviceResponse.verify(
+    const { deviceRequestMatch, issues } = await deviceResponse.safeVerify(
       {
         deviceRequest,
         sessionTranscript,
         trustedCertificates,
         disableCertificateChainValidation: true,
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
 
-    const check = checks.find((c) => c.check.startsWith('Device response must satisfy doc request 0'))
-    expect(check?.status).toBe('FAILED')
-    expect(check?.reason).toContain('birth_date')
+    const issue = issues.find((issue) => issue.code === 'unsatisfied_device_request')
+    expect(issue).toMatchObject({ severity: 'error', context: { docRequestIndex: 0, match: deviceRequestMatch } })
+    expect(issue?.message).toContain('birth_date')
 
-    // A collecting callback does not throw, so the match is returned instead.
     expect(deviceRequestMatch?.success).toBe(false)
     expect(deviceRequestMatch?.docRequests[0].failedDocuments[0].claims.failedClaims[0]).toMatchObject({
       elementIdentifier: 'birth_date',
@@ -804,7 +792,7 @@ describe('DeviceResponse.verify with a device request', () => {
     })
   })
 
-  test('over-disclosure is a WARNING, not a failure', async () => {
+  test('over-disclosure is a warning, not a failure', async () => {
     const disclosedRequest = createDeviceRequest([
       { namespaces: { [mdlNamespace]: { family_name: true, birth_date: true } } },
     ])
@@ -815,26 +803,24 @@ describe('DeviceResponse.verify with a device request', () => {
       issuerSigned: [await createIssuerSigned()],
     })
 
-    const checks: Array<VerificationAssessment> = []
-    await deviceResponse.verify(
+    const { issues } = await deviceResponse.safeVerify(
       {
         deviceRequest,
         sessionTranscript,
         trustedCertificates,
         disableCertificateChainValidation: true,
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
 
-    expect(checks.find((c) => c.check.startsWith('Device response must satisfy doc request 0'))?.status).toBe('PASSED')
+    expect(issues.find((issue) => issue.code === 'unsatisfied_device_request')).toBeUndefined()
 
-    const warning = checks.find((c) => c.check.includes('must not disclose elements that were not requested'))
-    expect(warning?.status).toBe('WARNING')
-    expect(warning?.reason).toContain('birth_date')
+    const warning = issues.find((issue) => issue.code === 'unrequested_elements')
+    expect(warning?.severity).toBe('warning')
+    expect(warning?.message).toContain('birth_date')
   })
 
-  test('over-disclosure is a WARNING also for a document that misses a requested element', async () => {
+  test('over-disclosure is a warning also for a document that misses a requested element', async () => {
     const photoIdDocType = 'org.iso.23220.photoid.1'
     const disclosedRequest = createDeviceRequest([
       { namespaces: { [mdlNamespace]: { family_name: true, birth_date: true } } },
@@ -849,34 +835,33 @@ describe('DeviceResponse.verify with a device request', () => {
       issuerSigned: [await createIssuerSigned(), await createIssuerSigned({ docType: photoIdDocType })],
     })
 
-    const checks: Array<VerificationAssessment> = []
-    await deviceResponse.verify(
+    const { issues } = await deviceResponse.safeVerify(
       {
         deviceRequest,
         sessionTranscript,
         trustedCertificates,
         disableCertificateChainValidation: true,
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
 
-    expect(checks.find((c) => c.check.startsWith('Device response must satisfy doc request 0'))?.status).toBe('FAILED')
+    expect(issues.find((issue) => issue.code === 'unsatisfied_device_request')).toBeDefined()
 
     // The document of another docType does not answer the doc request, so it is reported as an
     // unrequested document rather than as over-disclosing for it.
-    const warnings = checks.filter((c) => c.check.includes('must not disclose elements that were not requested'))
+    const warnings = issues.filter((issue) => issue.code === 'unrequested_elements')
     expect(warnings).toStrictEqual([
       {
-        status: 'WARNING',
-        check: 'Document 0 must not disclose elements that were not requested',
-        category: 'DOCUMENT_FORMAT',
-        reason: `Document 0 disclosed 'birth_date' in namespace '${mdlNamespace}', which doc request 0 did not ask for`,
+        severity: 'warning',
+        code: 'unrequested_elements',
+        path: ['documents', 0],
+        context: { elements: [expect.objectContaining({ elementIdentifier: 'birth_date' })] },
+        message: `Document 0 disclosed 'birth_date' in namespace '${mdlNamespace}', which doc request 0 did not ask for`,
       },
     ])
-    expect(
-      checks.find((c) => c.check === 'Device response must not contain documents that were not requested')?.reason
-    ).toContain(`document 1 with docType '${photoIdDocType}'`)
+    const unrequested = issues.find((issue) => issue.code === 'unrequested_documents')
+    expect(unrequested).toMatchObject({ severity: 'warning', context: { documentIndexes: [1] } })
+    expect(unrequested?.message).toContain(`document 1 with docType '${photoIdDocType}'`)
   })
 
   test('over-disclosure is judged against every doc request of the docType of a document', async () => {
@@ -894,14 +879,12 @@ describe('DeviceResponse.verify with a device request', () => {
       issuerSigned: [await createIssuerSigned(), await createIssuerSigned()],
     })
 
-    const checks: Array<VerificationAssessment> = []
-    const { deviceRequestMatch } = await deviceResponse.verify(
+    const { deviceRequestMatch, issues } = await deviceResponse.safeVerify(
       {
         deviceRequest,
         sessionTranscript,
         trustedCertificates,
         disableCertificateChainValidation: true,
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
@@ -910,13 +893,14 @@ describe('DeviceResponse.verify with a device request', () => {
 
     // Each document answers one of the doc requests, so what the other one asks for is not
     // over-disclosure. Only given_name, which neither asks for, is — reported once.
-    const warnings = checks.filter((c) => c.check.includes('must not disclose elements that were not requested'))
+    const warnings = issues.filter((issue) => issue.code === 'unrequested_elements')
     expect(warnings).toStrictEqual([
       {
-        status: 'WARNING',
-        check: 'Document 0 must not disclose elements that were not requested',
-        category: 'DOCUMENT_FORMAT',
-        reason: `Document 0 disclosed 'given_name' in namespace '${mdlNamespace}', which doc requests 0, 1 did not ask for`,
+        severity: 'warning',
+        code: 'unrequested_elements',
+        path: ['documents', 0],
+        context: { elements: [expect.objectContaining({ elementIdentifier: 'given_name' })] },
+        message: `Document 0 disclosed 'given_name' in namespace '${mdlNamespace}', which doc requests 0, 1 did not ask for`,
       },
     ])
   })
@@ -925,24 +909,23 @@ describe('DeviceResponse.verify with a device request', () => {
     const deviceRequest = createDeviceRequest([{ namespaces: { [mdlNamespace]: { family_name: true } } }])
     const deviceResponse = await createDeviceResponse({ deviceRequest, issuerSigned: [await createIssuerSigned()] })
 
-    const checks: Array<VerificationAssessment> = []
+    const verify = vi.fn(mdocContext.cose.sign1.verify)
     await expect(
-      deviceResponse.verify(
+      deviceResponse.safeVerify(
         {
           deviceRequest,
           deviceRequestMatchOptions: { docRequests: [{ docRequestIndex: 1 }] },
           sessionTranscript,
           trustedCertificates,
           disableCertificateChainValidation: true,
-          onCheck: (check) => checks.push(check),
         },
-        mdocContext
+        { ...mdocContext, cose: { ...mdocContext.cose, sign1: { ...mdocContext.cose.sign1, verify } } }
       )
     ).rejects.toThrow(InvalidDeviceRequestMatchOptionsError)
-    expect(checks).toStrictEqual([])
+    expect(verify).not.toHaveBeenCalled()
   })
 
-  test('the default verification callback throws a VerificationError carrying the match', async () => {
+  test('verify throws a VerificationError carrying the match', async () => {
     const disclosedRequest = createDeviceRequest([{ namespaces: { [mdlNamespace]: { family_name: true } } }])
     const deviceRequest = createDeviceRequest([
       { namespaces: { [mdlNamespace]: { family_name: true, birth_date: true } } },
@@ -953,8 +936,6 @@ describe('DeviceResponse.verify with a device request', () => {
       issuerSigned: [await createIssuerSigned()],
     })
 
-    // The other tests collect the checks, so this one has to actually pass issuer auth to reach
-    // the doc request check that the default callback throws on.
     const error = await deviceResponse
       .verify(
         {
@@ -970,14 +951,12 @@ describe('DeviceResponse.verify with a device request', () => {
       )
 
     expect(error).toBeInstanceOf(VerificationError)
-    const { assessment } = error as VerificationError
-    expect(assessment.status).toBe('FAILED')
-    expect(assessment.check).toContain('doc request 0')
+    expect((error as VerificationError).issues).toHaveLength(1)
 
-    // The structured match survives the throw, so a caller that does not collect the checks itself
-    // can still see which claim failed and why.
-    expect(assessment.result?.type).toBe('deviceRequestMatch')
-    const match = assessment.result?.type === 'deviceRequestMatch' ? assessment.result.match : undefined
+    // The match survives the throw, so a caller can still see which claim failed and why.
+    const { match, docRequestIndex } =
+      (error as VerificationError).findIssue('unsatisfied_device_request')?.context ?? {}
+    expect(docRequestIndex).toBe(0)
     expect(match?.success).toBe(false)
     expect(match?.docRequests[0].failedDocuments[0].claims.failedClaims).toEqual([
       expect.objectContaining({ elementIdentifier: 'birth_date', failure: 'notDisclosed' }),

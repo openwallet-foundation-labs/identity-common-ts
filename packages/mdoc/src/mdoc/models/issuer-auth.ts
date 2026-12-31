@@ -1,22 +1,21 @@
+import { cborDecode, DataItem, Sign1, type Sign1EncodedStructure, type Sign1Options, zUint8Array } from '@owf/cose'
 import {
-  cborDecode,
-  DataItem,
-  Sign1,
-  type Sign1EncodedStructure,
-  type Sign1Options,
-  verifyX5t,
-  zUint8Array,
-} from '@owf/cose'
-import { compareBytes, IdentityError } from '@owf/identity-common'
+  compareBytes,
+  errorMessageValue,
+  IdentityError,
+  type ValidationIssue,
+  type ValidationIssueContexts,
+} from '@owf/identity-common'
 import z from 'zod'
 import type { MdocContext } from '../../context.js'
-import {
-  defaultVerificationCallback,
-  onCategoryCheck,
-  type VerificationAssessmentResult,
-  type VerificationCallback,
-} from '../check-callback.js'
 import { IdentifierFoundInRevokedListError, MdlParseError, StatusListEntryNotValidError } from '../errors.js'
+import {
+  assertVerified,
+  errorReason,
+  MdocVerificationIssues,
+  type MdocVerificationResult,
+  validateX5t,
+} from '../verification-result.js'
 import { MobileSecurityObject, type MobileSecurityObjectEncodedStructure } from './mobile-security-object.js'
 import {
   type StatusVerificationOptions,
@@ -31,10 +30,18 @@ export type IssuerAuthOptions = Omit<Sign1Options, 'payload'> & {
   payload?: Sign1Options['payload'] | MobileSecurityObject
 }
 
-export type IssuerAuthVerificationResult = {
+export type IssuerAuthVerifyOptions = {
+  now?: Date
+  trustedCertificates?: Array<{ issuance: Uint8Array[]; status?: Uint8Array[] }>
+  disableCertificateChainValidation?: boolean
+  skewSeconds?: number
+  status?: StatusVerificationOptions
+}
+
+export type IssuerAuthVerificationResult = MdocVerificationResult & {
   /**
    * The certificate chain of the document signer up to a trusted certificate. Undefined when
-   * certificate chain validation is disabled, or when it failed and the verification callback did not throw.
+   * certificate chain validation is disabled, or when it failed.
    */
   trustedIssuanceChain?: Uint8Array[]
   statusList?: VerifiedStatusList
@@ -122,7 +129,7 @@ export class IssuerAuth extends Sign1 {
       disableCertificateChainValidation?: boolean
     },
     ctx: Pick<MdocContext, 'fetch' | 'fetchLimits' | 'x509' | 'cose' | 'crypto'>
-  ): Promise<Omit<IssuerAuthVerificationResult, 'trustedIssuanceChain'>> {
+  ): Promise<Pick<IssuerAuthVerificationResult, 'statusList' | 'identifierList'>> {
     const status = this.mobileSecurityObject.status
     if (!status || (!status.statusList && !status.identifierList)) return {}
 
@@ -162,62 +169,85 @@ export class IssuerAuth extends Sign1 {
   }
 
   /**
-   * The revocation of the mdoc as data, when `error` reports one, so that a caller can tell it from
-   * a revocation list that could not be verified without parsing the message.
+   * Add the issue for an error of `verifyStatus`: that the mdoc is revoked, or that its status list or identifier list
+   * could not be fetched or verified, which says nothing about the mdoc (Token Status List § 8.3).
    */
-  private revocationResult(error: unknown): VerificationAssessmentResult | undefined {
+  private addStatusIssue(error: unknown, issues: MdocVerificationIssues) {
+    const { statusList, identifierList } = this.mobileSecurityObject.status ?? {}
+    const path = ['mobileSecurityObject', 'status']
+    const lists = [
+      statusList && `status list ${errorMessageValue(statusList.uri)}`,
+      identifierList && `identifier list ${errorMessageValue(identifierList.uri)}`,
+    ]
+      .filter(Boolean)
+      .join(' and ')
+    const message = `Verifying the ${lists} failed: ${errorReason(error)}`
+
     if (error instanceof StatusListEntryNotValidError) {
       const { uri, idx, status } = error
-      return { type: 'statusListEntryNotValid', uri, idx, status }
+      issues.add({ code: 'status_not_valid', path: [...path, 'statusList'], message, context: { uri, idx, status } })
+      return
     }
 
-    const identifierList = this.mobileSecurityObject.status?.identifierList
     if (error instanceof IdentifierFoundInRevokedListError && identifierList) {
-      return { type: 'identifierListEntryRevoked', uri: identifierList.uri, id: identifierList.id }
+      const { uri, id } = identifierList
+      issues.add({ code: 'identifier_revoked', path: [...path, 'identifierList'], message, context: { uri, id } })
+      return
     }
 
-    return undefined
+    const errorIssues: Array<ValidationIssue> = error instanceof IdentityError ? error.issues : []
+    const fetchFailed = errorIssues.find((issue) => issue.code === 'fetch_failed')
+    if (fetchFailed) {
+      const context = fetchFailed.context as ValidationIssueContexts['fetch_failed']
+      issues.add({
+        code: 'fetch_failed',
+        path: [...path, context.type],
+        message: `Fetching the ${lists} failed: ${errorMessageValue(fetchFailed.message, 1000)}`,
+        context,
+      })
+      return
+    }
+
+    issues.add({ code: 'status_unverified', path, message, context: { issues: errorIssues } })
   }
 
+  /**
+   * Verify the signature, the certificate chain, the validity and the status of the mobile security object.
+   *
+   * @throws VerificationError with the issues when a check fails
+   */
   public async verify(
-    options: {
-      verificationCallback?: VerificationCallback
-      now?: Date
-      trustedCertificates?: Array<{ issuance: Uint8Array[]; status?: Uint8Array[] }>
-      disableCertificateChainValidation?: boolean
-      skewSeconds?: number
-      status?: StatusVerificationOptions
-    },
+    options: IssuerAuthVerifyOptions,
     ctx: Pick<MdocContext, 'x509' | 'cose' | 'fetch' | 'fetchLimits' | 'crypto'>
   ): Promise<IssuerAuthVerificationResult> {
-    const verificationCallback = options.verificationCallback ?? defaultVerificationCallback
+    return assertVerified(await this.safeVerify(options, ctx))
+  }
+
+  /** {@link IssuerAuth.verify}, but returns a failed check as an issue of a result that is not `valid` */
+  public async safeVerify(
+    options: IssuerAuthVerifyOptions,
+    ctx: Pick<MdocContext, 'x509' | 'cose' | 'fetch' | 'fetchLimits' | 'crypto'>
+  ): Promise<IssuerAuthVerificationResult> {
     const now = options.now ?? new Date()
     const disableCertificateChainValidation = options.disableCertificateChainValidation ?? false
     const disableStatusValidation = options.status?.disableValidation ?? false
     const trustedCertificates = options.trustedCertificates ?? []
     const skewSeconds = options.skewSeconds ?? 30
 
-    const onIssuerAuthCheck = onCategoryCheck(verificationCallback, 'ISSUER_AUTH')
-    let hasFailedCheck = false
-    const onCheck: typeof onIssuerAuthCheck = (item) => {
-      if (item.status === 'FAILED') hasFailedCheck = true
-      onIssuerAuthCheck(item)
-    }
+    const issues = new MdocVerificationIssues()
 
-    onCheck({
-      status: this.getIssuingCountry(ctx) ? 'PASSED' : 'FAILED',
-      check: "Country name (C) must be present in the issuer certificate's subject distinguished name",
-    })
+    if (!this.getIssuingCountry(ctx)) {
+      issues.add({
+        code: 'missing_value',
+        path: ['certificateChain'],
+        message: "Country name (C) must be present in the issuer certificate's subject distinguished name",
+        context: { expected: 'countryName' },
+      })
+    }
 
     // ISO/IEC 18013-5 (second edition) § 12.3.4: an x5t, if present, shall use SHA-256. The x5chain
     // stays in the unprotected header without one, as the first edition requires.
-    const x5tCheck = 'The x5t in the protected header, if present, must be SHA-256 and match the issuer certificate'
-    try {
-      await verifyX5t(this, this.certificate, ctx.crypto)
-      onCheck({ status: 'PASSED', check: x5tCheck })
-    } catch (err) {
-      onCheck({ status: 'FAILED', check: x5tCheck, reason: err instanceof Error ? err.message : 'Unknown error' })
-    }
+    issues.issues.push(...(await validateX5t(this, ctx)))
 
     let trustedStatusCertificates: Uint8Array[] | undefined
     let trustedIssuanceChain: Uint8Array[] | undefined
@@ -240,27 +270,24 @@ export class IssuerAuth extends Sign1 {
           ? trustedCertificates.find((tc) => tc.issuance.some((cert) => compareBytes(cert, chain[chain.length - 1])))
               ?.status
           : undefined
-
-        onCheck({
-          status: 'PASSED',
-          check: 'Issuer certificate must be valid',
-        })
-      } catch (err) {
-        onCheck({
-          status: 'FAILED',
-          check: 'Issuer certificate must be valid',
-          reason: err instanceof Error ? err.message : 'Unknown error',
+      } catch (error) {
+        issues.add({
+          code: 'untrusted_signer',
+          path: ['certificateChain'],
+          message: `The issuer certificate is not trusted: ${errorReason(error)}`,
         })
       }
     }
 
-    const publicKey = await ctx.x509.getPublicKey({ certificate: this.certificate, algorithm: this.algorithm })
-    const isSignatureValid = await this.verifySignature({ key: publicKey }, ctx.cose.sign1)
-
-    onCheck({
-      status: isSignatureValid ? 'PASSED' : 'FAILED',
-      check: 'Issuer auth signature is invalid',
-    })
+    let signatureMessage = 'The issuer auth signature is invalid'
+    let isSignatureValid = false
+    try {
+      const publicKey = await ctx.x509.getPublicKey({ certificate: this.certificate, algorithm: this.algorithm })
+      isSignatureValid = await this.verifySignature({ key: publicKey }, ctx.cose.sign1)
+    } catch (error) {
+      signatureMessage = `Unable to verify the issuer auth signature: ${errorReason(error)}`
+    }
+    if (!isSignatureValid) issues.add({ code: 'invalid_signature', path: ['signature'], message: signatureMessage })
 
     const { validityInfo } = this.mobileSecurityObject
 
@@ -268,46 +295,52 @@ export class IssuerAuth extends Sign1 {
       certificate: this.certificate,
     })
 
-    onCheck({
-      status: validityInfo.isSignedBetweenDates(notBefore, notAfter, skewSeconds) ? 'PASSED' : 'FAILED',
-      check: 'The MSO signed date must be within the validity period of the certificate',
-      reason: `The MSO signed date (${validityInfo.signed.toUTCString()}) must be within the validity period of the certificate (${notBefore.toUTCString()} to ${notAfter.toUTCString()})`,
-    })
+    const validityPath = ['mobileSecurityObject', 'validityInfo']
+    const { signed, validFrom, validUntil } = validityInfo
 
-    onCheck({
-      status:
-        validityInfo.isValidFromBeforeNow(now, skewSeconds) && validityInfo.isValidUntilAfterNow(now, skewSeconds)
-          ? 'PASSED'
-          : 'FAILED',
-      check: 'The MSO must be valid at the time of verification',
-      reason: `The MSO must be valid at the time of verification (${now.toUTCString()}); its validity period is ${validityInfo.validFrom.toUTCString()} to ${validityInfo.validUntil.toUTCString()} (allowed clock skew ${skewSeconds}s)`,
-    })
-
-    if (!disableCertificateChainValidation) {
-      onCheck({
-        status: trustedIssuanceChain ? 'PASSED' : 'FAILED',
-        check:
-          'Unable to determine a trusted issuance chain for the provided trusted certificates and the signer of the issuer auth',
-        reason:
-          'Unable to determine a trusted issuance chain for the provided trusted certificates and the signer of the issuer auth',
+    if (!validityInfo.isSignedBetweenDates(notBefore, notAfter, skewSeconds)) {
+      issues.add({
+        code: 'signed_outside_certificate_validity',
+        path: [...validityPath, 'signed'],
+        message: `The MSO signed date (${signed.toUTCString()}) must be within the validity period of the certificate (${notBefore.toUTCString()} to ${notAfter.toUTCString()})`,
+        context: { signed, notBefore, notAfter },
       })
     }
 
-    let statusResult: Omit<IssuerAuthVerificationResult, 'trustedIssuanceChain'> = {}
+    const validityMessage = `The MSO must be valid at the time of verification (${now.toUTCString()}); its validity period is ${validFrom.toUTCString()} to ${validUntil.toUTCString()} (allowed clock skew ${skewSeconds}s)`
+    if (!validityInfo.isValidFromBeforeNow(now, skewSeconds)) {
+      issues.add({
+        code: 'not_yet_valid',
+        path: [...validityPath, 'validFrom'],
+        message: validityMessage,
+        context: { validFrom },
+      })
+    }
+    if (!validityInfo.isValidUntilAfterNow(now, skewSeconds)) {
+      issues.add({
+        code: 'expired',
+        path: [...validityPath, 'validUntil'],
+        message: validityMessage,
+        context: { expiredAt: validUntil },
+      })
+    }
+
+    let statusResult: Pick<IssuerAuthVerificationResult, 'statusList' | 'identifierList'> = {}
     // Token Status List § 8.3: the status of a Referenced Token is only evaluated once the token itself
     // is valid, so the revocation lists are not fetched for an MSO that failed a check above, such as
-    // an expired one, also when the verification callback does not throw. As their URIs come from the
-    // MSO, this also keeps a forged MSO from making the verifier request a URI of its choosing.
+    // an expired one. As their URIs come from the MSO, this also keeps a forged MSO from making the
+    // verifier request a URI of its choosing.
     // Without chain validation, the signature only shows that the MSO is signed with the key of its own
     // certificate, so the status is left to `verifyStatus` once the caller trusts the issuer.
-    if (!disableStatusValidation && !hasFailedCheck && disableCertificateChainValidation) {
-      onCheck({
-        status: 'WARNING',
-        check: 'Status information must be valid',
-        reason:
+    if (!disableStatusValidation && issues.result().valid && disableCertificateChainValidation) {
+      issues.add({
+        severity: 'warning',
+        code: 'status_not_checked',
+        path: ['mobileSecurityObject', 'status'],
+        message:
           'The status is not checked without certificate chain validation. Call IssuerAuth.verifyStatus once the issuer is trusted.',
       })
-    } else if (!disableStatusValidation && !hasFailedCheck) {
+    } else if (!disableStatusValidation && issues.result().valid) {
       try {
         statusResult = await this.verifyStatus(
           {
@@ -319,26 +352,11 @@ export class IssuerAuth extends Sign1 {
           },
           ctx
         )
-      } catch (err) {
-        // The default callback throws the reason without the check, so the reason names the lists.
-        const { statusList: statusListInfo, identifierList: identifierListInfo } =
-          this.mobileSecurityObject.status ?? {}
-        const lists = [
-          statusListInfo && `status list ${statusListInfo.uri}`,
-          identifierListInfo && `identifier list ${identifierListInfo.uri}`,
-        ]
-          .filter(Boolean)
-          .join(' and ')
-        onCheck({
-          status: 'FAILED',
-          check: 'Status information must be valid',
-          reason: `Verifying the ${lists} failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
-          result: this.revocationResult(err),
-          issues: err instanceof IdentityError ? err.issues : undefined,
-        })
+      } catch (error) {
+        this.addStatusIssue(error, issues)
       }
     }
 
-    return { trustedIssuanceChain, ...statusResult }
+    return { ...issues.result(), trustedIssuanceChain, ...statusResult }
   }
 }

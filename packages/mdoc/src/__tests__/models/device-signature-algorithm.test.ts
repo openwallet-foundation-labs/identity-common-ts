@@ -165,18 +165,18 @@ suite('device signature algorithm', () => {
       }),
     })
     const verify = vi.fn(mdocContext.cose.sign1.verify)
-    const verificationCallback = vi.fn()
 
-    await deviceAuth.verify(
-      { document, sessionTranscript, verificationCallback },
+    const { valid, issues } = await deviceAuth.safeVerify(
+      { document, sessionTranscript },
       { ...mdocContext, cose: { ...mdocContext.cose, sign1: { ...mdocContext.cose.sign1, verify } } }
     )
 
-    expect(verificationCallback).toHaveBeenCalledWith(
+    expect(valid).toBe(false)
+    expect(issues).toContainEqual(
       expect.objectContaining({
-        status: 'FAILED',
-        check: 'Device signature must be valid',
-        reason: expect.stringContaining('Algorithm ESP384 requires an EC2 key on curve P-384'),
+        code: 'invalid_signature',
+        path: ['deviceSigned', 'deviceAuth', 'deviceSignature'],
+        message: expect.stringContaining('Algorithm ESP384 requires an EC2 key on curve P-384'),
       })
     )
     expect(verify).not.toHaveBeenCalled()

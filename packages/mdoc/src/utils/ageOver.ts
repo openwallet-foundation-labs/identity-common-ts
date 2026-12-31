@@ -1,9 +1,10 @@
-import type { VerificationCallback } from '../mdoc/check-callback'
+import { errorMessageValue } from '@owf/identity-common'
 import type { DataElementIdentifier } from '../mdoc/models/data-element-identifier'
 import type { DataElementValue } from '../mdoc/models/data-element-value'
 import type { DeviceRequest } from '../mdoc/models/device-request'
 import type { ItemsRequest } from '../mdoc/models/items-request'
 import type { Namespace } from '../mdoc/models/namespace'
+import type { MdocVerificationIssues } from '../mdoc/verification-result'
 
 /**
  * ISO/IEC 18013-5 7.2.5: `NN` is always two digits, from `00` to `99`.
@@ -97,21 +98,20 @@ export const describeAgeOverLimitViolations = (violations: Array<AgeOverLimitVio
     .join(' and ')
 
 /**
- * Report through `onCheck` whether every doc request of `deviceRequest` requests at most two
- * `age_over_NN` elements per namespace (18013-5 7.2.5).
+ * Add an issue for each namespace of a doc request that requests more than two `age_over_NN` elements (18013-5 7.2.5).
  */
-export const verifyAgeOverRequestLimit = (deviceRequest: DeviceRequest, onCheck: VerificationCallback) => {
-  const reasons = deviceRequest.docRequests.flatMap((docRequest, docRequestIndex) => {
-    const violations = findAgeOverRequestLimitViolations(docRequest.itemsRequest.namespaces)
-    return violations.length === 0
-      ? []
-      : [`Doc request ${docRequestIndex} requests ${describeAgeOverLimitViolations(violations)}`]
-  })
-
-  onCheck({
-    status: reasons.length === 0 ? 'PASSED' : 'FAILED',
-    category: 'DOCUMENT_FORMAT',
-    check: `Device request must not request more than ${maximumAgeOverRequests} age_over_NN elements per namespace`,
-    reason: reasons.length === 0 ? undefined : reasons.join('; '),
-  })
+export const verifyAgeOverRequestLimit = (deviceRequest: DeviceRequest, issues: MdocVerificationIssues) => {
+  for (const [docRequestIndex, { itemsRequest }] of deviceRequest.docRequests.entries()) {
+    for (const violation of findAgeOverRequestLimitViolations(itemsRequest.namespaces)) {
+      issues.add({
+        code: 'age_over_limit_exceeded',
+        path: ['docRequests', docRequestIndex, 'itemsRequest', 'namespaces', violation.namespace],
+        message: errorMessageValue(
+          `Doc request ${docRequestIndex} requests ${describeAgeOverLimitViolations([violation])}, but at most ${maximumAgeOverRequests} age_over_NN elements are allowed per namespace`,
+          1000
+        ),
+        context: { ageOverIdentifiers: violation.ageOverIdentifiers },
+      })
+    }
+  }
 }

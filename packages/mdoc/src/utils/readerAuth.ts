@@ -1,11 +1,6 @@
-import { type Sign1, verifyX5t } from '@owf/cose'
+import type { Sign1 } from '@owf/cose'
+import { hasValidationErrors, prefixIssuePaths } from '@owf/identity-common'
 import type { MdocContext } from '../context'
-import {
-  defaultVerificationCallback,
-  onCategoryCheck,
-  type VerificationAssessment,
-  type VerificationCallback,
-} from '../mdoc/check-callback'
 import type { DeviceRequest } from '../mdoc/models/device-request'
 import type { ItemsRequest } from '../mdoc/models/items-request'
 import type {
@@ -17,29 +12,31 @@ import type { ReaderAuthAll } from '../mdoc/models/reader-auth-all'
 import { ReaderAuthentication } from '../mdoc/models/reader-authentication'
 import { ReaderAuthenticationAll } from '../mdoc/models/reader-authentication-all'
 import type { SessionTranscript } from '../mdoc/models/session-transcript'
+import {
+  errorReason,
+  type MdocVerificationIssue,
+  MdocVerificationIssues,
+  type MdocVerificationResult,
+  validateX5t,
+} from '../mdoc/verification-result'
 
-type OnReaderAuthCheck = (item: Omit<VerificationAssessment, 'category'>) => void
-
-export const readerCertificateChainCheck = 'Reader certificate chain must be trusted'
-
-/**
- * Report through `onCheck` whether the signature and the x5t of a reader auth are valid, and return whether both are.
- */
+/** The issues of the signature and the x5t of a reader auth, none when both are valid */
 export const verifyReaderAuthSignature = async (
   options: {
     readerAuth: Sign1
     /** The structure the reader auth signs */
     readerAuthentication: ReaderAuthentication | ReaderAuthenticationAll
-    /** What the checks call the reader auth */
+    /** What the issues call the reader auth */
     name: string
   },
-  onCheck: OnReaderAuthCheck,
   ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto'>
-): Promise<boolean> => {
+): Promise<Array<MdocVerificationIssue>> => {
   const { readerAuth, readerAuthentication, name } = options
 
-  let isSignatureValid: boolean
-  let reason: string | undefined
+  const issues = new MdocVerificationIssues()
+
+  let isSignatureValid = false
+  let message = `Signature is invalid on the ${name}`
   try {
     // `certificate` throws when the reader auth has no x5chain, which is required (18013-5 9.1.4).
     isSignatureValid = await readerAuth.verifySignature(
@@ -49,29 +46,15 @@ export const verifyReaderAuthSignature = async (
       },
       { verify: ctx.cose.sign1.verify }
     )
-    reason = isSignatureValid ? undefined : `Signature is invalid on the ${name}`
   } catch (error) {
-    isSignatureValid = false
-    reason = `Unable to verify the ${name} signature: ${error instanceof Error ? error.message : 'Unknown error'}`
+    message = `Unable to verify the ${name} signature: ${errorReason(error)}`
   }
-
-  onCheck({
-    status: isSignatureValid ? 'PASSED' : 'FAILED',
-    check: `${name.charAt(0).toUpperCase()}${name.slice(1)} signature must be valid`,
-    reason,
-  })
+  if (!isSignatureValid) issues.add({ code: 'invalid_signature', path: ['signature'], message })
 
   // ISO/IEC 18013-5 (second edition) § 12.5.4: an x5t, if present, shall use SHA-256.
-  const x5tCheck = 'The x5t in the protected header, if present, must be SHA-256 and match the reader certificate'
-  try {
-    await verifyX5t(readerAuth, readerAuth.certificate, ctx.crypto)
-    onCheck({ status: 'PASSED', check: x5tCheck })
-  } catch (err) {
-    onCheck({ status: 'FAILED', check: x5tCheck, reason: err instanceof Error ? err.message : 'Unknown error' })
-    return false
-  }
+  issues.issues.push(...(await validateX5t(readerAuth, ctx)))
 
-  return isSignatureValid
+  return issues.issues
 }
 
 /**
@@ -108,11 +91,14 @@ export const validateReaderCertificateChain = async (
     })
     return { chain }
   } catch (err) {
-    return { reason: err instanceof Error ? err.message : 'Unknown error' }
+    return { reason: errorReason(err) }
   }
 }
 
-export type DocRequestReaderAuthVerificationResult = ReaderAuthVerificationResult & {
+export type DocRequestReaderAuthVerificationResult = Pick<
+  ReaderAuthVerificationResult,
+  'trustedReaderCertificateChain'
+> & {
   /**
    * The certificate chain, up to a trusted certificate, of the first `ReaderAuthAll` whose reader is trusted for this
    * doc request. Only a `ReaderAuthAll` signs the `deviceRequestInfo`, so when this is undefined, the use cases of the
@@ -125,6 +111,7 @@ export type DocRequestReaderAuthVerificationResult = ReaderAuthVerificationResul
 /**
  * Verify the `ReaderAuth` of each doc request and the `readerAuthAll` of the device request, and return the result for
  * each doc request, in request order.
+ * The paths of the issues are relative to the device request.
  *
  * ISO/IEC 18013-5 (second edition) doesn't say how the signatures relate when more than one covers a doc request. Every
  * one of them has to be valid, but it is enough to trust one of their readers: a reader can hold a certificate per
@@ -134,17 +121,15 @@ export const verifyDeviceRequestReaderAuth = async (
   options: {
     deviceRequest: DeviceRequest
     sessionTranscript: SessionTranscript
-    verificationCallback?: VerificationCallback
     trustedCertificates?: Array<Uint8Array> | GetTrustedReaderCertificatesCallback
     disableCertificateChainValidation?: boolean
     now?: Date
   },
   ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto'>
-): Promise<Array<DocRequestReaderAuthVerificationResult>> => {
+): Promise<MdocVerificationResult & { docRequests: Array<DocRequestReaderAuthVerificationResult> }> => {
   const { deviceRequest, sessionTranscript, trustedCertificates, disableCertificateChainValidation, now } = options
   const { docRequests, readerAuthAll } = deviceRequest
-  const verificationCallback = options.verificationCallback ?? defaultVerificationCallback
-  const onCheck = onCategoryCheck(verificationCallback, 'READER_AUTH')
+  const issues = new MdocVerificationIssues()
 
   const readerAuthAllResults: Array<boolean> = []
   if (readerAuthAll) {
@@ -153,26 +138,37 @@ export const verifyDeviceRequestReaderAuth = async (
       itemsRequests: docRequests.map(({ itemsRequest }) => itemsRequest),
       deviceRequestInfo: deviceRequest.deviceRequestInfo,
     })
-    for (const readerAuth of readerAuthAll) {
-      readerAuthAllResults.push(
-        await verifyReaderAuthSignature({ readerAuth, readerAuthentication, name: 'reader auth all' }, onCheck, ctx)
+    for (const [index, readerAuth] of readerAuthAll.entries()) {
+      const signatureIssues = await verifyReaderAuthSignature(
+        { readerAuth, readerAuthentication, name: 'reader auth all' },
+        ctx
       )
+      readerAuthAllResults.push(!hasValidationErrors(signatureIssues))
+      issues.issues.push(...prefixIssuePaths('readerAuthAll', prefixIssuePaths(index, signatureIssues)))
     }
   }
 
   const results: Array<DocRequestReaderAuthVerificationResult> = []
   for (const [docRequestIndex, { itemsRequest, readerAuth }] of docRequests.entries()) {
+    const addReaderAuthIssues = (readerAuthIssues: Array<MdocVerificationIssue>) =>
+      issues.issues.push(
+        ...readerAuthIssues.map((issue) => ({
+          ...issue,
+          path: ['docRequests', docRequestIndex, 'readerAuth', ...issue.path],
+        }))
+      )
+
     if (!readerAuthAll) {
-      const result = await readerAuth?.verify(
+      const result = await readerAuth?.safeVerify(
         {
           readerAuthentication: { itemsRequest, sessionTranscript },
-          verificationCallback,
           trustedCertificates,
           disableCertificateChainValidation,
           now,
         },
         ctx
       )
+      addReaderAuthIssues(result?.issues ?? [])
       results.push({ trustedReaderCertificateChain: result?.trustedReaderCertificateChain })
       continue
     }
@@ -180,9 +176,12 @@ export const verifyDeviceRequestReaderAuth = async (
     const signatureResults = [...readerAuthAllResults]
     if (readerAuth) {
       const readerAuthentication = new ReaderAuthentication({ itemsRequest, sessionTranscript })
-      signatureResults.push(
-        await verifyReaderAuthSignature({ readerAuth, readerAuthentication, name: 'reader auth' }, onCheck, ctx)
+      const signatureIssues = await verifyReaderAuthSignature(
+        { readerAuth, readerAuthentication, name: 'reader auth' },
+        ctx
       )
+      signatureResults.push(!hasValidationErrors(signatureIssues))
+      addReaderAuthIssues(signatureIssues)
     }
 
     if (disableCertificateChainValidation) {
@@ -192,10 +191,10 @@ export const verifyDeviceRequestReaderAuth = async (
 
     // A trust lookup can fetch a trust list, so it only runs when every signature on the doc request verified.
     if (!signatureResults.every(Boolean)) {
-      onCheck({
-        status: 'FAILED',
-        check: readerCertificateChainCheck,
-        reason: `Not checked for doc request ${docRequestIndex}, as a reader auth signature or x5t is invalid`,
+      issues.add({
+        code: 'untrusted_signer',
+        path: ['docRequests', docRequestIndex],
+        message: `The reader certificate chain is not checked for doc request ${docRequestIndex}, as a reader auth signature or x5t is invalid`,
       })
       results.push({})
       continue
@@ -214,17 +213,15 @@ export const verifyDeviceRequestReaderAuth = async (
     const trustedReaderCertificateChain =
       trustedReaderAuthAllCertificateChain ?? (await findTrustedChain(readerAuth ? [readerAuth] : []))
 
-    onCheck(
-      trustedReaderCertificateChain
-        ? { status: 'PASSED', check: readerCertificateChainCheck }
-        : {
-            status: 'FAILED',
-            check: readerCertificateChainCheck,
-            reason: `No reader is trusted for doc request ${docRequestIndex}: ${Array.from(new Set(reasons)).join('; ')}`,
-          }
-    )
+    if (!trustedReaderCertificateChain) {
+      issues.add({
+        code: 'untrusted_signer',
+        path: ['docRequests', docRequestIndex],
+        message: `No reader is trusted for doc request ${docRequestIndex}: ${Array.from(new Set(reasons)).join('; ')}`,
+      })
+    }
     results.push({ trustedReaderCertificateChain, trustedReaderAuthAllCertificateChain })
   }
 
-  return results
+  return { ...issues.result(), docRequests: results }
 }

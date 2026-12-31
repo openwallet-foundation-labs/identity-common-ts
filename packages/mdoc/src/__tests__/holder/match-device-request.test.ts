@@ -16,7 +16,6 @@ import {
   MissingRequestedElementError,
   SessionTranscript,
   SignatureAlgorithm,
-  type VerificationAssessment,
   Verifier,
 } from '../..'
 import { Handover } from '../../mdoc/models/handover'
@@ -554,19 +553,15 @@ describe('creating a response from a holder match', () => {
     )
 
     // Device auth covers the disclosed device namespaces, not the ones provided.
-    const checks: Array<VerificationAssessment> = []
-    await deviceResponse.verify(
+    const { issues } = await deviceResponse.safeVerify(
       {
         sessionTranscript,
         trustedCertificates: [],
         disableCertificateChainValidation: true,
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
-    const deviceAuthChecks = checks.filter((check) => check.category === 'DEVICE_AUTH')
-    expect(deviceAuthChecks.some((check) => check.status === 'PASSED')).toBe(true)
-    expect(deviceAuthChecks.filter((check) => check.status === 'FAILED')).toStrictEqual([])
+    expect(issues.filter((issue) => issue.path.includes('deviceSigned'))).toStrictEqual([])
   })
 
   test('an element that is not requested cannot be selected', async () => {

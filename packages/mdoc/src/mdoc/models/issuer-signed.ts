@@ -1,12 +1,16 @@
 import { CborStructure, TypedMap, typedMap } from '@owf/cose'
-import { base64url } from '@owf/identity-common'
+import { base64url, errorMessageValue, hasValidationErrors, prefixIssuePaths } from '@owf/identity-common'
 import { z } from 'zod'
 import type { MdocContext } from '../../context'
-import { defaultVerificationCallback, onCategoryCheck, type VerificationCallback } from '../check-callback'
-import { IssuerAuth, type IssuerAuthEncodedStructure, type IssuerAuthVerificationResult } from './issuer-auth'
+import { assertVerified, MdocVerificationIssues } from '../verification-result'
+import {
+  IssuerAuth,
+  type IssuerAuthEncodedStructure,
+  type IssuerAuthVerificationResult,
+  type IssuerAuthVerifyOptions,
+} from './issuer-auth'
 import { IssuerNamespaces, type IssuerNamespacesEncodedStructure } from './issuer-namespaces'
 import type { IssuerSignedItem } from './issuer-signed-item'
-import type { StatusVerificationOptions } from './mso-revocation-list'
 import type { Namespace } from './namespace'
 
 // 18013-5 8.3.2.1.2.2: `nameSpaces` is optional, and left out when no issuer-signed element is
@@ -84,67 +88,72 @@ export class IssuerSigned extends CborStructure<IssuerSignedEncodedStructure, Is
     return this.decode(base64url.decode(encoded)) as IssuerSigned
   }
 
+  /**
+   * Verify the digests of the elements, and the issuer auth with its status.
+   *
+   * @throws VerificationError with the issues when a check fails
+   */
   public async verify(
-    options: {
-      verificationCallback?: VerificationCallback
-      now?: Date
-      trustedCertificates?: Array<{ issuance: Uint8Array[]; status?: Uint8Array[] }>
-      disableCertificateChainValidation?: boolean
-      skewSeconds?: number
-      status?: StatusVerificationOptions
-    },
+    options: IssuerAuthVerifyOptions,
+    ctx: Pick<MdocContext, 'x509' | 'crypto' | 'cose' | 'fetch' | 'fetchLimits'>
+  ): Promise<IssuerSignedVerificationResult> {
+    return assertVerified(await this.safeVerify(options, ctx))
+  }
+
+  /** {@link IssuerSigned.verify}, but returns a failed check as an issue of a result that is not `valid` */
+  public async safeVerify(
+    options: IssuerAuthVerifyOptions,
     ctx: Pick<MdocContext, 'x509' | 'crypto' | 'cose' | 'fetch' | 'fetchLimits'>
   ): Promise<IssuerSignedVerificationResult> {
     const { valueDigests, digestAlgorithm } = this.issuerAuth.mobileSecurityObject
 
-    const onCheck = onCategoryCheck(options.verificationCallback ?? defaultVerificationCallback, 'DATA_INTEGRITY')
+    const issues = new MdocVerificationIssues()
 
-    onCheck({
-      status: digestAlgorithm ? 'PASSED' : 'FAILED',
-      check: 'Issuer Auth must include a supported digestAlgorithm element',
-    })
+    if (!digestAlgorithm) {
+      issues.add({
+        code: 'unsupported',
+        path: ['issuerAuth', 'mobileSecurityObject', 'digestAlgorithm'],
+        message: 'Issuer Auth must include a supported digestAlgorithm element',
+      })
+    }
 
     const namespaces = this.issuerNamespaces?.issuerNamespaces ?? new Map<string, IssuerSignedItem[]>()
 
     await Promise.all(
       Array.from(namespaces.entries()).map(async ([ns, nsItems]) => {
-        onCheck({
-          status: valueDigests?.valueDigests.has(ns) ? 'PASSED' : 'FAILED',
-          check: `Issuer Auth must include digests for namespace: ${ns}`,
-        })
+        const namespace = errorMessageValue(ns)
+        const path = ['issuerNamespaces', ns]
+
+        if (!valueDigests?.valueDigests.has(ns)) {
+          issues.add({
+            code: 'missing_value',
+            path: ['issuerAuth', 'mobileSecurityObject', 'valueDigests', ns],
+            message: `Issuer Auth must include digests for namespace: ${namespace}`,
+            context: { expected: 'digests' },
+          })
+        }
 
         // 18013-5 8.3.2.1.2.2: the mdoc shall not include two or more IssuerSignedItem elements with
         // the same element identifier in a single namespace and document.
         const elementIdentifiers = nsItems.map((item) => item.elementIdentifier)
         const duplicates = new Set(elementIdentifiers.filter((id, index) => elementIdentifiers.indexOf(id) !== index))
-        onCheck({
-          status: duplicates.size === 0 ? 'PASSED' : 'FAILED',
-          check: `Namespace ${ns} must not include multiple elements with the same element identifier`,
-          reason: duplicates.size
-            ? `Namespace ${ns} includes multiple elements for ${Array.from(duplicates)
-                .map((id) => `'${id}'`)
-                .join(', ')}`
-            : undefined,
-        })
-
-        const verifications = await Promise.all(
-          nsItems.map(async (ev) => {
-            const isValid = await ev.isValid(ns, this.issuerAuth, ctx)
-            return { ev, ns, isValid }
-          })
-        )
-
-        for (const verification of verifications.filter((v) => v.isValid)) {
-          onCheck({
-            status: 'PASSED',
-            check: `The calculated digest for ${ns}/${verification.ev.elementIdentifier} attribute must match the digest in the issuerAuth element`,
+        for (const id of duplicates) {
+          issues.add({
+            code: 'duplicate_element',
+            path: [...path, id],
+            message: `Namespace ${namespace} includes multiple elements for '${errorMessageValue(id)}'`,
           })
         }
 
-        for (const verification of verifications.filter((v) => !v.isValid)) {
-          onCheck({
-            status: 'FAILED',
-            check: `The calculated digest for ${ns}/${verification.ev.elementIdentifier} attribute must match the digest in the issuerAuth element`,
+        const verifications = await Promise.all(
+          nsItems.map(async (ev) => ({ ev, isValid: await ev.isValid(ns, this.issuerAuth, ctx) }))
+        )
+
+        for (const { ev } of verifications.filter((v) => !v.isValid)) {
+          issues.add({
+            code: 'digest_mismatch',
+            path: [...path, ev.elementIdentifier],
+            message: `The calculated digest for ${namespace}/${errorMessageValue(ev.elementIdentifier)} attribute must match the digest in the issuerAuth element`,
           })
         }
 
@@ -153,39 +162,34 @@ export class IssuerSigned extends CborStructure<IssuerSignedEncodedStructure, Is
             certificate: this.issuerAuth.certificate,
           })
           if (!certificateData.issuerName) {
-            onCheck({
-              status: 'FAILED',
-              check:
-                "The 'issuing_country' if present must match the 'countryName' in the subject field within the DS certificate",
-              reason:
+            issues.add({
+              code: 'missing_value',
+              path: ['issuerAuth', 'certificateChain'],
+              message:
                 "The 'issuing_country' and 'issuing_jurisdiction' cannot be verified because the DS certificate was not provided",
+              context: { expected: 'issuer name' },
             })
           } else {
-            const invalidCountry = verifications
-              .filter((v) => v.ns === ns && v.ev.elementIdentifier === 'issuing_country')
-              .find((v) => !v.isValid || !v.ev.matchCertificate(this.issuerAuth, ctx))
+            const subjectFields = [
+              ['issuing_country', 'countryName', this.issuerAuth.getIssuingCountry(ctx)],
+              ['issuing_jurisdiction', 'stateOrProvinceName', this.issuerAuth.getIssuingStateOrProvince(ctx)],
+            ] as const
+            for (const [elementIdentifier, subjectField, expected] of subjectFields) {
+              const invalid = verifications.find(
+                (v) =>
+                  v.ev.elementIdentifier === elementIdentifier &&
+                  (!v.isValid || !v.ev.matchCertificate(this.issuerAuth, ctx))
+              )
+              if (!invalid) continue
 
-            onCheck({
-              status: invalidCountry ? 'FAILED' : 'PASSED',
-              check:
-                "The 'issuing_country' if present must match the 'countryName' in the subject field within the DS certificate",
-              reason: invalidCountry
-                ? `The 'issuing_country' (${invalidCountry.ev.elementValue}) must match the 'countryName' (${this.issuerAuth.getIssuingCountry(ctx)}) in the subject field within the issuer certificate`
-                : undefined,
-            })
-
-            const invalidJurisdiction = verifications
-              .filter((v) => v.ns === ns && v.ev.elementIdentifier === 'issuing_jurisdiction')
-              .find((v) => !v.isValid || !v.ev.matchCertificate(this.issuerAuth, ctx))
-
-            onCheck({
-              status: invalidJurisdiction ? 'FAILED' : 'PASSED',
-              check:
-                "The 'issuing_jurisdiction' if present must match the 'stateOrProvinceName' in the subject field within the DS certificate",
-              reason: invalidJurisdiction
-                ? `The 'issuing_jurisdiction' (${invalidJurisdiction.ev.elementValue}) must match the 'stateOrProvinceName' (${this.issuerAuth.getIssuingStateOrProvince(ctx)}) in the subject field within the issuer certificate`
-                : undefined,
-            })
+              const actual = invalid.ev.elementValue
+              issues.add({
+                code: 'issuer_certificate_mismatch',
+                path: [...path, elementIdentifier],
+                message: `The '${elementIdentifier}' (${errorMessageValue(String(actual))}) must match the '${subjectField}' (${errorMessageValue(String(expected))}) in the subject field within the issuer certificate`,
+                context: { expected, actual },
+              })
+            }
           }
         }
       })
@@ -193,7 +197,13 @@ export class IssuerSigned extends CborStructure<IssuerSignedEncodedStructure, Is
 
     // The issuer auth comes last, as it ends with the status check of the MSO, which must not run for an
     // mdoc that fails a check that needs no network access (Token Status List § 8.3).
-    return this.issuerAuth.verify(options, ctx)
+    const issuerAuthResult = await this.issuerAuth.safeVerify(
+      { ...options, status: hasValidationErrors(issues.issues) ? { disableValidation: true } : options.status },
+      ctx
+    )
+    issues.issues.push(...prefixIssuePaths('issuerAuth', issuerAuthResult.issues))
+
+    return { ...issuerAuthResult, ...issues.result() }
   }
 
   public static create(options: IssuerSignedOptions): IssuerSigned {

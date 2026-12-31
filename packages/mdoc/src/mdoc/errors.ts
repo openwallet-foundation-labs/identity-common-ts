@@ -1,8 +1,7 @@
-import { IdentityError } from '@owf/identity-common'
-import type { VerificationAssessment, VerificationCallback } from './check-callback.js'
+import { IdentityError, type ValidationIssue } from '@owf/identity-common'
+import type { MdocVerificationIssue } from './verification-result.js'
 
-// biome-ignore format: no explanation
-export class MdlError extends IdentityError {}
+export class MdlError<Issue extends ValidationIssue = ValidationIssue> extends IdentityError<Issue> {}
 
 export class MdlParseError extends MdlError {}
 export class EitherSignatureOrMacMustBeProvidedError extends MdlError {}
@@ -155,18 +154,7 @@ export class InvalidEncryptionInfoError extends MdlError {}
 export class InvalidEncryptedResponseError extends MdlError {}
 
 /**
- * A verification check failed.
- *
- * Verification reports every check it runs through a {@link VerificationCallback}; the default
- * callback turns the first `FAILED` check into this error. `assessment` is that check, including
- * the structured `result` of the checks that produce one, so that a caller which does not collect
- * the checks itself does not have to parse the message to learn what failed.
+ * Verification failed. The `issues` are every check that failed, and the warnings, to branch on by their `code`, see
+ * {@link MDOC_VERIFICATION_CODES}. `safeVerify` returns them instead of throwing.
  */
-export class VerificationError extends MdlError {
-  public readonly assessment: VerificationAssessment
-
-  public constructor(message: string, assessment: VerificationAssessment) {
-    super(message)
-    this.assessment = assessment
-  }
-}
+export class VerificationError extends MdlError<MdocVerificationIssue> {}

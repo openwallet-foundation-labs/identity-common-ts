@@ -2,7 +2,6 @@ import { hex } from '@owf/identity-common'
 import { describe, expect, test } from 'vitest'
 import z from 'zod'
 import { DeviceRequest, DocRequest, Holder, ItemsRequest, SessionTranscript, VerificationError } from '../..'
-import type { VerificationAssessment } from '../../mdoc/check-callback'
 import { Handover } from '../../mdoc/models/handover'
 import { mdocContext } from '../context'
 
@@ -18,104 +17,72 @@ class NullHandover extends Handover<null> {
   }
 }
 
-/**
- * Collect every check emitted by Holder.verifyDeviceRequest without throwing
- * on FAILED. Used to assert which checks ran and their statuses.
- */
-function collectChecks(): {
-  callback: (a: VerificationAssessment) => void
-  checks: VerificationAssessment[]
-} {
-  const checks: VerificationAssessment[] = []
-  return {
-    checks,
-    callback: (a) => {
-      checks.push(a)
-    },
-  }
-}
-
 describe('Holder.verifyDeviceRequest with trustedCertificates', () => {
   const sessionTranscript = SessionTranscript.create({
     handover: NullHandover.fromEncodedStructure(null),
   })
 
-  test('without trustedCertificates: chain-trust check FAILS', async () => {
-    const { callback, checks } = collectChecks()
-
-    await Holder.verifyDeviceRequest(
+  test('without trustedCertificates: the reader is not trusted', async () => {
+    const { issues } = await Holder.safeVerifyDeviceRequest(
       {
         deviceRequest: DeviceRequest.decode(hex.decode(DEVICE_REQUEST_CBOR)),
         sessionTranscript,
-        verificationCallback: callback,
       },
       mdocContext
     )
 
-    const chainCheck = checks.find((c) => c.check === 'Reader certificate chain must be trusted')
-    expect(chainCheck?.status).toBe('FAILED')
-    expect(chainCheck?.reason).toContain('No trusted reader certificates')
+    const chainIssue = issues.find((issue) => issue.code === 'untrusted_signer')
+    expect(chainIssue).toMatchObject({ severity: 'error', path: ['docRequests', 0, 'readerAuth', 'certificateChain'] })
+    expect(chainIssue?.message).toContain('No trusted reader certificates')
   })
 
-  test('with disableCertificateChainValidation: no chain-trust check is emitted', async () => {
-    const { callback, checks } = collectChecks()
-
-    await Holder.verifyDeviceRequest(
+  test('with disableCertificateChainValidation: the chain is not checked', async () => {
+    const { issues } = await Holder.safeVerifyDeviceRequest(
       {
         deviceRequest: DeviceRequest.decode(hex.decode(DEVICE_REQUEST_CBOR)),
         sessionTranscript,
-        verificationCallback: callback,
         disableCertificateChainValidation: true,
       },
       mdocContext
     )
 
-    const chainChecks = checks.filter((c) => c.check === 'Reader certificate chain must be trusted')
-    expect(chainChecks).toHaveLength(0)
+    expect(issues.find((issue) => issue.code === 'untrusted_signer')).toBeUndefined()
   })
 
-  test('with empty trustedCertificates: chain-trust check FAILS', async () => {
-    const { callback, checks } = collectChecks()
-
-    await Holder.verifyDeviceRequest(
+  test('with empty trustedCertificates: the reader is not trusted', async () => {
+    const { issues } = await Holder.safeVerifyDeviceRequest(
       {
         deviceRequest: DeviceRequest.decode(hex.decode(DEVICE_REQUEST_CBOR)),
         sessionTranscript,
-        verificationCallback: callback,
         trustedCertificates: [],
       },
       mdocContext
     )
 
-    const chainCheck = checks.find((c) => c.check === 'Reader certificate chain must be trusted')
-    expect(chainCheck).toBeDefined()
-    expect(chainCheck?.status).toBe('FAILED')
-    expect(chainCheck?.reason).toContain('No trusted reader certificates')
+    const chainIssue = issues.find((issue) => issue.code === 'untrusted_signer')
+    expect(chainIssue).toMatchObject({ severity: 'error', path: ['docRequests', 0, 'readerAuth', 'certificateChain'] })
+    expect(chainIssue?.message).toContain('No trusted reader certificates')
   })
 
-  test('with an unrelated CA in trustedCertificates: chain-trust check FAILS', async () => {
-    const { callback, checks } = collectChecks()
-
+  test('with an unrelated CA in trustedCertificates: the reader is not trusted', async () => {
     // 256 bytes of zeros — definitely not a valid X.509 cert, but enough to
     // trigger the chain-validation path and fail the chain build.
     const unrelatedCa = new Uint8Array(256)
 
-    await Holder.verifyDeviceRequest(
+    const { issues } = await Holder.safeVerifyDeviceRequest(
       {
         deviceRequest: DeviceRequest.decode(hex.decode(DEVICE_REQUEST_CBOR)),
         sessionTranscript,
-        verificationCallback: callback,
         trustedCertificates: [unrelatedCa],
       },
       mdocContext
     )
 
-    const chainCheck = checks.find((c) => c.check === 'Reader certificate chain must be trusted')
-    expect(chainCheck).toBeDefined()
-    expect(chainCheck?.status).toBe('FAILED')
+    const chainIssue = issues.find((issue) => issue.code === 'untrusted_signer')
+    expect(chainIssue).toMatchObject({ severity: 'error', path: ['docRequests', 0, 'readerAuth', 'certificateChain'] })
   })
 
-  test('with the reader leaf cert as a trusted entity: chain-trust check PASSES', async () => {
+  test('with the reader leaf cert as a trusted entity: the reader is trusted', async () => {
     // Extract the reader leaf cert from the static fixture's x5chain.
     // The mdocContext implementation accepts a leaf as a trust anchor (see the
     // FIXME comment in context.ts: it's an existing-test allowance, not a
@@ -126,13 +93,10 @@ describe('Holder.verifyDeviceRequest with trustedCertificates', () => {
     const leafCert = readerAuth?.certificateChain[0]
     expect(leafCert).toBeDefined()
 
-    const { callback, checks } = collectChecks()
-
-    await Holder.verifyDeviceRequest(
+    const { issues } = await Holder.safeVerifyDeviceRequest(
       {
         deviceRequest: decoded,
         sessionTranscript,
-        verificationCallback: callback,
         trustedCertificates: [leafCert as Uint8Array],
         // The fixture's reader certificate is valid from 2020-10-01 to 2023-12-31
         now: new Date('2022-01-01'),
@@ -140,9 +104,8 @@ describe('Holder.verifyDeviceRequest with trustedCertificates', () => {
       mdocContext
     )
 
-    const chainCheck = checks.find((c) => c.check === 'Reader certificate chain must be trusted')
-    expect(chainCheck).toBeDefined()
-    expect(chainCheck?.status).toBe('PASSED')
+    const chainIssue = issues.find((issue) => issue.code === 'untrusted_signer')
+    expect(chainIssue).toBeUndefined()
   })
 })
 
@@ -150,7 +113,6 @@ describe('Holder.verifyDeviceRequest age_over_NN request limit (18013-5 7.2.5)',
   const sessionTranscript = SessionTranscript.create({
     handover: NullHandover.fromEncodedStructure(null),
   })
-  const check = 'Device request must not request more than 2 age_over_NN elements per namespace'
   const mdlNamespace = 'org.iso.18013.5.1'
 
   // `ItemsRequest.create` refuses a request for more than two age_over_NN elements, so the items
@@ -178,63 +140,57 @@ describe('Holder.verifyDeviceRequest age_over_NN request limit (18013-5 7.2.5)',
     })
 
   test('two age_over_NN elements in a namespace pass', async () => {
-    const { callback, checks } = collectChecks()
-
-    await Holder.verifyDeviceRequest(
+    const { issues } = await Holder.safeVerifyDeviceRequest(
       {
         deviceRequest: createDeviceRequest({
           [mdlNamespace]: { family_name: true, age_over_18: false, age_over_65: false },
         }),
         sessionTranscript,
-        verificationCallback: callback,
       },
       mdocContext
     )
 
-    expect(checks.find((c) => c.check === check)?.status).toBe('PASSED')
+    expect(issues).toStrictEqual([])
   })
 
   test('two age_over_NN elements in each of two namespaces pass', async () => {
-    const { callback, checks } = collectChecks()
-
-    await Holder.verifyDeviceRequest(
+    const { issues } = await Holder.safeVerifyDeviceRequest(
       {
         deviceRequest: createDeviceRequest({
           [mdlNamespace]: { age_over_18: false, age_over_21: false },
           'org.iso.18013.5.1.US': { age_over_18: false, age_over_21: false },
         }),
         sessionTranscript,
-        verificationCallback: callback,
       },
       mdocContext
     )
 
-    expect(checks.find((c) => c.check === check)?.status).toBe('PASSED')
+    expect(issues).toStrictEqual([])
   })
 
   test('three age_over_NN elements in a namespace fail', async () => {
-    const { callback, checks } = collectChecks()
-
-    await Holder.verifyDeviceRequest(
+    const { issues } = await Holder.safeVerifyDeviceRequest(
       {
         deviceRequest: createDeviceRequest({
           [mdlNamespace]: { family_name: true, age_over_18: false, age_over_21: false, age_over_65: false },
         }),
         sessionTranscript,
-        verificationCallback: callback,
       },
       mdocContext
     )
 
-    expect(checks.find((c) => c.check === check)).toEqual({
-      status: 'FAILED',
-      category: 'DOCUMENT_FORMAT',
-      check,
-      reason: `Doc request 0 requests 'age_over_18', 'age_over_21', 'age_over_65' in namespace '${mdlNamespace}'`,
-    })
+    expect(issues).toStrictEqual([
+      {
+        severity: 'error',
+        code: 'age_over_limit_exceeded',
+        path: ['docRequests', 0, 'itemsRequest', 'namespaces', mdlNamespace],
+        message: `Doc request 0 requests 'age_over_18', 'age_over_21', 'age_over_65' in namespace '${mdlNamespace}', but at most 2 age_over_NN elements are allowed per namespace`,
+        context: { ageOverIdentifiers: ['age_over_18', 'age_over_21', 'age_over_65'] },
+      },
+    ])
   })
 
-  test('the default verification callback throws on too many age_over_NN elements', async () => {
+  test('verifyDeviceRequest throws on too many age_over_NN elements', async () => {
     await expect(
       Holder.verifyDeviceRequest(
         {

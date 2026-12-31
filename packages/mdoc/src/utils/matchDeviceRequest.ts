@@ -1,6 +1,5 @@
-import { hexEncode } from '@owf/identity-common'
+import { errorMessageValue, hexEncode } from '@owf/identity-common'
 import { parseCertificate } from '@owf/x509'
-import type { VerificationCallback } from '../mdoc/check-callback'
 import { InvalidDeviceRequestMatchOptionsError } from '../mdoc/errors'
 import type { AlternativeDataElementsSet } from '../mdoc/models/alternative-data-elements-set'
 import type { DataElementIdentifier } from '../mdoc/models/data-element-identifier'
@@ -14,6 +13,7 @@ import { IssuerSigned } from '../mdoc/models/issuer-signed'
 import type { IssuerSignedItem } from '../mdoc/models/issuer-signed-item'
 import type { KeyAuthorizations } from '../mdoc/models/key-authorizations'
 import type { Namespace } from '../mdoc/models/namespace'
+import { MdocVerificationIssues, type MdocVerificationResult } from '../mdoc/verification-result'
 import {
   describeAgeOverLimitViolations,
   findAgeOverCandidate,
@@ -1557,19 +1557,22 @@ const collectElements = (issuerSigned: IssuerSigned, deviceNamespaces?: DeviceNa
 }
 
 /**
- * Report a {@link DeviceRequestMatchResult} through a verification callback.
+ * The issues of a {@link DeviceRequestMatchResult}, which `DeviceResponse.verify` reports for a `deviceRequest`.
  *
- * A doc request that is not satisfied is a `FAILED` check; over-disclosure and documents that were
- * never requested are reported as `WARNING`, as they are the mdoc's doing and it is up to the
- * verifier whether to accept the response anyway. When the doc requests are matched as alternatives,
- * a single check is reported instead, which only fails when none of them is satisfied, and when the
- * device request carries use cases, one check per mandatory use case and one for "at least one".
- *
- * The match is attached to the doc request checks as their structured `result`, so that it survives
- * a callback that throws on a `FAILED` check instead of collecting them.
+ * A doc request that is not satisfied is an error; over-disclosure and documents that were never requested are
+ * warnings, as they are the mdoc's doing and it is up to the verifier whether to accept the response anyway. When the
+ * doc requests are matched as alternatives, there is a single error when none of them is satisfied, and when the device
+ * request carries use cases, one per mandatory use case and one for "at least one".
  */
-export const reportDeviceRequestMatch = (match: DeviceRequestMatchResult, onCheck: VerificationCallback) => {
-  const result = { type: 'deviceRequestMatch', match } as const
+export const validateDeviceRequestMatch = (match: DeviceRequestMatchResult): MdocVerificationResult => {
+  const issues = new MdocVerificationIssues()
+  const addUnsatisfied = (message: string, indexes?: { docRequestIndex?: number; useCaseIndex?: number }) =>
+    issues.add({
+      code: 'unsatisfied_device_request',
+      message: errorMessageValue(message, 1000),
+      context: { match, ...indexes },
+    })
+
   // Doc requests that are each satisfied may still not be answered together, see `createAttribution`.
   const failureReasons = (documentSets: Array<Array<number>>) => {
     const docRequestIndexes = documentSets.flat()
@@ -1589,78 +1592,37 @@ export const reportDeviceRequestMatch = (match: DeviceRequestMatchResult, onChec
   if (match.useCasesSource === 'deviceRequestInfo') {
     // A mandatory use case is a check of its own; an optional one only counts towards "at least one".
     for (const useCase of match.useCases) {
-      if (!useCase.mandatory) continue
-      const check = `Device response must satisfy mandatory use case ${useCase.useCaseIndex}`
-      if (useCase.success) {
-        onCheck({ status: 'PASSED', check, category: 'DOCUMENT_FORMAT', result })
-      } else {
-        onCheck({
-          status: 'FAILED',
-          check,
-          category: 'DOCUMENT_FORMAT',
-          reason: `None of the document sets of use case ${useCase.useCaseIndex} is satisfied. ${failureReasons(useCase.documentSets)}`,
-          result,
-        })
-      }
+      if (!useCase.mandatory || useCase.success) continue
+      addUnsatisfied(
+        `None of the document sets of mandatory use case ${useCase.useCaseIndex} is satisfied. ${failureReasons(useCase.documentSets)}`,
+        { useCaseIndex: useCase.useCaseIndex }
+      )
     }
 
-    const check = 'Device response must satisfy at least one use case'
-    if (match.useCases.some((useCase) => useCase.success)) {
-      onCheck({ status: 'PASSED', check, category: 'DOCUMENT_FORMAT', result })
-    } else {
-      onCheck({
-        status: 'FAILED',
-        check,
-        category: 'DOCUMENT_FORMAT',
-        reason: `No use case is satisfied. ${failureReasons(match.useCases.flatMap((useCase) => useCase.documentSets))}`,
-        result,
-      })
+    if (!match.useCases.some((useCase) => useCase.success)) {
+      addUnsatisfied(
+        `No use case is satisfied. ${failureReasons(match.useCases.flatMap((useCase) => useCase.documentSets))}`
+      )
     }
   } else if (match.useCasesSource === 'eachDocRequest') {
-    const check = `Device response must satisfy at least one of the alternative doc requests ${match.docRequests
-      .map((docRequest) => `${docRequest.docRequestIndex} for docType '${docRequest.docType}'`)
-      .join(', ')}`
-
-    if (match.success) {
-      onCheck({ status: 'PASSED', check, category: 'DOCUMENT_FORMAT', result })
-    } else {
-      onCheck({
-        status: 'FAILED',
-        check,
-        category: 'DOCUMENT_FORMAT',
-        reason: match.docRequests
+    if (!match.success) {
+      addUnsatisfied(
+        `None of the alternative doc requests is satisfied. ${match.docRequests
           .map((docRequest) => `Doc request ${docRequest.docRequestIndex}: ${docRequestFailureReason(docRequest)}`)
-          .join('. '),
-        result,
-      })
+          .join('. ')}`
+      )
     }
   } else {
     for (const docRequest of match.docRequests) {
-      const check = `Device response must satisfy doc request ${docRequest.docRequestIndex} for docType '${docRequest.docType}'`
-
-      if (docRequest.success) {
-        onCheck({ status: 'PASSED', check, category: 'DOCUMENT_FORMAT', result })
-      } else {
-        onCheck({
-          status: 'FAILED',
-          check,
-          category: 'DOCUMENT_FORMAT',
-          reason: docRequestFailureReason(docRequest),
-          result,
-        })
-      }
+      if (docRequest.success) continue
+      const { docRequestIndex } = docRequest
+      addUnsatisfied(`Doc request ${docRequestIndex} is not satisfied. ${docRequestFailureReason(docRequest)}`, {
+        docRequestIndex,
+      })
     }
   }
 
-  if (!match.success && match.reason) {
-    onCheck({
-      status: 'FAILED',
-      check: 'Device response must answer the doc requests it satisfies together',
-      category: 'DOCUMENT_FORMAT',
-      reason: match.reason,
-      result,
-    })
-  }
+  if (!match.success && match.reason) addUnsatisfied(match.reason)
 
   for (const { documentIndex, docRequestIndexes, unrequestedClaims } of findOverDisclosure(match)) {
     const docRequests =
@@ -1668,13 +1630,17 @@ export const reportDeviceRequestMatch = (match: DeviceRequestMatchResult, onChec
         ? `doc request ${docRequestIndexes[0]}`
         : `doc requests ${docRequestIndexes.join(', ')}`
 
-    onCheck({
-      status: 'WARNING',
-      check: `Document ${documentIndex} must not disclose elements that were not requested`,
-      category: 'DOCUMENT_FORMAT',
-      reason: `Document ${documentIndex} disclosed ${unrequestedClaims
-        .map((claim) => `'${claim.elementIdentifier}' in namespace '${claim.namespace}'`)
-        .join(', ')}, which ${docRequests} did not ask for`,
+    issues.add({
+      severity: 'warning',
+      code: 'unrequested_elements',
+      path: ['documents', documentIndex],
+      message: errorMessageValue(
+        `Document ${documentIndex} disclosed ${unrequestedClaims
+          .map((claim) => `'${claim.elementIdentifier}' in namespace '${claim.namespace}'`)
+          .join(', ')}, which ${docRequests} did not ask for`,
+        1000
+      ),
+      context: { elements: unrequestedClaims },
     })
   }
 
@@ -1708,24 +1674,31 @@ export const reportDeviceRequestMatch = (match: DeviceRequestMatchResult, onChec
     const sets = match.attribution.useCases
       .map(({ useCaseIndex, documentSet }) => `use case ${useCaseIndex} with doc requests ${documentSet.join(', ')}`)
       .join('; ')
-    onCheck({
-      status: 'WARNING',
-      check: 'Device response must only contain documents of one document set per use case',
-      category: 'DOCUMENT_FORMAT',
-      reason: `${unattributed.length === 1 ? 'Document' : 'Documents'} ${unattributed.map((document) => document.documentIndex).join(', ')} ${unattributed.length === 1 ? 'answers' : 'answer'} no doc request of the document sets the use cases are answered with (${sets})`,
+    issues.add({
+      severity: 'warning',
+      code: 'unattributed_documents',
+      path: ['documents'],
+      context: { documentIndexes: unattributed.map((document) => document.documentIndex) },
+      message: `${unattributed.length === 1 ? 'Document' : 'Documents'} ${unattributed.map((document) => document.documentIndex).join(', ')} ${unattributed.length === 1 ? 'answers' : 'answer'} no doc request of the document sets the use cases are answered with (${sets})`,
     })
   }
 
   if (match.unrequestedDocuments.length > 0) {
-    onCheck({
-      status: 'WARNING',
-      check: 'Device response must not contain documents that were not requested',
-      category: 'DOCUMENT_FORMAT',
-      reason: `Device response contains ${match.unrequestedDocuments
-        .map((document) => `document ${document.documentIndex} with docType '${document.docType}'`)
-        .join(', ')}, which the device request did not ask for`,
+    issues.add({
+      severity: 'warning',
+      code: 'unrequested_documents',
+      path: ['documents'],
+      message: errorMessageValue(
+        `Device response contains ${match.unrequestedDocuments
+          .map((document) => `document ${document.documentIndex} with docType '${document.docType}'`)
+          .join(', ')}, which the device request did not ask for`,
+        1000
+      ),
+      context: { documentIndexes: match.unrequestedDocuments.map((document) => document.documentIndex) },
     })
   }
+
+  return issues.result()
 }
 
 /**

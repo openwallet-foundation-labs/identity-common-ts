@@ -5,14 +5,14 @@ import {
   DeviceResponse,
   type DeviceResponseDocumentOptions,
   type DocRequest,
-  defaultVerificationCallback,
   type GetTrustedReaderCertificatesCallback,
+  type IssuerAuthVerifyOptions,
   IssuerSigned,
   type IssuerSignedVerificationResult,
+  type MdocVerificationResult,
   SessionTranscript,
-  type StatusVerificationOptions,
-  type VerificationCallback,
 } from './mdoc'
+import { assertVerified, MdocVerificationIssues } from './mdoc/verification-result'
 import { verifyAgeOverRequestLimit } from './utils/ageOver'
 import {
   type HolderCredential,
@@ -28,28 +28,62 @@ import { verifyVersion } from './utils/version'
  */
 export type DocRequestVerificationResult = DocRequestReaderAuthVerificationResult & { docRequest: DocRequest }
 
-export type DeviceRequestVerificationResult = {
+export type DeviceRequestVerificationResult = MdocVerificationResult & {
   /**
    * One entry per doc request in the device request, in request order.
    */
   docRequests: Array<DocRequestVerificationResult>
 }
 
+export type VerifyIssuerSignedOptions = IssuerAuthVerifyOptions & {
+  /** A string is base64url encoded, as OpenID4VCI defines it. */
+  issuerSigned: Uint8Array | string | IssuerSigned
+}
+
+export type VerifyDeviceRequestOptions = {
+  deviceRequest: Uint8Array | DeviceRequest
+  sessionTranscript: Uint8Array | SessionTranscript
+  /**
+   * Trust anchors for the reader's certificate chain. The chains of
+   * `DocRequest.readerAuth` and `DeviceRequest.readerAuthAll` are
+   * validated against these anchors (e.g. CAs listed in a RICAL — Reader
+   * Identification CA List, defined in ISO/IEC 18013-5 second edition
+   * Annex F), or against the anchors a
+   * {@link GetTrustedReaderCertificatesCallback} returns for its doc request.
+   *
+   * Without trust anchors the chain check of a request with reader auth
+   * fails, unless `disableCertificateChainValidation` is set.
+   */
+  trustedCertificates?: Array<Uint8Array> | GetTrustedReaderCertificatesCallback
+  /**
+   * Only verify reader-auth signatures, without establishing trust in the
+   * reader's certificate chain.
+   */
+  disableCertificateChainValidation?: boolean
+  /**
+   * Reference time for certificate `notBefore`/`notAfter` checks during
+   * chain validation. Defaults to the current time.
+   */
+  now?: Date
+}
+
 // biome-ignore lint/complexity/noStaticOnlyClass: part of the public API
 export class Holder {
   /**
-   * A string `issuerSigned` is base64url encoded, as OpenID4VCI defines it.
+   * Verify an issuer signed, e.g. when it is received from its issuer.
+   *
+   * @throws VerificationError with the issues when a check fails
    */
   public static async verifyIssuerSigned(
-    options: {
-      issuerSigned: Uint8Array | string | IssuerSigned
-      verificationCallback?: VerificationCallback
-      now?: Date
-      disableCertificateChainValidation?: boolean
-      trustedCertificates?: Array<{ issuance: Uint8Array[]; status?: Uint8Array[] }>
-      skewSeconds?: number
-      status?: StatusVerificationOptions
-    },
+    options: VerifyIssuerSignedOptions,
+    ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto' | 'fetch' | 'fetchLimits'>
+  ): Promise<IssuerSignedVerificationResult> {
+    return assertVerified(await Holder.safeVerifyIssuerSigned(options, ctx))
+  }
+
+  /** {@link Holder.verifyIssuerSigned}, but returns a failed check as an issue of a result that is not `valid` */
+  public static async safeVerifyIssuerSigned(
+    options: VerifyIssuerSignedOptions,
     ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto' | 'fetch' | 'fetchLimits'>
   ): Promise<IssuerSignedVerificationResult> {
     const issuerSigned =
@@ -59,7 +93,7 @@ export class Holder {
           ? IssuerSigned.decode(options.issuerSigned)
           : options.issuerSigned
 
-    return await issuerSigned.verify(options, ctx)
+    return await issuerSigned.safeVerify(options, ctx)
   }
 
   /**
@@ -69,35 +103,22 @@ export class Holder {
    * Every signature has to be valid. A doc request that more than one signature covers is trusted when one of their
    * readers is, see `trustedReaderAuthAllCertificateChain` in the result for whether that reader also signed the
    * `deviceRequestInfo`.
+   *
+   * @throws VerificationError with the issues when a check fails
    */
   public static async verifyDeviceRequest(
-    options: {
-      deviceRequest: Uint8Array | DeviceRequest
-      sessionTranscript: Uint8Array | SessionTranscript
-      verificationCallback?: VerificationCallback
-      /**
-       * Trust anchors for the reader's certificate chain. The chains of
-       * `DocRequest.readerAuth` and `DeviceRequest.readerAuthAll` are
-       * validated against these anchors (e.g. CAs listed in a RICAL — Reader
-       * Identification CA List, defined in ISO/IEC 18013-5 second edition
-       * Annex F), or against the anchors a
-       * {@link GetTrustedReaderCertificatesCallback} returns for its doc request.
-       *
-       * Without trust anchors the chain check of a request with reader auth
-       * FAILS, unless `disableCertificateChainValidation` is set.
-       */
-      trustedCertificates?: Array<Uint8Array> | GetTrustedReaderCertificatesCallback
-      /**
-       * Only verify reader-auth signatures, without establishing trust in the
-       * reader's certificate chain.
-       */
-      disableCertificateChainValidation?: boolean
-      /**
-       * Reference time for certificate `notBefore`/`notAfter` checks during
-       * chain validation. Defaults to the current time.
-       */
-      now?: Date
-    },
+    options: VerifyDeviceRequestOptions,
+    ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto'>
+  ): Promise<DeviceRequestVerificationResult> {
+    return assertVerified(await Holder.safeVerifyDeviceRequest(options, ctx))
+  }
+
+  /**
+   * {@link Holder.verifyDeviceRequest}, but returns a failed check as an issue of a result that is not `valid`, e.g. to
+   * answer only the doc requests with a `trustedReaderCertificateChain`.
+   */
+  public static async safeVerifyDeviceRequest(
+    options: VerifyDeviceRequestOptions,
     ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto'>
   ): Promise<DeviceRequestVerificationResult> {
     const deviceRequest =
@@ -107,14 +128,19 @@ export class Holder {
 
     const sessionTranscript = SessionTranscript.from(options.sessionTranscript)
 
-    const onCheck = options.verificationCallback ?? defaultVerificationCallback
-    verifyVersion({ structure: 'Device Request', version: deviceRequest.version }, onCheck)
-    verifyAgeOverRequestLimit(deviceRequest, onCheck)
+    const issues = new MdocVerificationIssues()
+    verifyVersion({ structure: 'Device Request', version: deviceRequest.version }, issues)
+    verifyAgeOverRequestLimit(deviceRequest, issues)
 
-    const readerAuthResults = await verifyDeviceRequestReaderAuth({ ...options, deviceRequest, sessionTranscript }, ctx)
+    const readerAuthResult = await verifyDeviceRequestReaderAuth({ ...options, deviceRequest, sessionTranscript }, ctx)
+    issues.issues.push(...readerAuthResult.issues)
 
     return {
-      docRequests: deviceRequest.docRequests.map((docRequest, index) => ({ docRequest, ...readerAuthResults[index] })),
+      ...issues.result(),
+      docRequests: deviceRequest.docRequests.map((docRequest, index) => ({
+        docRequest,
+        ...readerAuthResult.docRequests[index],
+      })),
     }
   }
 
