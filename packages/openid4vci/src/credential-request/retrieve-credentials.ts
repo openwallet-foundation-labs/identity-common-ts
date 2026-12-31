@@ -154,6 +154,14 @@ export interface RetrieveCredentialsWithCredentialConfigurationIdOptions extends
    */
   credentialConfigurationId: string
 
+  /**
+   * The credential identifier to request, from the `credential_identifiers` of the
+   * `authorization_details` in the token response. When set, the request carries
+   * `credential_identifier` instead of `credential_configuration_id`. The
+   * `credentialConfigurationId` is still required, to check it exists in the issuer metadata.
+   */
+  credentialIdentifier?: string
+
   proof?: CredentialRequestProof
   proofs?: CredentialRequestProofs
 }
@@ -176,7 +184,9 @@ export async function retrieveCredentialsWithCredentialConfigurationId(
   const credentialRequest: CredentialRequest = {
     ...options.additionalRequestPayload,
 
-    credential_configuration_id: options.credentialConfigurationId,
+    ...(options.credentialIdentifier
+      ? { credential_identifier: options.credentialIdentifier }
+      : { credential_configuration_id: options.credentialConfigurationId }),
     proof: options.proof,
     proofs: options.proofs,
     credential_response_encryption: options.credentialResponseEncryption,

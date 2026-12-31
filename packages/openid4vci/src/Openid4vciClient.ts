@@ -33,6 +33,7 @@ import { getCredentialRequestFormatPayloadForCredentialConfigurationId } from '.
 import {
   type RetrieveCredentialsResponseNotOk,
   type RetrieveCredentialsResponseOk,
+  type RetrieveCredentialsWithCredentialConfigurationIdOptions,
   type RetrieveCredentialsWithFormatOptions,
   type RetrieveDeferredCredentialsOptions,
   type RetrieveDeferredCredentialsResponseOk,
@@ -572,13 +573,14 @@ export class Openid4vciClient {
   /**
    * @throws Openid4vciRetrieveCredentialsError - if an unsuccessful response or the response couldn't be parsed as credential response
    * @throws ValidationError - if validation of the credential request failed
-   * @throws Openid4vciError - if the `credentialConfigurationId` couldn't be found, or if the the format specific request couldn't be constructed
+   * @throws Openid4vciError - if the `credentialConfigurationId` couldn't be found, if the format specific request couldn't be constructed, or if a `credentialIdentifier` is passed for an issuer below draft 15
    */
   public async retrieveCredentials({
     issuerMetadata,
     proof,
     proofs,
     credentialConfigurationId,
+    credentialIdentifier,
     additionalRequestPayload,
     accessToken,
     dpop,
@@ -594,7 +596,11 @@ export class Openid4vciClient {
     | 'dpop'
     | 'credentialResponseEncryption'
     | 'credentialRequestEncryption'
-  > & { credentialConfigurationId: string }) {
+  > &
+    Pick<
+      RetrieveCredentialsWithCredentialConfigurationIdOptions,
+      'credentialConfigurationId' | 'credentialIdentifier'
+    >) {
     let credentialResponse: RetrieveCredentialsResponseNotOk | RetrieveCredentialsResponseOk
 
     if (
@@ -604,6 +610,7 @@ export class Openid4vciClient {
       credentialResponse = await retrieveCredentialsWithCredentialConfigurationId({
         accessToken,
         credentialConfigurationId,
+        credentialIdentifier,
         issuerMetadata,
         additionalRequestPayload,
         proof,
@@ -613,6 +620,10 @@ export class Openid4vciClient {
         credentialResponseEncryption,
         credentialRequestEncryption,
       })
+    } else if (credentialIdentifier) {
+      throw new Openid4vciError(
+        'Requesting credentials based on credential identifier is not supported in OpenID4VCI below draft 15.'
+      )
     } else {
       const formatPayload = getCredentialRequestFormatPayloadForCredentialConfigurationId({
         credentialConfigurationId,
