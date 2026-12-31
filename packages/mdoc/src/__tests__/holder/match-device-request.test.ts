@@ -138,7 +138,7 @@ describe('Holder.matchDeviceRequest', () => {
 
   test('a credential of the requested docType reports the claims it is missing', async () => {
     const deviceRequest = createDeviceRequest([
-      { namespaces: { [mdlNamespace]: { family_name: true, portrait: true } } },
+      { namespaces: { [mdlNamespace]: { family_name: true, signature_usual_mark: true } } },
     ])
 
     const match = Holder.matchDeviceRequest({ deviceRequest, credentials: [await createIssuerSigned()] })
@@ -154,11 +154,11 @@ describe('Holder.matchDeviceRequest', () => {
       {
         success: false,
         namespace: mdlNamespace,
-        elementIdentifier: 'portrait',
+        elementIdentifier: 'signature_usual_mark',
         intentToRetain: true,
         optional: false,
         failure: 'notDisclosed',
-        reason: `Element 'portrait' in namespace '${mdlNamespace}' is not issuer-signed in the credential, and the device key is not authorized to sign it`,
+        reason: `Element 'signature_usual_mark' in namespace '${mdlNamespace}' is not issuer-signed in the credential, and the device key is not authorized to sign it`,
       },
     ])
   })
@@ -218,7 +218,7 @@ describe('Holder.matchDeviceRequest', () => {
     // Authorizing the device key for the whole namespace (18013-5 9.1.2.4) does not give the holder
     // a value for every element in it.
     const deviceRequest = createDeviceRequest([
-      { namespaces: { [mdlNamespace]: { family_name: true, portrait: true } } },
+      { namespaces: { [mdlNamespace]: { family_name: true, signature_usual_mark: true } } },
     ])
     const issuerSigned = await createIssuerSigned({
       keyAuthorizations: KeyAuthorizations.create({ namespaces: [mdlNamespace] }),
@@ -231,11 +231,11 @@ describe('Holder.matchDeviceRequest', () => {
       {
         success: false,
         namespace: mdlNamespace,
-        elementIdentifier: 'portrait',
+        elementIdentifier: 'signature_usual_mark',
         intentToRetain: true,
         optional: false,
         failure: 'notDisclosed',
-        reason: `Element 'portrait' in namespace '${mdlNamespace}' is not issuer-signed in the credential, so it has to be disclosed device-signed, but no value was provided for it in the device namespaces`,
+        reason: `Element 'signature_usual_mark' in namespace '${mdlNamespace}' is not issuer-signed in the credential, so it has to be disclosed device-signed, but no value was provided for it in the device namespaces`,
       },
     ])
 
@@ -464,7 +464,7 @@ describe('creating a response from a holder match', () => {
 
   test('a requested element that is neither issuer-signed nor authorized cannot be disclosed', async () => {
     const deviceRequest = createDeviceRequest([
-      { namespaces: { [mdlNamespace]: { family_name: true, portrait: true } } },
+      { namespaces: { [mdlNamespace]: { family_name: true, signature_usual_mark: true } } },
     ])
 
     await expect(
@@ -481,7 +481,7 @@ describe('creating a response from a holder match', () => {
 
   test('elements selects which requested elements are disclosed', async () => {
     const deviceRequest = createDeviceRequest([
-      { namespaces: { [mdlNamespace]: { family_name: true, given_name: false, portrait: true } } },
+      { namespaces: { [mdlNamespace]: { family_name: true, given_name: false, signature_usual_mark: true } } },
     ])
 
     const deviceResponse = await DeviceResponse.createWithDeviceRequest(
@@ -507,7 +507,7 @@ describe('creating a response from a holder match', () => {
         docRequests: [
           {
             docRequestIndex: 0,
-            elements: { [mdlNamespace]: { given_name: { optional: true }, portrait: { optional: true } } },
+            elements: { [mdlNamespace]: { given_name: { optional: true }, signature_usual_mark: { optional: true } } },
           },
         ],
       },
@@ -518,7 +518,7 @@ describe('creating a response from a holder match', () => {
     assert(docRequest.success)
     const { claims } = docRequest.validDocuments[0]
     expect(claims.validClaims.map((claim) => claim.elementIdentifier)).toEqual(['family_name'])
-    expect(claims.failedClaims.map((claim) => claim.elementIdentifier)).toEqual(['given_name', 'portrait'])
+    expect(claims.failedClaims.map((claim) => claim.elementIdentifier)).toEqual(['given_name', 'signature_usual_mark'])
   })
 
   test('only selected requested elements are disclosed device-signed', async () => {

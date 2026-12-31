@@ -16,6 +16,7 @@ import {
 import { IssuerSignedBuilder } from '../../mdoc/builders/issuer-signed-builder'
 import { DEVICE_JWK_PUBLIC, ISSUER_CERTIFICATE, ISSUER_PRIVATE_KEY_JWK } from '../config'
 import { mdocContext } from '../context'
+import { mdlElements } from '../mdl-elements'
 
 const claims = {
   family_name: 'Jones',
@@ -25,8 +26,9 @@ const claims = {
   expiry_date: new Date('2028-09-30'),
   issuing_country: 'US',
   issuing_authority: 'NY DMV',
+  un_distinguishing_sign: 'USA',
   document_number: '01-856-5050',
-  portrait: 'bstr',
+  portrait: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
   driving_privileges: [
     {
       vehicle_category_code: 'A',
@@ -146,7 +148,7 @@ describe('issuer signed builder', () => {
   test('should support certificate chain with multiple certificates', async () => {
     const issuerSignedBuilder = new IssuerSignedBuilder('org.iso.18013.5.1.mDL', mdocContext).addIssuerNamespace(
       'org.iso.18013.5.1',
-      { family_name: 'Smith' }
+      mdlElements
     )
 
     const cert1 = new Uint8Array(new X509Certificate(ISSUER_CERTIFICATE).rawData)
@@ -182,7 +184,7 @@ describe('issuer signed builder', () => {
 
   test('a single certificate is encoded as a byte string in the x5chain header (RFC 9360)', async () => {
     const issuerSigned = await new IssuerSignedBuilder('org.iso.18013.5.1.mDL', mdocContext)
-      .addIssuerNamespace('org.iso.18013.5.1', { family_name: 'Smith' })
+      .addIssuerNamespace('org.iso.18013.5.1', mdlElements)
       .sign({ ...signOptions, validityInfo: { signed, validFrom, validUntil } })
 
     const x5chain = issuerSigned.issuerAuth.unprotectedHeaders.headers?.get(RegisteredCwtHeaderClaimKey.X5Chain)
@@ -197,7 +199,7 @@ describe('issuer signed builder', () => {
   ])('signing throws when %s (9.1.2.4)', async (_, validityInfo) => {
     const issuerSignedBuilder = new IssuerSignedBuilder('org.iso.18013.5.1.mDL', mdocContext).addIssuerNamespace(
       'org.iso.18013.5.1',
-      { family_name: 'Smith' }
+      mdlElements
     )
 
     await expect(issuerSignedBuilder.sign({ ...signOptions, validityInfo })).rejects.toThrow(InvalidValidityInfoError)
@@ -206,7 +208,7 @@ describe('issuer signed builder', () => {
   test('validFrom may be signed', async () => {
     const issuerSignedBuilder = new IssuerSignedBuilder('org.iso.18013.5.1.mDL', mdocContext).addIssuerNamespace(
       'org.iso.18013.5.1',
-      { family_name: 'Smith' }
+      mdlElements
     )
 
     await expect(
@@ -217,7 +219,7 @@ describe('issuer signed builder', () => {
   test('adding an element identifier twice to a namespace throws', () => {
     const issuerSignedBuilder = new IssuerSignedBuilder('org.iso.18013.5.1.mDL', mdocContext).addIssuerNamespace(
       'org.iso.18013.5.1',
-      { family_name: 'Smith' }
+      mdlElements
     )
 
     expect(() => issuerSignedBuilder.addIssuerNamespace('org.iso.18013.5.1', { family_name: 'Jones' })).toThrow(
@@ -228,9 +230,10 @@ describe('issuer signed builder', () => {
   })
 
   test('adding elements that throw leaves the namespace unchanged', async () => {
+    const { given_name: _, ...elementsWithoutGivenName } = mdlElements
     const issuerSignedBuilder = new IssuerSignedBuilder('org.iso.18013.5.1.mDL', mdocContext).addIssuerNamespace(
       'org.iso.18013.5.1',
-      { family_name: 'Smith' }
+      elementsWithoutGivenName
     )
 
     // `given_name` comes before the duplicate, so it would be added before the call throws.
@@ -249,7 +252,7 @@ describe('issuer signed builder', () => {
     })
     expect(
       issuerSigned.issuerNamespaces?.issuerNamespaces.get('org.iso.18013.5.1')?.map((item) => item.elementIdentifier)
-    ).toEqual(['family_name', 'given_name'])
+    ).toEqual([...Object.keys(elementsWithoutGivenName), 'given_name'])
   })
 
   test('adding an element throws when the generated digest ID is already used in the namespace', () => {
@@ -259,7 +262,7 @@ describe('issuer signed builder', () => {
     }
 
     expect(() =>
-      new IssuerSignedBuilder('org.iso.18013.5.1.mDL', constantContext).addIssuerNamespace('org.iso.18013.5.1', {
+      new IssuerSignedBuilder('org.iso.18013.5.1.mDL', constantContext).addIssuerNamespace('org.example', {
         a: 1,
         b: 2,
       })

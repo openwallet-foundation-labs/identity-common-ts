@@ -21,6 +21,7 @@ import {
 import { DEVICE_JWK_PUBLIC, ISSUER_PRIVATE_KEY_JWK } from '../config'
 import { mdocContext } from '../context'
 import { createIssuerSigned, issuerCertificate, mdlDocType, mdlNamespace } from '../iso-mdoc-dc-api/fixtures'
+import { mdlElements } from '../mdl-elements'
 
 x509.cryptoProvider.set(nodeCrypto.webcrypto as unknown as Crypto)
 
@@ -87,7 +88,7 @@ async function collectIssuerChecks(options: {
   const { iacaCertificate, documentSignerCertificate, signingKey } = await createDocumentSignerCertificate(options)
 
   const issuer = new Issuer(mdlDocType, mdocContext)
-  issuer.addIssuerNamespace(mdlNamespace, { family_name: 'Doe', ...options.claims })
+  issuer.addIssuerNamespace(mdlNamespace, { ...mdlElements, ...options.claims })
 
   const signed = new Date(Date.now() - 60_000)
   const issuerSigned = await issuer.sign({
@@ -222,7 +223,7 @@ describe('issuer auth checks', () => {
 
     test('includeX5t adds a SHA-256 x5t of the issuer certificate that verifies', async () => {
       const issuer = new Issuer(mdlDocType, mdocContext)
-      issuer.addIssuerNamespace(mdlNamespace, { family_name: 'Doe' })
+      issuer.addIssuerNamespace(mdlNamespace, mdlElements)
       const signed = new Date(Date.now() - 60_000)
       const issuerSigned = await issuer.sign({
         signingKey: CoseKey.fromJwk(ISSUER_PRIVATE_KEY_JWK),

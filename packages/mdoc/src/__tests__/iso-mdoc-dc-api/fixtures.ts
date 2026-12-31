@@ -3,6 +3,7 @@ import { X509Certificate } from '@peculiar/x509'
 import { CoseKey, DeviceKey, Issuer, type KeyAuthorizations, SignatureAlgorithm } from '../..'
 import { DEVICE_JWK_PUBLIC, ISSUER_CERTIFICATE, ISSUER_PRIVATE_KEY_JWK } from '../config'
 import { mdocContext } from '../context'
+import { mdlElements } from '../mdl-elements'
 
 export const RECIPIENT_JWK_PRIVATE = {
   kty: 'EC',
@@ -33,9 +34,7 @@ export async function createIssuerSigned(options?: {
   const issuer = new Issuer(docType, mdocContext)
 
   issuer.addIssuerNamespace(mdlNamespace, {
-    family_name: 'Doe',
-    given_name: 'John',
-    birth_date: '1990-01-01',
+    ...mdlElements,
     ...options?.claims,
   })
 

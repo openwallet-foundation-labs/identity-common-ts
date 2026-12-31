@@ -65,6 +65,13 @@ export class AtLeastOneCertificateRequiredError extends MdlError {}
 export class DuplicateElementIdentifierError extends MdlError {}
 
 /**
+ * The data elements to issue in a namespace of the mDL (ISO/IEC 18013-5 7.2) or the EU PID (PID Rulebook 3.1) are not
+ * what it specifies: a required element is missing, one has an invalid value, or one is not defined. The `issues` say
+ * which, with the element identifier as the first segment of their `path`.
+ */
+export class InvalidDataElementsError extends MdlError {}
+
+/**
  * ISO/IEC 18013-5 9.1.2.4: "The validFrom element shall be equal or later than the signed element",
  * and "the validUntil element shall be later than the validFrom element".
  */
