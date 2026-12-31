@@ -8,12 +8,11 @@ import { type DecodeJwtResult, decodeJwt, decodeJwtHeader } from '../jwt/decode-
 import { signJwt } from '../jwt/sign-jwt'
 import { verifyJwt } from '../jwt/verify-jwt'
 import { zJwtPayload } from '../jwt/z-jwt'
-import { claimIssue, createEs256Context, unsignedCompactJws, validationIssue } from './context'
+import { claimIssue, createEs256Context, p256PublicJwk, unsignedCompactJws, validationIssue } from './context'
 
 const now = new Date('2026-09-15T12:00:00Z')
 const hourAgo = dateToSeconds(now) - 3600
 const hourAhead = dateToSeconds(now) + 3600
-const ecJwk = { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }
 const verifiedWith =
   (signerJwk: Record<string, unknown>): VerifyJwsCallback =>
   () => ({ verified: true, signerJwk: { kty: 'EC', ...signerJwk } })
@@ -31,7 +30,7 @@ describe('verifyJwt with a header schema that drops the registered parameters', 
     const jwt = unsignedCompactJws({ alg: 'HS256', typ: 'example+jwt' }, { iss: 'https://issuer.example' })
 
     await expect(
-      verifyJwt({ jwt, headerSchema: zTypOnlyHeader, verifyJwsCallback: verifiedWith(ecJwk), now })
+      verifyJwt({ jwt, headerSchema: zTypOnlyHeader, verifyJwsCallback: verifiedWith(p256PublicJwk), now })
     ).rejects.toThrow(validationIssue(['alg'], 'invalid_value'))
   })
 
@@ -42,7 +41,7 @@ describe('verifyJwt with a header schema that drops the registered parameters', 
       verifyJwt({
         jwt,
         headerSchema: zTypOnlyHeader,
-        verifyJwsCallback: verifiedWith({ kty: 'RSA', n: 'n', e: 'AQAB' }),
+        verifyJwsCallback: verifiedWith({ kty: 'RSA', n: 'bW9kdWx1cw', e: 'AQAB' }),
         now,
       })
     ).rejects.toThrow(`Algorithm 'ES256' requires a key with kty 'EC', but the key has kty 'RSA'.`)
@@ -75,7 +74,7 @@ describe('verifyJwt with a header schema that drops the registered parameters', 
       headerSchema: zTypOnlyHeader,
       verifyJwsCallback: (_signer, context) => {
         contexts.push(context)
-        return { verified: true, signerJwk: ecJwk }
+        return { verified: true, signerJwk: p256PublicJwk }
       },
       now,
     })
@@ -86,7 +85,12 @@ describe('verifyJwt with a header schema that drops the registered parameters', 
   it('returns the header as the schema returned it', async () => {
     const jwt = unsignedCompactJws({ alg: 'ES256', typ: 'example+jwt' }, { iss: 'https://issuer.example' })
 
-    const verified = await verifyJwt({ jwt, headerSchema: zTypOnlyHeader, verifyJwsCallback: verifiedWith(ecJwk), now })
+    const verified = await verifyJwt({
+      jwt,
+      headerSchema: zTypOnlyHeader,
+      verifyJwsCallback: verifiedWith(p256PublicJwk),
+      now,
+    })
 
     expect(verified.header).toEqual({ typ: 'example+jwt' })
   })
@@ -97,7 +101,7 @@ describe('verifyJwt with a payload schema that drops the registered claims', () 
     verifyJwt({
       jwt: unsignedCompactJws({ alg: 'ES256' }, payload),
       payloadSchema: zIssOnlyPayload,
-      verifyJwsCallback: verifiedWith(ecJwk),
+      verifyJwsCallback: verifiedWith(p256PublicJwk),
       now,
       ...options,
     })
@@ -120,7 +124,7 @@ describe('verifyJwt with a payload schema that drops the registered claims', () 
     )
 
     await expect(
-      verifyJwt({ jwt, payloadSchema: zNoIssPayload, verifyJwsCallback: verifiedWith(ecJwk), now })
+      verifyJwt({ jwt, payloadSchema: zNoIssPayload, verifyJwsCallback: verifiedWith(p256PublicJwk), now })
     ).rejects.toThrow(validationIssue(['kid'], 'claim_value_mismatch'))
   })
 
@@ -132,7 +136,7 @@ describe('verifyJwt with a payload schema that drops the registered claims', () 
       {
         verifyJwsCallback: (_signer, context) => {
           contexts.push(context)
-          return { verified: true, signerJwk: ecJwk }
+          return { verified: true, signerJwk: p256PublicJwk }
         },
       }
     )
@@ -156,7 +160,7 @@ describe('verifyJwt with a payload schema that fills in registered claims', () =
       verifyJwt({
         jwt,
         payloadSchema: zIssuedNowPayload,
-        verifyJwsCallback: verifiedWith(ecJwk),
+        verifyJwsCallback: verifiedWith(p256PublicJwk),
         now,
         maxAgeSeconds: 60,
       })
@@ -168,7 +172,7 @@ describe('verifyJwt with a payload schema that fills in registered claims', () =
       verifyJwt({
         jwt,
         payloadSchema: zIssuedNowPayload,
-        verifyJwsCallback: verifiedWith(ecJwk),
+        verifyJwsCallback: verifiedWith(p256PublicJwk),
         now,
         requiredClaims: ['iat'],
       })
@@ -228,7 +232,7 @@ describe('verifyJwt with a decoded JWT that was not returned by decodeJwt', () =
   it("rejects a header whose alg is 'none'", async () => {
     const jwt = decoded({ alg: 'none' }, { iss: 'https://issuer.example' }) as unknown as DecodeJwtResult
 
-    await expect(verifyJwt({ jwt, verifyJwsCallback: verifiedWith(ecJwk), now })).rejects.toThrow(
+    await expect(verifyJwt({ jwt, verifyJwsCallback: verifiedWith(p256PublicJwk), now })).rejects.toThrow(
       expect.objectContaining({
         name: JoseError.name,
         message: expect.stringContaining(`value may not be 'none'`),
@@ -239,7 +243,7 @@ describe('verifyJwt with a decoded JWT that was not returned by decodeJwt', () =
   it('rejects claims that are not valid registered claims', async () => {
     const jwt = decoded({ alg: 'ES256' }, { exp: 'tomorrow' }) as unknown as DecodeJwtResult
 
-    await expect(verifyJwt({ jwt, verifyJwsCallback: verifiedWith(ecJwk), now })).rejects.toThrow(JoseError)
+    await expect(verifyJwt({ jwt, verifyJwsCallback: verifiedWith(p256PublicJwk), now })).rejects.toThrow(JoseError)
   })
 
   it('does not apply the schemas passed next to a decoded JWT', async () => {
@@ -251,7 +255,7 @@ describe('verifyJwt with a decoded JWT that was not returned by decodeJwt', () =
       jwt,
       headerSchema: z.object({ typ: z.literal('other+jwt') }),
       payloadSchema: z.object({ vct: z.string() }),
-      verifyJwsCallback: verifiedWith(ecJwk),
+      verifyJwsCallback: verifiedWith(p256PublicJwk),
       now,
     })
 
@@ -266,7 +270,7 @@ describe('verifyJwt with a decoded JWT that was not returned by decodeJwt', () =
       registeredPayload: { iss: 'https://issuer.example' },
     }
 
-    await expect(verifyJwt({ jwt, verifyJwsCallback: verifiedWith(ecJwk), now })).rejects.toThrow(
+    await expect(verifyJwt({ jwt, verifyJwsCallback: verifiedWith(p256PublicJwk), now })).rejects.toThrow(
       validationIssue(['alg'], 'invalid_value')
     )
   })
@@ -311,7 +315,7 @@ describe('decodeJwtHeader of a compact JWE', () => {
   })
 
   it('rejects an ephemeral public key that carries private key material', () => {
-    const epk = { kty: 'EC', crv: 'P-256', x: 'x', y: 'y', d: 'd' }
+    const epk = { ...p256PublicJwk, d: '870MB6gfuTJ4HtUnUvYMyJpr5eUZNP4Bk43bVdj3eAE' }
 
     expect(() => decodeJwtHeader({ jwt: jwe({ alg: 'ECDH-ES', enc: 'A256GCM', epk }) })).toThrow(
       `the jwk contains the private key member 'd'`

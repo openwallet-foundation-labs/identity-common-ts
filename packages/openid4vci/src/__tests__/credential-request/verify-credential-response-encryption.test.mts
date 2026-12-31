@@ -5,7 +5,13 @@ import { verifyCredentialResponseEncryption } from '../../credential-request/ver
 import type { CredentialIssuerMetadata } from '../../metadata/credential-issuer/z-credential-issuer-metadata'
 import { Openid4vciVersion } from '../../version'
 
-const jwk = { kty: 'EC', crv: 'P-256', x: 'x', y: 'y', alg: 'ECDH-ES' }
+const jwk = {
+  kty: 'EC',
+  crv: 'P-256',
+  x: 'MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4',
+  y: '4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM',
+  alg: 'ECDH-ES',
+}
 
 const supported = {
   alg_values_supported: ['ECDH-ES'],

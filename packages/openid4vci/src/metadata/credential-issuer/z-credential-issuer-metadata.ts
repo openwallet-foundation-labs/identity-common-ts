@@ -146,7 +146,7 @@ const zCredentialIssuerMetadataDisplayEntry = z
   })
 export type CredentialIssuerMetadataDisplayEntry = z.infer<typeof zCredentialIssuerMetadataDisplayEntry>
 
-export const zCredentialRequestEncryptionJwk = zJwk.extend({
+export const zCredentialRequestEncryptionJwk = zJwk.safeExtend({
   kid: zNonEmptyString,
   alg: zJweAlg,
 })

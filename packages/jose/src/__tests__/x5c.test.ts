@@ -11,7 +11,7 @@ import { decodeJwtHeader } from '../jwt/decode-jwt'
 import { signJwt } from '../jwt/sign-jwt'
 import { verifyJwt } from '../jwt/verify-jwt'
 import { certificateChain, emptySequence, leafCertificate, rfc7517Certificate, rootCertificate } from './certificates'
-import { createEs256Context, unsignedCompactJws } from './context'
+import { createEs256Context, p256PublicJwk, unsignedCompactJws } from './context'
 
 /**
  * RFC 7515 section 4.1.6 and RFC 7517 section 4.7: `x5c` is a chain of one or more certificates, each
@@ -147,11 +147,9 @@ const rejectedCertificates: RejectedCertificate[] = [
   },
 ]
 
-const ecJwk = { kty: 'EC', crv: 'P-256', x: 'eA', y: 'eQ' }
-
 describe.each([
   ['the JWS protected header', (x5c: unknown) => zJwsProtectedHeader.safeParse({ alg: 'ES256', x5c })],
-  ['a JWK', (x5c: unknown) => zJwk.safeParse({ ...ecJwk, x5c })],
+  ['a JWK', (x5c: unknown) => zJwk.safeParse({ ...p256PublicJwk, x5c })],
   ['the JWE header', (x5c: unknown) => zJweHeader.safeParse({ alg: 'ECDH-ES', enc: 'A128GCM', x5c })],
 ])('the x5c of %s', (_, parse) => {
   it('accepts a certificate chain of a leaf and its root', () => {
@@ -239,7 +237,7 @@ describe('an x5c that is not valid in a token', () => {
         jwt,
         verifyJwsCallback: () => {
           callbackCalled = true
-          return { verified: true, signerJwk: ecJwk }
+          return { verified: true, signerJwk: p256PublicJwk }
         },
       })
     ).rejects.toThrow(joseError(JoseError, 'Expected a certificate chain of at least one certificate'))
@@ -247,7 +245,10 @@ describe('an x5c that is not valid in a token', () => {
   })
 
   it('fails parsing a JWS whose jwk header parameter carries an x5c that is not DER, naming the entry', () => {
-    const jws = unsignedCompactJws({ alg: 'ES256', jwk: { ...ecJwk, x5c: [base64.encode(stringToBytes('cert'))] } }, {})
+    const jws = unsignedCompactJws(
+      { alg: 'ES256', jwk: { ...p256PublicJwk, x5c: [base64.encode(stringToBytes('cert'))] } },
+      {}
+    )
 
     expect(() => parseJws({ jws })).toThrow(
       joseError(JoseError, `jwk.x5c.0: ${derProblem('they do not start with the SEQUENCE tag (0x30)')}`)
@@ -264,7 +265,9 @@ describe('an x5c that is not valid in a token', () => {
   })
 
   it('fails parsing a JWK Set with a key whose x5c is base64url, naming the key and the entry', () => {
-    const result = zJwkSet.safeParse({ keys: [ecJwk, { ...ecJwk, x5c: [leafCertificate.replace(/\+/g, '-')] }] })
+    const result = zJwkSet.safeParse({
+      keys: [p256PublicJwk, { ...p256PublicJwk, x5c: [leafCertificate.replace(/\+/g, '-')] }],
+    })
 
     expect(result.error?.issues).toEqual([
       expect.objectContaining({ path: ['keys', 1, 'x5c', 0], message: base64Problem }),

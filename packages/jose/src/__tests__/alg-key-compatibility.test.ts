@@ -1,3 +1,4 @@
+import { base64url } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
 import { isJwaSignatureAlgorithm, isSymmetricSignatureAlgorithm, JwaSignatureAlgorithm } from '../jwa/algorithms'
 import { assertKeyAllowedForSignatureAlgorithm } from '../jwa/key-compatibility'
@@ -5,6 +6,8 @@ import type { Jwk } from '../jwk/z-jwk'
 import { parseJws } from '../jws/parse-jws'
 import { assertJwsAlgorithmAllowed, verifyJwsSignature } from '../jws/verify-jws'
 import { unsignedCompactJws, validationIssue } from './context'
+
+const bytes = (length: number) => base64url.encode(new Uint8Array(length).fill(1))
 
 /** Matches a `JoseError` for a member of the key that does not fit the algorithm, with the `allowed` values. */
 const keyMemberNotAllowed = (member: string, allowed?: string[]) =>
@@ -16,13 +19,13 @@ const algNotAllowed = validationIssue(['alg'], 'invalid_value')
 const keys = {
   oct: { kty: 'oct', k: 'c2VjcmV0' },
   rsa: { kty: 'RSA', n: 'bW9kdWx1cw', e: 'AQAB' },
-  p256: { kty: 'EC', crv: 'P-256', x: 'eA', y: 'eQ' },
-  p384: { kty: 'EC', crv: 'P-384', x: 'eA', y: 'eQ' },
-  p521: { kty: 'EC', crv: 'P-521', x: 'eA', y: 'eQ' },
-  secp256k1: { kty: 'EC', crv: 'secp256k1', x: 'eA', y: 'eQ' },
-  ed25519: { kty: 'OKP', crv: 'Ed25519', x: 'eA' },
-  ed448: { kty: 'OKP', crv: 'Ed448', x: 'eA' },
-  x25519: { kty: 'OKP', crv: 'X25519', x: 'eA' },
+  p256: { kty: 'EC', crv: 'P-256', x: bytes(32), y: bytes(32) },
+  p384: { kty: 'EC', crv: 'P-384', x: bytes(48), y: bytes(48) },
+  p521: { kty: 'EC', crv: 'P-521', x: bytes(66), y: bytes(66) },
+  secp256k1: { kty: 'EC', crv: 'secp256k1', x: bytes(32), y: bytes(32) },
+  ed25519: { kty: 'OKP', crv: 'Ed25519', x: bytes(32) },
+  ed448: { kty: 'OKP', crv: 'Ed448', x: bytes(57) },
+  x25519: { kty: 'OKP', crv: 'X25519', x: bytes(32) },
 } satisfies Record<string, Jwk>
 
 type KeyName = keyof typeof keys

@@ -5,7 +5,7 @@ import { parseJws } from '../jws/parse-jws'
 import { signCompactJws } from '../jws/sign-jws'
 import { verifyJwsSignature } from '../jws/verify-jws'
 import { verifyJwt } from '../jwt/verify-jwt'
-import { createEs256Context, unsignedCompactJws, validationIssue } from './context'
+import { createEs256Context, p256PublicJwk, unsignedCompactJws, validationIssue } from './context'
 
 const encode = (value: unknown) => base64url.encode(stringToBytes(JSON.stringify(value)))
 
@@ -22,6 +22,12 @@ describe('a verification callback that reports success without the key it verifi
 
   it('fails verification when signerJwk has no kty', async () => {
     const verifyJwsCallback = (() => ({ verified: true, signerJwk: { crv: 'P-256' } })) as unknown as VerifyJwsCallback
+
+    await expect(verifyJwsSignature({ jws: jws(), verifyJwsCallback })).rejects.toThrow(expectedError)
+  })
+
+  it('fails verification when signerJwk is not valid for its key type', async () => {
+    const verifyJwsCallback: VerifyJwsCallback = () => ({ verified: true, signerJwk: { kty: 'EC', crv: 'P-256' } })
 
     await expect(verifyJwsSignature({ jws: jws(), verifyJwsCallback })).rejects.toThrow(expectedError)
   })
@@ -70,7 +76,7 @@ describe('the compact serialization given to the verification callback', () => {
     const contexts: VerifyJwsCallbackContext[] = []
     const verifyJwsCallback: VerifyJwsCallback = (_signer, context) => {
       contexts.push(context)
-      return { verified: true, signerJwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' } }
+      return { verified: true, signerJwk: p256PublicJwk }
     }
     return { contexts, verifyJwsCallback }
   }

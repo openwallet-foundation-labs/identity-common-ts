@@ -1,9 +1,10 @@
-import { type Hasher, parseWithSchema, stringToBytes } from '@owf/identity-common'
+import { base64url, type Hasher, parseWithSchema, stringToBytes } from '@owf/identity-common'
 import { describe, expect, it } from 'vitest'
 import { JoseError } from '../error'
 import { extractJwkFromJwkSet, isJwkInSet } from '../jwk/jwks'
 import { calculateJwkThumbprint, calculateJwkThumbprintUri } from '../jwk/thumbprint'
 import { zPublicJwk } from '../jwk/z-jwk'
+import { p256PublicJwk } from './context'
 
 const hashCallback: Hasher = async (data, alg) =>
   new Uint8Array(
@@ -61,36 +62,50 @@ describe('calculateJwkThumbprint', () => {
 
 describe('zPublicJwk', () => {
   it('accepts a public key', () => {
-    expect(zPublicJwk.safeParse({ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }).success).toBe(true)
+    expect(zPublicJwk.safeParse(p256PublicJwk).success).toBe(true)
   })
 
   it('rejects a private key', () => {
-    const result = zPublicJwk.safeParse({ kty: 'EC', crv: 'P-256', x: 'x', y: 'y', d: 'd' })
+    const result = zPublicJwk.safeParse({ ...p256PublicJwk, d: '870MB6gfuTJ4HtUnUvYMyJpr5eUZNP4Bk43bVdj3eAE' })
 
     expect(result.success).toBe(false)
     expect(result.error?.issues[0].message).toContain(`private key member 'd'`)
   })
 
   it('reports each private key member as not_allowed at its path', () => {
-    const result = parseWithSchema(zPublicJwk, { kty: 'RSA', n: 'n', e: 'e', d: 'd', p: 'p' })
+    const result = parseWithSchema(zPublicJwk, {
+      kty: 'RSA',
+      n: 'bg',
+      e: 'AQAB',
+      d: 'ZA',
+      p: 'cA',
+      q: 'cQ',
+      dp: 'ZHA',
+      dq: 'ZHE',
+      qi: 'cWk',
+    })
 
     expect(result.success ? [] : result.issues.map(({ code, path }) => ({ code, path }))).toEqual([
       { code: 'not_allowed', path: ['d'] },
       { code: 'not_allowed', path: ['p'] },
+      { code: 'not_allowed', path: ['q'] },
+      { code: 'not_allowed', path: ['dp'] },
+      { code: 'not_allowed', path: ['dq'] },
+      { code: 'not_allowed', path: ['qi'] },
     ])
   })
 
   it('rejects a symmetric key', () => {
-    expect(parseWithSchema(zPublicJwk, { kty: 'oct', k: 'k' })).toMatchObject({
+    expect(parseWithSchema(zPublicJwk, { kty: 'oct', k: 'c2VjcmV0' })).toMatchObject({
       success: false,
       issues: [{ code: 'not_allowed', path: ['k'] }],
     })
   })
 
   it('rejects the private key of an AKP key', () => {
-    const publicKey = { kty: 'AKP', alg: 'ML-DSA-44', pub: 'pub' }
+    const publicKey = { kty: 'AKP', alg: 'ML-DSA-44', pub: base64url.encode(new Uint8Array(1312)) }
     expect(parseWithSchema(zPublicJwk, publicKey).success).toBe(true)
-    expect(parseWithSchema(zPublicJwk, { ...publicKey, priv: 'priv' })).toMatchObject({
+    expect(parseWithSchema(zPublicJwk, { ...publicKey, priv: base64url.encode(new Uint8Array(32)) })).toMatchObject({
       success: false,
       issues: [{ code: 'not_allowed', path: ['priv'] }],
     })

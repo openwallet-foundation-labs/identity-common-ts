@@ -1,4 +1,14 @@
-import { addValidationIssue, bytesToString, concatBytes, errorMessageValue, stringToBytes } from '@owf/identity-common'
+import {
+  addValidationIssue,
+  bytesToString,
+  concatBytes,
+  ecCoordinateLengths,
+  errorMessageValue,
+  mlDsaPublicKeyLengths,
+  mlDsaSeedLength,
+  okpKeyLengths,
+  stringToBytes,
+} from '@owf/identity-common'
 import { z } from 'zod'
 import { CborStructure } from '../../cbor'
 import { toLoggable } from '../../utils/loggable'
@@ -84,10 +94,10 @@ const zOkpCurve = z.literal([Curve.X25519, Curve.X448, Curve.Ed25519, Curve.Ed44
  * RFC 9053 § 7.1.1: `x` and `y` keep their leading zeros, so they are as long as the field of the
  * curve. `d` is only "the private key", so its length is not checked.
  */
-const ecCoordinateLengths: Record<z.output<typeof zEcCurve>, number> = {
-  [Curve['P-256']]: 32,
-  [Curve['P-384']]: 48,
-  [Curve['P-521']]: 66,
+const ecCurveCoordinateLengths: Record<z.output<typeof zEcCurve>, number> = {
+  [Curve['P-256']]: ecCoordinateLengths['P-256'],
+  [Curve['P-384']]: ecCoordinateLengths['P-384'],
+  [Curve['P-521']]: ecCoordinateLengths['P-521'],
   [Curve.BrainpoolP256r1]: 32,
   [Curve.BrainpoolP320r1]: 40,
   [Curve.BrainpoolP384r1]: 48,
@@ -95,11 +105,11 @@ const ecCoordinateLengths: Record<z.output<typeof zEcCurve>, number> = {
 }
 
 /** RFC 8032 § 5.1.5 and § 5.2.5, RFC 7748 § 6: the size of the public and the private key. */
-const okpKeyLengths: Record<z.output<typeof zOkpCurve>, number> = {
-  [Curve.X25519]: 32,
-  [Curve.X448]: 56,
-  [Curve.Ed25519]: 32,
-  [Curve.Ed448]: 57,
+const okpCurveKeyLengths: Record<z.output<typeof zOkpCurve>, number> = {
+  [Curve.X25519]: okpKeyLengths.X25519,
+  [Curve.X448]: okpKeyLengths.X448,
+  [Curve.Ed25519]: okpKeyLengths.Ed25519,
+  [Curve.Ed448]: okpKeyLengths.Ed448,
 }
 
 /** Adds an issue when the byte string at `label` is not the `length` that `subject` requires. */
@@ -163,7 +173,7 @@ const zEcKey = typedMap(
       key,
       label,
       keyLabels: ecKeyLabels,
-      length: ecCoordinateLengths[curve],
+      length: ecCurveCoordinateLengths[curve],
       subject: Curve[curve],
     })
   }
@@ -183,7 +193,13 @@ const zOkpKey = typedMap(
   if (curve === undefined) return
 
   for (const label of [OkpKeyParameter.X, OkpKeyParameter.D]) {
-    validateLength(ctx, { key, label, keyLabels: okpKeyLabels, length: okpKeyLengths[curve], subject: Curve[curve] })
+    validateLength(ctx, {
+      key,
+      label,
+      keyLabels: okpKeyLabels,
+      length: okpCurveKeyLengths[curve],
+      subject: Curve[curve],
+    })
   }
 }, whenValid)
 
@@ -195,14 +211,11 @@ const zOctKey = typedMap(
 ).out
 
 /** RFC 9964 § 5: the size in bytes of `pub` for each ML-DSA algorithm. */
-const mlDsaPublicKeyLengths = new Map<unknown, number>([
-  [SignatureAlgorithm['ML-DSA-44'], 1312],
-  [SignatureAlgorithm['ML-DSA-65'], 1952],
-  [SignatureAlgorithm['ML-DSA-87'], 2592],
+const mlDsaAlgorithmKeyLengths = new Map<unknown, number>([
+  [SignatureAlgorithm['ML-DSA-44'], mlDsaPublicKeyLengths['ML-DSA-44']],
+  [SignatureAlgorithm['ML-DSA-65'], mlDsaPublicKeyLengths['ML-DSA-65']],
+  [SignatureAlgorithm['ML-DSA-87'], mlDsaPublicKeyLengths['ML-DSA-87']],
 ])
-
-/** RFC 9964 § 4: `priv` is the seed, for every ML-DSA algorithm. */
-const mlDsaSeedLength = 32
 
 const akpKeyLabels = { ...CoseKeyParameter, ...AkpKeyParameter }
 
@@ -220,14 +233,14 @@ const zAkpKey = typedMap(
   { keyLabels: akpKeyLabels }
 ).out.superRefine((key, ctx) => {
   const algorithm = key.get(CoseKeyParameter.Algorithm)
-  const publicKeyLength = mlDsaPublicKeyLengths.get(algorithm)
+  const publicKeyLength = mlDsaAlgorithmKeyLengths.get(algorithm)
   if (publicKeyLength === undefined) {
     addValidationIssue(ctx, {
       code: 'unsupported',
       message: 'An AKP key requires the alg ML-DSA-44, ML-DSA-65 or ML-DSA-87',
       path: [CoseKeyParameter.Algorithm],
       pathLabels: [keyLabel(CoseKeyParameter.Algorithm, akpKeyLabels)],
-      context: { supported: [...mlDsaPublicKeyLengths.keys()] },
+      context: { supported: [...mlDsaAlgorithmKeyLengths.keys()] },
     })
     return
   }

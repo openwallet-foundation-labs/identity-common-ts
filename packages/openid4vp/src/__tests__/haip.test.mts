@@ -2,7 +2,14 @@ import { describe, expect, test } from 'vitest'
 import { resolveOpenid4vpAuthorizationRequest } from '../authorization-request/resolve-authorization-request.js'
 import { validateHaipAuthorizationRequest, validateHaipClientMetadata } from '../haip.js'
 
-const encryptionKey = { kty: 'EC', crv: 'P-256', x: 'x', y: 'y', alg: 'ECDH-ES', use: 'enc' }
+const encryptionKey = {
+  kty: 'EC',
+  crv: 'P-256',
+  x: 'MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4',
+  y: '4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM',
+  alg: 'ECDH-ES',
+  use: 'enc',
+}
 const clientMetadata: Parameters<typeof validateHaipClientMetadata>[0] = {
   vp_formats_supported: { mso_mdoc: {} },
   encrypted_response_enc_values_supported: ['A128GCM', 'A256GCM'],

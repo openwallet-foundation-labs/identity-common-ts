@@ -1,3 +1,4 @@
+import { base64url } from '@owf/identity-common'
 import type { JwsSigner } from '@owf/jose'
 import { describe, expect, it } from 'vitest'
 import { JWT_STATUS_LIST_TYPE } from '../jwt-types'
@@ -20,7 +21,7 @@ const didUrl = 'did:example:issuer#key-1'
 const trustChain: [string, ...string[]] = ['entity-statement', 'trust-anchor-statement']
 
 // A key type RFC 7638 names no thumbprint members for
-const akpPublicJwk = { pub: 'bWwtZHNhLXB1YmxpYy1rZXk', kty: 'AKP', alg: 'ML-DSA-44' }
+const akpPublicJwk = { pub: base64url.encode(new Uint8Array(1312)), kty: 'AKP', alg: 'ML-DSA-44' }
 
 const x5cSigner = { method: 'x5c', alg: 'ES256', x5c } satisfies JwsSigner
 const jwkSigner = { method: 'jwk', alg: 'ES256', publicJwk: jwsPublicJwk } satisfies JwsSigner
