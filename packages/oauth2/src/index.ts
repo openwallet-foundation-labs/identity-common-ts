@@ -140,6 +140,7 @@ export {
   type WwwAuthenticateHeaderChallenge,
 } from './error/Oauth2ResourceUnauthorizedError'
 export { Oauth2ServerErrorResponseError } from './error/Oauth2ServerErrorResponseError'
+export type { Oauth2ErrorResponseValidationIssue } from './error/validation-error-details'
 export * from './id-token'
 export type { CreateJarAuthorizationRequestOptions } from './jar/create-jar-authorization-request'
 export { createJarAuthorizationRequest } from './jar/create-jar-authorization-request'

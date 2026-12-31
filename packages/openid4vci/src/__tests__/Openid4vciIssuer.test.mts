@@ -136,9 +136,53 @@ describe('Openid4vciIssuer', () => {
     ).toThrow(
       expect.objectContaining({
         status: 400,
-        errorResponse: expect.objectContaining({ error: 'invalid_notification_request' }),
+        errorResponse: {
+          error: 'invalid_notification_request',
+          error_description: 'Error validating notification request',
+          owf_validation_issues: [{ code: 'invalid_value', path: ['event'] }],
+        },
       })
     )
+  })
+
+  test.each([
+    // The keys of `proofs` are up to the client, besides the known proof types
+    ['a proof type', { credential_configuration_id: 'pid', proofs: { chosenKey: 'secret' } }, ['proofs']],
+    ['a known proof type', { credential_configuration_id: 'pid', proofs: { jwt: ['secret'] } }, ['proofs', 'jwt', 0]],
+    // The format specific parameters are parsed in a transform of the schema
+    ['a format parameter', { format: 'mso_mdoc', doctype: { chosenKey: 'secret' } }, ['doctype']],
+  ])(
+    'parseCredentialRequest sends the issues of %s without keys and values of the request',
+    async (_, credentialRequest, path) => {
+      const error = await issuer
+        .parseCredentialRequest({ issuerMetadata, credentialRequest, contentType: CommonMediaTypes.Json })
+        .catch((error) => error)
+
+      expect(error.errorResponse).toMatchObject({
+        error: 'invalid_credential_request',
+        error_description: 'Error validating credential request',
+      })
+      const response = JSON.stringify(error.errorResponse)
+      expect(response).toContain(`"path":${JSON.stringify(path)}`)
+      expect(response).not.toContain('chosenKey')
+      expect(response).not.toContain('secret')
+    }
+  )
+
+  test('parseDeferredCredentialRequest sends the issues without keys and values of the request', async () => {
+    const error = await issuer
+      .parseDeferredCredentialRequest({
+        issuerMetadata,
+        deferredCredentialRequest: { transaction_id: { chosenKey: 'secret' } },
+        contentType: CommonMediaTypes.Json,
+      })
+      .catch((error) => error)
+
+    expect(error.errorResponse).toEqual({
+      error: 'invalid_credential_request',
+      error_description: 'Error validating credential request',
+      owf_validation_issues: [{ code: 'invalid_type', path: ['transaction_id'] }],
+    })
   })
 
   test('create issuer metadata, create a credential offer, parse a credential request with jwt proof, create a credential response', async () => {

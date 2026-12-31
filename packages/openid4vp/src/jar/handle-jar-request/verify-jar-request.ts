@@ -7,7 +7,7 @@ import {
   validateJarRequestParams,
   zJarRequestObjectPayload,
 } from '@openid4vc/oauth2'
-import { isJwtTyp, validationErrorMessage } from '@owf/identity-common'
+import { isJwtTyp } from '@owf/identity-common'
 import {
   type DecodeJwtResult,
   decodeJwt,
@@ -20,7 +20,9 @@ import {
   verifyJwt,
   zCompactJwe,
   zCompactJwt,
+  zJwtHeader,
 } from '@owf/jose'
+import z from 'zod'
 import { Openid4vpAuthorizationRequestError } from '../../authorization-request/Openid4vpAuthorizationRequestError'
 import { isOpenid4vpResponseModeDcApi } from '../../authorization-request/z-authorization-request-dc-api'
 import { isOpenid4vpResponseModeIae } from '../../authorization-request/z-authorization-request-iae'
@@ -206,12 +208,10 @@ function withUnverifiedAuthorizationRequest(error: unknown, requestObject: strin
           )
         : // e.g. a request object that is expired or not yet valid, not a mistake of the caller
           error instanceof JoseError && !error.findIssue(['invalid_argument', 'unsupported'])
-          ? new Oauth2ServerErrorResponseError(
-              {
-                error: Oauth2ErrorCodes.InvalidRequestObject,
-                error_description: validationErrorMessage('The request object is not valid.', error.issues),
-              },
-              { cause: error, internalMessage: error.message }
+          ? Oauth2ServerErrorResponseError.fromValidationIssues(
+              { error: Oauth2ErrorCodes.InvalidRequestObject, error_description: 'The request object is not valid.' },
+              error.issues,
+              { cause: error, internalMessage: error.message, schema: z.union([zJwtHeader, zJarRequestObjectPayload]) }
             )
           : undefined
   if (!serverError) return error

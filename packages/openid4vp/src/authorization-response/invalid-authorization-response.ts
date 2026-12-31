@@ -19,13 +19,22 @@ export function throwAsInvalidAuthorizationResponse(error: unknown, errorDescrip
     throw error
   }
 
+  if (isValidationFailure(error)) {
+    throw Oauth2ServerErrorResponseError.fromValidationIssues(
+      {
+        error: Oauth2ErrorCodes.InvalidRequest,
+        // Only the first line of a validation error is our own message: the issues below it name keys of the response
+        error_description: error.message.split('\n')[0],
+      },
+      // Without a schema, as the issues can be of several ones, and their paths relative to different values
+      error.issues,
+      { cause: error, internalMessage: error.message }
+    )
+  }
+
   throw new Oauth2ServerErrorResponseError(
-    {
-      error: Oauth2ErrorCodes.InvalidRequest,
-      // Only the first line of a validation error is our own message: the issues below it name keys of the response,
-      // and the message of other errors can contain the response itself, such as the decrypted payload
-      error_description: isValidationFailure(error) ? error.message.split('\n')[0] : errorDescription,
-    },
+    // The message of other errors can contain the response itself, such as the decrypted payload
+    { error: Oauth2ErrorCodes.InvalidRequest, error_description: errorDescription },
     // The verifier keeps the whole message, except the decrypted payload in the message of a JsonParseError
     { cause: error, internalMessage: error instanceof JsonParseError ? errorDescription : error.message }
   )

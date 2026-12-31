@@ -65,6 +65,13 @@ describe('Parse Pushed Authorization Response', () => {
       expect(error.errorResponse).toEqual({
         error: 'invalid_request',
         error_description: 'Invalid authorization request. Could not parse authorization request or jar.',
+        owf_validation_issues: [
+          {
+            code: 'invalid_value',
+            path: [],
+            branches: [[{ code: 'missing_value', path: ['client_id'] }], [{ code: 'missing_value', path: [] }]],
+          },
+        ],
       })
       expect(error.message).toContain('\n  - ')
     })
@@ -118,6 +125,7 @@ describe('Parse Pushed Authorization Response', () => {
       expect(error.errorResponse).toEqual({
         error: 'invalid_request_object',
         error_description: 'Invalid authorization request. Could not parse jar request payload.',
+        owf_validation_issues: [{ code: 'missing_value', path: ['response_type'] }],
       })
     })
   })

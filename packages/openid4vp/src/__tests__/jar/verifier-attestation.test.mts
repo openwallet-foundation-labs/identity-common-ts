@@ -179,7 +179,11 @@ describe('verifyJarRequest with the verifier_attestation client identifier prefi
 
     await expect(verify(request)).resolves.toBeDefined()
     await expect(verify(request, 0)).rejects.toMatchObject({
-      errorResponse: { error: 'invalid_request_object', error_description: expect.stringContaining('(expired)') },
+      errorResponse: {
+        error: 'invalid_request_object',
+        error_description: 'The request object is not valid.',
+        owf_validation_issues: [{ code: 'expired', path: ['exp'] }],
+      },
       authorizationRequestPayload: { response_uri: 'https://verifier.example/response' },
     })
   })

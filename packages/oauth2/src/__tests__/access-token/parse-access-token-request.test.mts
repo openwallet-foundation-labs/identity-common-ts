@@ -41,6 +41,7 @@ describe('Parse Access Token Request', () => {
     expect(error.errorResponse).toEqual({
       error: 'invalid_request',
       error_description: 'Error occurred during validation of authorization request.',
+      owf_validation_issues: [{ code: 'missing_value', path: ['grant_type'] }],
     })
     expect(error.message).toContain('\n  - ')
   })

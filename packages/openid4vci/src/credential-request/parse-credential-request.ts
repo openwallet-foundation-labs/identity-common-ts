@@ -1,5 +1,5 @@
 import { type CallbackContext, Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
-import { CommonMediaTypes, isMediaType, ValidationError } from '@owf/identity-common'
+import { CommonMediaTypes, isMediaType } from '@owf/identity-common'
 import type { IssuerMetadataResult } from '../metadata/fetch-issuer-metadata'
 import { Openid4vciVersion } from '../version'
 import { type CredentialRequestBodyOptions, decryptCredentialRequest } from './decrypt-credential-request'
@@ -61,7 +61,7 @@ function parseRequestPayload<TOptions, TResult>(
     throw new Oauth2ServerErrorResponseError(
       {
         error: Oauth2ErrorCodes.InvalidCredentialRequest,
-        error_description: error instanceof ValidationError ? error.message : 'Invalid request',
+        error_description: 'Invalid request',
       },
       {
         internalMessage,

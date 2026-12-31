@@ -1,5 +1,5 @@
 import { zHttpsUrl } from '@openid4vc/utils'
-import { addValidationIssue, zNonEmptyString } from '@owf/identity-common'
+import { zNonEmptyString } from '@owf/identity-common'
 import { z } from 'zod'
 import { Oauth2ErrorCodes } from '../common/z-oauth2-error'
 import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorResponseError'
@@ -12,13 +12,11 @@ export const zJarAuthorizationRequest = z
   })
   .loose()
   // Without this, any object matches and a non-JAR request that fails its own schema passes as JAR in a union
-  .superRefine((request, ctx) => {
-    if (request.request !== undefined || request.request_uri !== undefined) return
-    addValidationIssue(ctx, {
-      code: 'missing_value',
-      message: 'request or request_uri must be present',
-      context: { expected: 'request or request_uri' },
-    })
+  .refine(({ request, request_uri }) => request !== undefined || request_uri !== undefined, {
+    message: 'request or request_uri must be present',
+    params: { code: 'missing_value', context: { expected: 'request or request_uri' } },
+    // Otherwise zod reports only this issue for a union, and not what is missing in a non-JAR request
+    abort: true,
   })
 export type JarAuthorizationRequest = z.infer<typeof zJarAuthorizationRequest>
 

@@ -10,7 +10,7 @@ import {
   type RequestLike,
   zJarAuthorizationRequest,
 } from '@openid4vc/oauth2'
-import { parseWithErrorHandling, parseWithSchema } from '@owf/identity-common'
+import { parseWithSchema } from '@owf/identity-common'
 import { decodeJwt } from '@owf/jose'
 import z from 'zod'
 import type {
@@ -128,15 +128,24 @@ export async function parseInteractiveAuthorizationRequest(
     })
   }
 
-  const parsed = parseWithErrorHandling(
-    z.union([
-      zInteractiveAuthorizationInitialRequest,
-      zInteractiveAuthorizationFollowUpRequest,
-      zJarAuthorizationRequest,
-    ]),
-    options.interactiveAuthorizationRequest,
-    'Invalid interactive authorization request. Could not parse as initial request, follow-up request, or JAR request.'
-  )
+  const schema = z.union([
+    zInteractiveAuthorizationInitialRequest,
+    zInteractiveAuthorizationFollowUpRequest,
+    zJarAuthorizationRequest,
+  ])
+  const parsedRequest = parseWithSchema(schema, options.interactiveAuthorizationRequest)
+  if (!parsedRequest.success) {
+    throw Oauth2ServerErrorResponseError.fromValidationIssues(
+      {
+        error: Oauth2ErrorCodes.InvalidRequest,
+        error_description:
+          'Invalid interactive authorization request. Could not parse as initial request, follow-up request, or JAR request.',
+      },
+      parsedRequest.issues,
+      { schema }
+    )
+  }
+  const parsed = parsedRequest.data
 
   // Check if it's a follow-up request first
   if (isInteractiveAuthorizationFollowUpRequest(parsed)) {
@@ -166,7 +175,8 @@ export async function parseInteractiveAuthorizationRequest(
           error: Oauth2ErrorCodes.InvalidRequest,
           error_description: 'Invalid interactive authorization request. Could not parse JAR request payload.',
         },
-        parsedInteractiveAuthorizationRequest.issues
+        parsedInteractiveAuthorizationRequest.issues,
+        { schema: zInteractiveAuthorizationInitialRequest }
       )
     }
 

@@ -458,10 +458,6 @@ describe('Interactive Authorization Endpoint - Server', () => {
       redirect_uri: 'https://example.com/callback',
     }
 
-    // The current implementation throws a TypeError when interaction_types_supported is missing
-    // because the overly permissive JAR schema matches, but then the request is treated as
-    // a regular request and tries to split an undefined value.
-    // Ideally this should throw an Oauth2ServerErrorResponseError during validation.
     await expect(
       openid4vciIssuer.parseInteractiveAuthorizationRequest({
         request: {
@@ -473,7 +469,22 @@ describe('Interactive Authorization Endpoint - Server', () => {
         },
         interactiveAuthorizationRequest: requestBody,
       })
-    ).rejects.toThrow()
+    ).rejects.toMatchObject({
+      errorResponse: {
+        error: 'invalid_request',
+        owf_validation_issues: [
+          {
+            code: 'invalid_value',
+            path: [],
+            branches: [
+              [{ code: 'missing_value', path: ['interaction_types_supported'] }],
+              [{ code: 'missing_value', path: ['auth_session'] }],
+              [{ code: 'missing_value', path: [] }],
+            ],
+          },
+        ],
+      },
+    })
   })
 
   test('should verify initial interactive authorization request', async () => {

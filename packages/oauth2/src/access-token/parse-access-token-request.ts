@@ -110,7 +110,8 @@ export function parseAccessTokenRequest(options: ParseAccessTokenRequestOptions)
         error: Oauth2ErrorCodes.InvalidRequest,
         error_description: 'Error occurred during validation of authorization request.',
       },
-      parsedAccessTokenRequest.issues
+      parsedAccessTokenRequest.issues,
+      { schema: zAccessTokenRequest }
     )
   }
 

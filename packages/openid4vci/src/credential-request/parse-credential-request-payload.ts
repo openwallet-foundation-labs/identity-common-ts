@@ -1,5 +1,5 @@
 import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
-import { parseWithErrorHandling } from '@owf/identity-common'
+import { parseWithSchema } from '@owf/identity-common'
 import z from 'zod'
 import { attestationProofTypeIdentifier } from '../formats/proof-type/attestation/z-attestation-proof-type'
 import { diVpProofTypeIdentifier } from '../formats/proof-type/di-vp/z-di-vp-proof-type'
@@ -90,14 +90,24 @@ export interface ParseCredentialRequestReturn {
   credentialResponseEncryption?: CredentialResponseEncryption
 }
 
+// `zCredentialRequest` parses the format specific parameters in a transform, so their keys are only in the format schemas
+const zCredentialRequestKeys = z.union([zCredentialRequest, ...allCredentialRequestFormats])
+
 export function parseCredentialRequestPayload(
   options: ParseCredentialRequestPayloadOptions
 ): ParseCredentialRequestReturn {
-  const credentialRequest = parseWithErrorHandling(
-    zCredentialRequest,
-    options.credentialRequest,
-    'Error validating credential request'
-  )
+  const parsedCredentialRequest = parseWithSchema(zCredentialRequest, options.credentialRequest)
+  if (!parsedCredentialRequest.success) {
+    throw Oauth2ServerErrorResponseError.fromValidationIssues(
+      {
+        error: Oauth2ErrorCodes.InvalidCredentialRequest,
+        error_description: 'Error validating credential request',
+      },
+      parsedCredentialRequest.issues,
+      { schema: zCredentialRequestKeys }
+    )
+  }
+  const credentialRequest = parsedCredentialRequest.data
 
   // OpenID4VCI 1.0 Section 12.2.4: `batch_size` is the maximum array size of the `proofs` parameter, and without
   // `batch_credential_issuance` the credential issuer accepts only one key proof
@@ -176,13 +186,21 @@ export function parseCredentialRequestPayload(
       credentialRequest.format as (typeof allCredentialRequestFormatIdentifiers)[number]
     )
   ) {
+    // Removes all claims that are not specific to this format
+    const format = parseWithSchema(z.union(allCredentialRequestFormats), credentialRequest)
+    if (!format.success) {
+      throw Oauth2ServerErrorResponseError.fromValidationIssues(
+        {
+          error: Oauth2ErrorCodes.InvalidCredentialRequest,
+          error_description: 'Unable to validate format specific properties from credential request',
+        },
+        format.issues,
+        { schema: zCredentialRequestKeys }
+      )
+    }
+
     return {
-      // Removes all claims that are not specific to this format
-      format: parseWithErrorHandling(
-        z.union(allCredentialRequestFormats),
-        credentialRequest,
-        'Unable to validate format specific properties from credential request'
-      ),
+      format: format.data,
       credentialRequest,
       proofs,
       credentialResponseEncryption,
