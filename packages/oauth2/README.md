@@ -5,6 +5,7 @@
 
 An implementation of the [OAuth 2.0 Authorization Framework](https://datatracker.ietf.org/doc/html/rfc6749), including extension specifications:
 
+- [RFC 9101 - The OAuth 2.0 Authorization Framework: JWT-Secured Authorization Request (JAR)](https://datatracker.ietf.org/doc/html/rfc9101)
 - [RFC 9126 - OAuth 2.0 Pushed Authorization Requests](https://datatracker.ietf.org/doc/html/rfc9126)
 - [OAuth 2.0 for First-Party Applications - Draft 0](https://www.ietf.org/archive/id/draft-ietf-oauth-first-party-apps-00.html)
 - [RFC 7636 - Proof Key for Code Exchange by OAuth Public Clients](https://datatracker.ietf.org/doc/html/rfc7636)
@@ -41,6 +42,50 @@ yarn add @openid4vc/oauth2
 ```ts
 import { Oauth2AuthorizationServer, Oauth2Client, Oauth2ResourceServer } from '@openid4vc/oauth2'
 ```
+
+### Handle a request to the authorization endpoint
+
+`parseAuthorizationEndpointRequest` parses the url of the request, and the `type` of the result tells what was sent: `parameters`, a `request_object` or the `request_uri` of a `pushed` authorization request. Another `request_uri` is rejected and never fetched. `verifyAuthorizationEndpointRequest` then checks the request against the redirect URIs registered for the client.
+
+```ts
+import { Oauth2AuthorizationEndpointError, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+
+try {
+  const parsed = authorizationServer.parseAuthorizationEndpointRequest({ url })
+
+  // For a pushed request, look up the request you stored for the `request_uri`. Reject it if it is unknown or expired.
+  const authorizationRequest =
+    parsed.type === 'pushed'
+      ? await getPushedRequest(parsed.pushedAuthorizationRequest.request_uri)
+      : parsed.authorizationRequest
+  const client = await getClient(authorizationRequest.client_id)
+
+  const { redirectUri } = await authorizationServer.verifyAuthorizationEndpointRequest({
+    authorizationServerMetadata,
+    authorizationRequest,
+    allowedRedirectUris: client.redirectUris,
+    pushedAuthorizationRequest: parsed.type === 'pushed' ? parsed.pushedAuthorizationRequest : undefined,
+    authorizationRequestJwt:
+      parsed.type === 'request_object'
+        ? { jwt: parsed.authorizationRequestJwt, signer: client.requestObjectSigner }
+        : undefined,
+  })
+
+  // Authenticate the user, and send the authorization response to `redirectUri`
+} catch (error) {
+  if (error instanceof Oauth2AuthorizationEndpointError && error.redirectUri) {
+    // Redirect to `error.redirectUri` with `error.errorResponse` and `error.state`
+  } else if (error instanceof Oauth2ServerErrorResponseError) {
+    // Show the error to the user, do not redirect
+  } else {
+    throw error
+  }
+}
+```
+
+The error must not be redirected if the `client_id` or `redirect_uri` is invalid (RFC 6749 Section 4.1.2.1). When parsing fails for another reason, the redirect URI is not verified yet, so `redirectUri` is not set. To send such an error to the client as well, redirect to the `redirect_uri` of `error.unverifiedRequest` only if it is registered for the client with its `client_id`.
+
+A request to the authorization endpoint comes from the browser and does not authenticate the client. The `dpop_jkt` of the request is not verified: store it with the authorization code and require the same key at the token endpoint (RFC 9449 Section 10).
 
 ## Dependencies
 

@@ -88,6 +88,33 @@ export async function parseJarRequest(options: ParsedJarRequestOptions): Promise
 }
 
 /**
+ * Decodes the payload of a request object, without verifying it.
+ *
+ * @throws {Oauth2ServerErrorResponseError} with `invalid_request_object` (RFC 9101 Section 7)
+ */
+export function decodeJarRequestObject(authorizationRequestJwt: string) {
+  const requestObjectIsEncrypted = zCompactJwe.safeParse(authorizationRequestJwt).success
+  if (requestObjectIsEncrypted) {
+    throw new Oauth2ServerErrorResponseError({
+      error: Oauth2ErrorCodes.InvalidRequestObject,
+      error_description: 'Encrypted JWE request objects are not supported.',
+    })
+  }
+
+  try {
+    return decodeJwt({ jwt: authorizationRequestJwt }).payload
+  } catch (error) {
+    throw new Oauth2ServerErrorResponseError(
+      {
+        error: Oauth2ErrorCodes.InvalidRequestObject,
+        error_description: 'JAR request object is not a valid JWT.',
+      },
+      { cause: error }
+    )
+  }
+}
+
+/**
  * Verifies a JAR (JWT Secured Authorization Request) request by validating and verifying signatures.
  *
  * @param options - The input parameters
