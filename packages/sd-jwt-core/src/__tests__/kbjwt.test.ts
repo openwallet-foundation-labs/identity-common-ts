@@ -1,3 +1,4 @@
+import { base64url } from '@owf/identity-common'
 import { JoseError, type Jwk, type SignJwsCallback, type VerifyJwsCallback } from '@owf/jose'
 import { describe, expect, test, vi } from 'vitest'
 import { Jwt } from '../jwt'
@@ -204,7 +205,7 @@ describe('KB JWT', () => {
   })
 
   test('verify compares a cnf key of a type RFC 7638 has no thumbprint members for by all its members', async () => {
-    const akpJwk = { kty: 'AKP', alg: 'ML-DSA-44', pub: 'bWwtZHNhLXB1YmxpYy1rZXk' }
+    const akpJwk = { kty: 'AKP', alg: 'ML-DSA-44', pub: base64url.encode(new Uint8Array(1312)) }
     // The callbacks stand in for ML-DSA, which only the callback implements
     const signJws: SignJwsCallback = () => ({ signature: 'c2lnbmF0dXJl', signerJwk: akpJwk })
     const verifyJws: VerifyJwsCallback = () => ({ verified: true, signerJwk: akpJwk })
@@ -213,7 +214,9 @@ describe('KB JWT', () => {
     const verify = (jwk: Jwk) => decoded.verifyKb({ verifyJws, cnf: { jwk }, nonce: 'nonce' })
 
     await expect(verify(akpJwk)).resolves.toHaveProperty('payload')
-    await expect(verify({ ...akpJwk, pub: 'b3RoZXIta2V5' })).rejects.toThrow(validationIssue([], 'invalid_signature'))
+    await expect(verify({ ...akpJwk, pub: base64url.encode(new Uint8Array(1312).fill(1)) })).rejects.toThrow(
+      validationIssue([], 'invalid_signature')
+    )
   })
 
   test('verify fails with a different nonce', async () => {

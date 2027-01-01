@@ -964,7 +964,17 @@ describe('Openid4vciClient', () => {
     [
       'missing key algorithm',
       {
-        jwks: { keys: [{ kty: 'EC', kid: 'request-key' }] },
+        jwks: {
+          keys: [
+            {
+              kty: 'EC',
+              crv: 'P-256',
+              x: 'MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4',
+              y: '4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM',
+              kid: 'request-key',
+            },
+          ],
+        },
         enc_values_supported: ['A128GCM'],
         encryption_required: false,
       },
@@ -972,7 +982,18 @@ describe('Openid4vciClient', () => {
     [
       'empty enc_values_supported',
       {
-        jwks: { keys: [{ kty: 'EC', kid: 'request-key', alg: 'ECDH-ES' }] },
+        jwks: {
+          keys: [
+            {
+              kty: 'EC',
+              crv: 'P-256',
+              x: 'MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4',
+              y: '4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM',
+              kid: 'request-key',
+              alg: 'ECDH-ES',
+            },
+          ],
+        },
         enc_values_supported: [],
         encryption_required: false,
       },

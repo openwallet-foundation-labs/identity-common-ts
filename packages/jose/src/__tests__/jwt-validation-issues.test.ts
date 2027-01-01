@@ -6,6 +6,7 @@ import { zCompactJwe, zJweHeader } from '../jwe/z-jwe'
 import { zCompactJws } from '../jws/z-jws'
 import { verifyJwtClaims } from '../jwt/verify-jwt-claims'
 import { zCompactJwt, zJwtPayload } from '../jwt/z-jwt'
+import { p256PublicJwk } from './context'
 
 const now = new Date('2026-09-15T12:00:00Z')
 
@@ -125,7 +126,7 @@ describe('empty strings', () => {
 })
 
 describe('a cnf claim', () => {
-  const jwk = { kty: 'EC', crv: 'P-256', x: 'eA', y: 'eQ' }
+  const jwk = p256PublicJwk
   const didUrl = 'did:example:holder#key-1'
   const cnfCodes = (cnf: unknown) => codesOf(zJwtPayload, { cnf })
 

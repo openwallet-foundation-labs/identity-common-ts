@@ -281,7 +281,7 @@ describe('SD-JWT VC Type Metadata Verification', () => {
       vct: 'urn:x',
       iss: 'https://issuer.example.com',
       iat: 1700000000,
-      cnf: { jwk: { kty: 'OKP', crv: 'Ed25519', x: 'abc' } },
+      cnf: { jwk: { kty: 'OKP', crv: 'Ed25519', x: '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo' } },
       address: { street: 'Main St', geo: { lat: 1, lng: 2 } },
       extra: { nested: { deep: true } },
     })

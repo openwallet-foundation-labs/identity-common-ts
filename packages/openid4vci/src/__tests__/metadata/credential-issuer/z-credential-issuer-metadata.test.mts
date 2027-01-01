@@ -13,6 +13,14 @@ import {
 import { Openid4vciVersion } from '../../../version'
 import { paradymDraft13, paradymDraft13ParsedCredentialIssuerMetadata } from '../../__fixtures__/paradym'
 
+// RFC 7517 Appendix A.1
+const ecPublicJwk = {
+  kty: 'EC',
+  crv: 'P-256',
+  x: 'MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4',
+  y: '4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM',
+}
+
 describe('Credential Issuer Metadata', () => {
   test('should parse credential configurations supported with format', () => {
     // Correct: sd-jwt with vct
@@ -243,7 +251,7 @@ describe('Credential Issuer Metadata', () => {
     const credentialRequestEncryption = {
       jwks: {
         custom: 'preserved',
-        keys: [{ kty: 'EC', kid: 'request-key', alg: 'ECDH-ES', crv: 'P-256', x: 'x', y: 'y' }],
+        keys: [{ ...ecPublicJwk, kid: 'request-key', alg: 'ECDH-ES' }],
       },
       enc_values_supported: ['A128GCM'],
       encryption_required: false,
@@ -287,7 +295,7 @@ describe('Credential Issuer Metadata', () => {
         ...metadata,
         credential_request_encryption: {
           jwks: {
-            keys: [{ kty: 'EC', kid: 'request-key', alg: 'ECDH-ES', crv: 'P-256', x: 'x', y: 'y' }],
+            keys: [{ ...ecPublicJwk, kid: 'request-key', alg: 'ECDH-ES' }],
           },
           enc_values_supported: ['A128GCM'],
           encryption_required: false,
@@ -307,7 +315,7 @@ describe('Credential Issuer Metadata', () => {
         credentials_supported: [],
         credential_request_encryption: {
           jwks: {
-            keys: [{ kty: 'EC', kid: 'request-key', alg: 'ECDH-ES', crv: 'P-256', x: 'x', y: 'y' }],
+            keys: [{ ...ecPublicJwk, kid: 'request-key', alg: 'ECDH-ES' }],
           },
           enc_values_supported: ['A128GCM'],
           encryption_required: false,
@@ -322,7 +330,7 @@ describe('Credential Issuer Metadata', () => {
     [
       'a key with alg none',
       {
-        jwks: { keys: [{ kty: 'EC', kid: 'request-key', alg: 'none' }] },
+        jwks: { keys: [{ ...ecPublicJwk, kid: 'request-key', alg: 'none' }] },
         enc_values_supported: ['A128GCM'],
         encryption_required: false,
       },
@@ -330,7 +338,7 @@ describe('Credential Issuer Metadata', () => {
     [
       'a key with empty alg',
       {
-        jwks: { keys: [{ kty: 'EC', kid: 'request-key', alg: '' }] },
+        jwks: { keys: [{ ...ecPublicJwk, kid: 'request-key', alg: '' }] },
         enc_values_supported: ['A128GCM'],
         encryption_required: false,
       },
@@ -338,7 +346,7 @@ describe('Credential Issuer Metadata', () => {
     [
       'a key without kid',
       {
-        jwks: { keys: [{ kty: 'EC', alg: 'ECDH-ES' }] },
+        jwks: { keys: [{ ...ecPublicJwk, alg: 'ECDH-ES' }] },
         enc_values_supported: ['A128GCM'],
         encryption_required: false,
       },
@@ -346,7 +354,7 @@ describe('Credential Issuer Metadata', () => {
     [
       'a key without alg',
       {
-        jwks: { keys: [{ kty: 'EC', kid: 'request-key' }] },
+        jwks: { keys: [{ ...ecPublicJwk, kid: 'request-key' }] },
         enc_values_supported: ['A128GCM'],
         encryption_required: false,
       },
@@ -356,8 +364,8 @@ describe('Credential Issuer Metadata', () => {
       {
         jwks: {
           keys: [
-            { kty: 'EC', kid: 'request-key', alg: 'ECDH-ES' },
-            { kty: 'EC', kid: 'request-key', alg: 'ECDH-ES' },
+            { ...ecPublicJwk, kid: 'request-key', alg: 'ECDH-ES' },
+            { ...ecPublicJwk, kid: 'request-key', alg: 'ECDH-ES' },
           ],
         },
         enc_values_supported: ['A128GCM'],
@@ -367,14 +375,14 @@ describe('Credential Issuer Metadata', () => {
     [
       'empty enc_values_supported',
       {
-        jwks: { keys: [{ kty: 'EC', kid: 'request-key', alg: 'ECDH-ES' }] },
+        jwks: { keys: [{ ...ecPublicJwk, kid: 'request-key', alg: 'ECDH-ES' }] },
         enc_values_supported: [],
         encryption_required: false,
       },
     ],
     [
       'missing encryption_required',
-      { jwks: { keys: [{ kty: 'EC', kid: 'request-key', alg: 'ECDH-ES' }] }, enc_values_supported: ['A128GCM'] },
+      { jwks: { keys: [{ ...ecPublicJwk, kid: 'request-key', alg: 'ECDH-ES' }] }, enc_values_supported: ['A128GCM'] },
     ],
   ])('rejects invalid credential request encryption metadata: %s', (_description, credentialRequestEncryption) => {
     expect(
@@ -397,8 +405,8 @@ describe('Credential Issuer Metadata', () => {
         credential_request_encryption: {
           jwks: {
             keys: [
-              { kty: 'EC', kid: 'request-key', alg: 'ECDH-ES' },
-              { kty: 'EC', kid: 'request-key', alg: 'ECDH-ES' },
+              { ...ecPublicJwk, kid: 'request-key', alg: 'ECDH-ES' },
+              { ...ecPublicJwk, kid: 'request-key', alg: 'ECDH-ES' },
             ],
           },
           enc_values_supported: ['A128GCM'],

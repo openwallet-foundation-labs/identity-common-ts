@@ -211,7 +211,7 @@ export async function verifyJwsSignature(options: VerifyJwsSignatureOptions): Pr
   // Without the key, it cannot be checked against the algorithm below
   if (!zJwk.safeParse(result.signerJwk).success) {
     throw new JoseError(
-      `${errorMessage} The verification callback reported the signature as verified, but did not return the jwk it was verified with.`,
+      `${errorMessage} The verification callback reported the signature as verified, but did not return a valid jwk it was verified with.`,
       { code: 'invalid_argument', context: { argument: 'verifyJwsCallback' } }
     )
   }

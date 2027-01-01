@@ -8,7 +8,7 @@ import { assertJwsAlgorithmAllowed, verifyJwsSignature } from '../jws/verify-jws
 import type { FlattenedJws } from '../jws/z-jws'
 import { verifyJwt } from '../jwt/verify-jwt'
 import { certificateChain } from './certificates'
-import { createEs256Context, unsignedCompactJws, validationIssue } from './context'
+import { createEs256Context, p256PublicJwk, unsignedCompactJws, validationIssue } from './context'
 
 describe('parseJws', () => {
   it('rejects a JWS with alg none', () => {
@@ -22,7 +22,10 @@ describe('parseJws', () => {
   })
 
   it('rejects a jwk header parameter carrying private key material', () => {
-    const jws = unsignedCompactJws({ alg: 'ES256', jwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y', d: 'd' } }, {})
+    const jws = unsignedCompactJws(
+      { alg: 'ES256', jwk: { ...p256PublicJwk, d: '870MB6gfuTJ4HtUnUvYMyJpr5eUZNP4Bk43bVdj3eAE' } },
+      {}
+    )
 
     expect(() => parseJws({ jws })).toThrow(`the jwk contains the private key member 'd'`)
   })
@@ -175,7 +178,7 @@ describe('parseJws', () => {
           jwt,
           verifyJwsCallback: () => {
             calls++
-            return { verified: true, signerJwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' } }
+            return { verified: true, signerJwk: p256PublicJwk }
           },
         })
       ).rejects.toThrow(validationIssue(['signature'], 'invalid_format'))
@@ -253,13 +256,13 @@ describe('jwsSignerFromHeader', () => {
   })
 
   it('rejects a header that identifies the signer in more than one way', () => {
-    const header = { alg: 'ES256', x5c: certificateChain, jwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' } }
+    const header = { alg: 'ES256', x5c: certificateChain, jwk: p256PublicJwk }
 
     expect(() => jwsSignerFromHeader({ header })).toThrow('identifies the signer in 2 ways')
   })
 
   it('resolves the ambiguity when the caller narrows the allowed methods', () => {
-    const header = { alg: 'ES256', x5c: certificateChain, jwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' } }
+    const header = { alg: 'ES256', x5c: certificateChain, jwk: p256PublicJwk }
 
     expect(jwsSignerFromHeader({ header, allowedSignerMethods: ['x5c'] }).method).toBe('x5c')
   })
@@ -361,7 +364,7 @@ describe('signCompactJws and verifyJwsSignature', () => {
     await expect(
       verifyJwsSignature({
         jws: parsed,
-        verifyJwsCallback: () => ({ verified: true, signerJwk: { kty: 'RSA', n: 'n', e: 'AQAB' } }),
+        verifyJwsCallback: () => ({ verified: true, signerJwk: { kty: 'RSA', n: 'bW9kdWx1cw', e: 'AQAB' } }),
       })
     ).rejects.toThrow(`requires a key with kty 'EC'`)
   })

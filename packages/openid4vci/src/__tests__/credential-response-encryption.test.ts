@@ -3,8 +3,13 @@ import { describe, expect, test } from 'vitest'
 import { createCredentialResponse } from '../credential-request/credential-response'
 import { zCredentialResponseEncryption } from '../credential-request/z-credential-request-common'
 
-const jwkWithAlg = { kty: 'EC', crv: 'P-256', x: 'x', y: 'y', alg: 'ECDH-ES' }
-const jwkWithoutAlg = { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }
+const jwkWithoutAlg = {
+  kty: 'EC',
+  crv: 'P-256',
+  x: 'MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4',
+  y: '4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM',
+}
+const jwkWithAlg = { ...jwkWithoutAlg, alg: 'ECDH-ES' }
 
 function captureEncryptor() {
   const captured: { encryptor?: JweEncryptor } = {}

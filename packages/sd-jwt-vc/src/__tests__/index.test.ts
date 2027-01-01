@@ -97,7 +97,7 @@ describe('App', () => {
     ['iss', iss],
     ['nbf', iat],
     ['exp', iat + 3600],
-    ['cnf', { jwk: { kty: 'OKP', crv: 'Ed25519', x: 'x' } }],
+    ['cnf', { jwk: { kty: 'OKP', crv: 'Ed25519', x: '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo' } }],
     ['vct#integrity', 'sha256-example'],
     ['aka_vcts', ['urn:example:other-type']],
   ])('rejects a credential in which %s was selectively disclosed', async (claim, value) => {
@@ -239,7 +239,7 @@ describe('App', () => {
     }
     const issuer = new SdJwtVcIssuer(config)
     const sdjwt = new SdJwtVcInstance(config)
-    const jwk = { kty: 'OKP', crv: 'Ed25519', x: 'x' }
+    const jwk = { kty: 'OKP', crv: 'Ed25519', x: '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo' }
     const payload: SdJwtVcPayload = {
       iat,
       iss,

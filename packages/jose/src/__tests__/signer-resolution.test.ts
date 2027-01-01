@@ -6,9 +6,9 @@ import { jwsSignerFromHeader } from '../jws/signer'
 import { verifyJwsSignature } from '../jws/verify-jws'
 import { verifyJwt } from '../jwt/verify-jwt'
 import { certificateChain } from './certificates'
-import { unsignedCompactJws, validationIssue } from './context'
+import { p256PublicJwk, unsignedCompactJws, validationIssue } from './context'
 
-const publicJwk = { kty: 'EC', crv: 'P-256', x: 'eA', y: 'eQ' }
+const publicJwk = p256PublicJwk
 const x5c = certificateChain
 const trustChain: [string] = ['eyJhbGciOiJFUzI1NiJ9.e30.c2ln']
 const did = 'did:example:123'

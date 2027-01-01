@@ -138,6 +138,22 @@ await verifyJwsSignature({ jws: parseJws({ jws, signatureIndex: 1 }), verifyJwsC
 
 The certificates themselves are not parsed. The verification callback gets the `x5c` signer and decides whether the entries are valid X.509 certificates, whether the chain is in order and chains to a trusted root, and whether the first certificate holds the key that signed. A profile that validates a certificate chain in its own schema can use `zX5c` and `zX5cCertificate`.
 
+## Keys
+
+`zJwk` and `zPublicJwk` validate the parameters of a key against its `kty`, wherever a JWK is parsed, such as in a `jwk` header or a `cnf` claim:
+
+| `kty` | Required | Also checked |
+| --- | --- | --- |
+| `EC` (RFC 7518 section 6.2) | `crv`, `x`, and `y` for a known curve | for `P-256`, `P-384`, `P-521` and `secp256k1`, the length of `x`, `y` and `d` |
+| `OKP` (RFC 8037 section 2) | `crv`, `x` | for `Ed25519`, `Ed448`, `X25519` and `X448`, the length of `x` and `d` |
+| `RSA` (RFC 7518 section 6.3) | `n`, `e` | no leading zero bytes, and with one of `p`, `q`, `dp`, `dq`, `qi` or `oth`, also `d` and the others except `oth` |
+| `oct` (RFC 7518 section 6.4) | `k` | |
+| `AKP` (RFC 9964 sections 3 to 5) | `alg`, `pub` | for `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`, the length of `pub` and `priv` |
+
+Each of these parameters is unpadded base64url, except `crv` and `alg`. A curve of the other key type is rejected. A curve or an AKP `alg` that is not in the table is accepted without checking the lengths, and a key with another `kty` without checking its parameters. The point or modulus itself is not validated, that is up to the cryptography of the caller.
+
+`zJwkSet` and `zPublicJwkSet` leave out a key that is not valid for its `kty`, as RFC 7517 section 5 recommends, so that it does not make the other keys of the set unusable. `zPublicJwkSet` still rejects a set with a private key.
+
 ## What is checked
 
 Besides validating the structures, verification applies these rules:

@@ -181,6 +181,10 @@ const zMetadata = z.union([zMetadataV1, zMetadataDraft11], unionParams('Invalid 
 
 `isMediaType(contentType, CommonMediaTypes.Json)` compares a `Content-Type` value with one or more media types, ignoring casing and parameters (RFC 9110 Section 8.3), so `application/json; charset=utf-8` matches and `application/json-seq` does not. `extractMediaType` returns the normalized `type/subtype`, and `createAcceptHeader` builds an `Accept` header with quality values in order of preference. `CommonMediaTypes` has the media types that are not specific to one specification, such as `Json`, `Jwt` and `JwkSet`.
 
+### Key sizes
+
+`ecCoordinateLengths`, `okpKeyLengths`, `mlDsaPublicKeyLengths` and `mlDsaSeedLength` are the sizes in bytes of the key parameters that a JWK and a COSE key have in common, by the name of the curve or the algorithm.
+
 ### Fetching
 
 The packages of this repository fetch through `fetchWithLimits`, which reads the body of every response within a maximum size. They take a `fetch` (`FetchCallback`) and `fetchLimits` (`FetchLimits`), and pass them on. Each package defines the types of what it fetches, e.g. `MdocFetchType` of `@owf/mdoc` or `Openid4vcFetchType` of `@openid4vc/utils`, so a callback passed to a package only gets the types of that package:
