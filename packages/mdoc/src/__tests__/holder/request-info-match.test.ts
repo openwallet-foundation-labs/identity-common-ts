@@ -33,6 +33,7 @@ import { Handover } from '../../mdoc/models/handover'
 import { DEVICE_JWK_PRIVATE, DEVICE_JWK_PUBLIC, ISSUER_CERTIFICATE } from '../config'
 import { mdocContext } from '../context'
 import { createIssuerSigned, issuerCertificate, mdlDocType, mdlNamespace } from '../iso-mdoc-dc-api/fixtures'
+import { mdlElements } from '../mdl-elements'
 
 /**
  * The request information of ISO/IEC TS 23220-4 7.2.1: alternative data elements, issuer
@@ -976,7 +977,7 @@ describe('issuer identifiers against a certificate chain', () => {
 
   const sign = async ({ signingKey, documentSigner }: Awaited<ReturnType<typeof createIssuer>>) => {
     const issuer = new Issuer(mdlDocType, mdocContext)
-    issuer.addIssuerNamespace(mdlNamespace, { family_name: 'Doe' })
+    issuer.addIssuerNamespace(mdlNamespace, mdlElements)
     const signed = new Date(Date.now() - 60_000)
     return issuer.sign({
       signingKey,
@@ -1246,7 +1247,7 @@ describe('issuer identifiers against a certificate chain', () => {
     // Only the first doc request may take the German mDL, which lacks given_name, so it cannot take
     // the French one that satisfies it.
     const issuer = new Issuer(mdlDocType, mdocContext)
-    issuer.addIssuerNamespace(mdlNamespace, { family_name: 'Doe', given_name: 'John' })
+    issuer.addIssuerNamespace(mdlNamespace, mdlElements)
     const signed = new Date(Date.now() - 60_000)
     const full = await issuer.sign({
       signingKey: fr.signingKey,
@@ -1839,7 +1840,7 @@ describe('a document for several doc requests', () => {
     const same = await respond(request(alternatives([[mdlNamespace, 'birth_date']])), chooseBirthDate)
     expect(same.documents?.[0].issuerSigned.getPrettyClaims(mdlNamespace)).toStrictEqual({
       family_name: 'Doe',
-      birth_date: '1990-01-01',
+      birth_date: mdlElements.birth_date,
     })
 
     for (const second of [undefined, alternatives([[mdlNamespace, 'given_name']])]) {

@@ -26,6 +26,7 @@ import {
 } from '../..'
 import { DEVICE_JWK_PRIVATE } from '../config'
 import { mdocContext } from '../context'
+import { mdlElements } from '../mdl-elements'
 import {
   createIssuerSigned,
   issuerCertificate,
@@ -425,7 +426,7 @@ describe('IsoMdocDcApi round trip', () => {
     })
     expect(deviceResponse.documents?.[0].issuerSigned.getPrettyClaims(mdlNamespace)).toStrictEqual({
       family_name: 'Doe',
-      birth_date: '1990-01-01',
+      birth_date: mdlElements.birth_date,
     })
   })
 

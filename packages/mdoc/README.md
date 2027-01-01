@@ -26,6 +26,36 @@ The `Issuer`, `Holder` and `Verifier` classes cover issuing, presenting and veri
 
 A device MAC (ISO/IEC 18013-5 9.1.3.5) is created and verified with `crypto.deviceMac` of the context. It gets the `CoseKey` passed to the library, so the device key and the ephemeral reader key can stay in a key management system.
 
+### mDL and EU PID data elements
+
+The elements of the mDL namespace `org.iso.18013.5.1` (ISO/IEC 18013-5 7.2) and of the EU PID namespace `eu.europa.ec.eudi.pid.1` ([PID Rulebook](https://github.com/eu-digital-identity-wallet/eudi-doc-attestation-rulebooks-catalog/blob/main/rulebooks/pid/pid-rulebook.md) 3.1) are typed in `addIssuerNamespace` and validated by `sign`, which throws an `InvalidDataElementsError` with an issue for each invalid element:
+
+```typescript
+import { DateOnly, Issuer } from '@owf/mdoc'
+
+const issuer = new Issuer('eu.europa.ec.eudi.pid.1', mdocContext).addIssuerNamespace('eu.europa.ec.eudi.pid.1', {
+  family_name: 'Mustermann',
+  given_name: 'Erika',
+  birth_date: new DateOnly('1984-01-26'),
+  place_of_birth: { country: 'DE', locality: 'Berlin' },
+  nationality: ['DE'],
+  issuing_authority: 'DE',
+  issuing_country: 'DE',
+})
+```
+
+An mDL and a PID need all required elements. Another document type can use some elements of these namespaces. Elements that the specification does not define go in a namespace of your own, which takes any element, as every other document type and namespace does.
+
+Received mdocs are not validated against these schemas, as issuers deviate from them and a presentation only has the disclosed elements. Do so yourself if you need it:
+
+```typescript
+import { zMdlElements } from '@owf/mdoc'
+
+const result = zMdlElements.partial().safeParse(issuerSigned.getPrettyClaims('org.iso.18013.5.1'))
+```
+
+The text of ISO/IEC 18013-5 is not public, so the mDL schema follows the AAMVA mDL Implementation Guidelines and other implementations. Not checked are the codes of `un_distinguishing_sign` and `vehicle_category_code`, whether a country code is assigned, and the content of images and biometric templates.
+
 ### Reader authentication
 
 A reader signs each doc request with a `ReaderAuth`, the whole device request with a `ReaderAuthAll` (ISO/IEC 18013-5 second edition 12.5), or both. Only a `ReaderAuthAll` signs the `deviceRequestInfo`, such as the use cases. `IsoMdocDcApi.createRequest` creates them with its `readerAuth` and `readerAuthAll` options. In proximity, only send `readerAuthAll` when `deviceEngagement.capabilities?.readerAuthAllSupport` is true.

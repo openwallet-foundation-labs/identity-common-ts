@@ -35,6 +35,7 @@ import {
   ValueDigests,
   type ValueDigestsStructure,
 } from '../models'
+import { type NamespaceElements, validateKnownNamespaces } from '../namespaces/known-namespaces'
 
 export class IssuerSignedBuilder {
   private docType: DocType
@@ -47,7 +48,14 @@ export class IssuerSignedBuilder {
     this.namespaces = IssuerNamespaces.create({ issuerNamespaces: new Map() })
   }
 
-  public addIssuerNamespace(namespace: Namespace, values: Record<string, unknown> | Map<string, unknown>) {
+  /**
+   * Add data elements to a namespace. The elements of the mDL and EU PID namespaces are validated by {@link sign}, as a
+   * namespace can be added in parts.
+   */
+  public addIssuerNamespace<Name extends Namespace>(
+    namespace: Name,
+    values: NamespaceElements<Name> | Map<string, unknown>
+  ) {
     // Added to a copy, so that a call that throws leaves the namespace as it was.
     const issuerNamespace = [...(this.namespaces.getIssuerNamespace(namespace) ?? [])]
 
@@ -100,6 +108,9 @@ export class IssuerSignedBuilder {
     return ValueDigests.create({ digests: valueDigests })
   }
 
+  /**
+   * @throws InvalidDataElementsError when the elements of an mDL or EU PID namespace do not conform to its specification
+   */
   public async sign(options: {
     signingKey: CoseKey
     algorithm: SignatureAlgorithm
@@ -158,6 +169,8 @@ export class IssuerSignedBuilder {
         : options.status instanceof Status
           ? options.status
           : Status.create(options.status)
+
+    validateKnownNamespaces(this.docType, this.namespaces)
 
     const mso = MobileSecurityObject.create({
       docType: this.docType,

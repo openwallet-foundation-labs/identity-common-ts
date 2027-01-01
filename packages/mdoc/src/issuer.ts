@@ -6,6 +6,7 @@ import type {
   DocType,
   IssuerSigned,
   Namespace,
+  NamespaceElements,
   Status,
   StatusOptions,
   ValidityInfo,
@@ -20,11 +21,18 @@ export class Issuer {
     this.isb = new IssuerSignedBuilder(docType, ctx)
   }
 
-  public addIssuerNamespace(namespace: Namespace, value: Record<string | number, unknown>) {
+  /**
+   * Add data elements to a namespace. The elements of the mDL and EU PID namespaces are typed, and validated by
+   * {@link sign}.
+   */
+  public addIssuerNamespace<Name extends Namespace>(namespace: Name, value: NamespaceElements<Name>) {
     this.isb = this.isb.addIssuerNamespace(namespace, value)
     return this
   }
 
+  /**
+   * @throws InvalidDataElementsError when the elements of an mDL or EU PID namespace do not conform to its specification
+   */
   public async sign(options: {
     signingKey: CoseKey | Record<string | number, unknown>
     algorithm: SignatureAlgorithm

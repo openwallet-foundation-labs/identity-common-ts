@@ -26,6 +26,7 @@ import { Handover } from '../../mdoc/models/handover'
 import { DEVICE_JWK_PRIVATE } from '../config'
 import { mdocContext } from '../context'
 import { createIssuerSigned, issuerCertificate, mdlDocType, mdlNamespace } from '../iso-mdoc-dc-api/fixtures'
+import { mdlElements } from '../mdl-elements'
 
 class NullHandover extends Handover<null> {
   static get encodingSchema() {
@@ -172,7 +173,12 @@ describe('matchDeviceRequest', () => {
     const [docRequest] = match.docRequests
     assert(docRequest.success)
     expect(docRequest.validDocuments[0].claims.unrequestedClaims).toStrictEqual([
-      { namespace: mdlNamespace, elementIdentifier: 'birth_date', elementValue: '1990-01-01', source: 'issuerSigned' },
+      {
+        namespace: mdlNamespace,
+        elementIdentifier: 'birth_date',
+        elementValue: mdlElements.birth_date,
+        source: 'issuerSigned',
+      },
     ])
   })
 
@@ -483,7 +489,7 @@ describe('matchDeviceRequest', () => {
   test('an optional element the mdoc withheld does not fail the match', async () => {
     const disclosedRequest = createDeviceRequest([{ namespaces: { [mdlNamespace]: { family_name: true } } }])
     const deviceRequest = createDeviceRequest([
-      { namespaces: { [mdlNamespace]: { family_name: true, portrait: false } } },
+      { namespaces: { [mdlNamespace]: { family_name: true, signature_usual_mark: false } } },
     ])
 
     const deviceResponse = await createDeviceResponse({
@@ -495,7 +501,9 @@ describe('matchDeviceRequest', () => {
       deviceRequest,
       deviceResponse,
       matchOptions: {
-        docRequests: [{ docRequestIndex: 0, elements: { [mdlNamespace]: { portrait: { optional: true } } } }],
+        docRequests: [
+          { docRequestIndex: 0, elements: { [mdlNamespace]: { signature_usual_mark: { optional: true } } } },
+        ],
       },
     })
 
@@ -505,7 +513,7 @@ describe('matchDeviceRequest', () => {
     // The absence is still reported per claim, it just does not make the document fail.
     expect(docRequest.validDocuments[0].claims.failedClaims[0]).toMatchObject({
       success: false,
-      elementIdentifier: 'portrait',
+      elementIdentifier: 'signature_usual_mark',
       optional: true,
       failure: 'notDisclosed',
     })
@@ -582,8 +590,8 @@ describe('matchDeviceRequest', () => {
   test('match options apply per doc request, also when two doc requests have the same docType', async () => {
     const disclosedRequest = createDeviceRequest([{ namespaces: { [mdlNamespace]: { family_name: true } } }])
     const deviceRequest = createDeviceRequest([
-      { namespaces: { [mdlNamespace]: { family_name: true, portrait: true } } },
-      { namespaces: { [mdlNamespace]: { family_name: true, portrait: true } } },
+      { namespaces: { [mdlNamespace]: { family_name: true, signature_usual_mark: true } } },
+      { namespaces: { [mdlNamespace]: { family_name: true, signature_usual_mark: true } } },
     ])
 
     const deviceResponse = await createDeviceResponse({
@@ -595,7 +603,9 @@ describe('matchDeviceRequest', () => {
       deviceRequest,
       deviceResponse,
       matchOptions: {
-        docRequests: [{ docRequestIndex: 1, elements: { [mdlNamespace]: { portrait: { optional: true } } } }],
+        docRequests: [
+          { docRequestIndex: 1, elements: { [mdlNamespace]: { signature_usual_mark: { optional: true } } } },
+        ],
       },
     })
 
@@ -841,7 +851,7 @@ describe('DeviceResponse.verify with a device request', () => {
       { docType: photoIdDocType, namespaces: { [mdlNamespace]: { family_name: true } } },
     ])
     const deviceRequest = createDeviceRequest([
-      { namespaces: { [mdlNamespace]: { family_name: true, portrait: true } } },
+      { namespaces: { [mdlNamespace]: { family_name: true, signature_usual_mark: true } } },
     ])
 
     const deviceResponse = await createDeviceResponse({
