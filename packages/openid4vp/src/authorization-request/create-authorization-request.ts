@@ -8,6 +8,8 @@ import {
 import { objectToQueryParams, URL, URLSearchParams } from '@openid4vc/utils'
 import { parseWithErrorHandling } from '@owf/identity-common'
 import { getOpenid4vpClientId } from '../client-identifier-prefix/parse-client-identifier-prefix'
+import type { Openid4vpJarAuthorizationRequest } from '../jar/z-jar-authorization-request'
+import { matchWalletMetadata } from '../request-uri-post'
 import {
   validateOpenid4vpAuthorizationRequestPayload,
   type WalletVerificationOptions,
@@ -34,9 +36,20 @@ export interface CreateOpenid4vpAuthorizationRequestOptions {
     | Openid4vpAuthorizationRequestIae
   jar?: Pick<
     CreateJarAuthorizationRequestOptions,
-    'additionalJwtPayload' | 'requestUri' | 'jwtSigner' | 'expiresInSeconds'
-  >
+    'additionalJwtPayload' | 'requestUri' | 'jwtSigner' | 'jweEncryptor' | 'expiresInSeconds'
+  > & {
+    /**
+     * The `request_uri_method` to add to the authorization request, next to the `requestUri`. With `post` the wallet
+     * can send its metadata and nonce to the `requestUri` (OpenID4VP 1.0 Section 5.10).
+     */
+    requestUriMethod?: 'get' | 'post'
+  }
 
+  /**
+   * What the wallet sent in the POST request to the `request_uri`, see `parseRequestUriPostRequest`. The `nonce` is
+   * added to the request as `wallet_nonce`, and the request is rejected if it doesn't match the `metadata`, see
+   * `matchWalletMetadata`. Not used for requests over the DC API and the Interactive Authorization Endpoint.
+   */
   wallet?: WalletVerificationOptions
   callbacks: Pick<CallbackContext, 'signJws' | 'encryptJwe'>
 
@@ -49,18 +62,20 @@ export interface CreateOpenid4vpAuthorizationRequestOptions {
 
 /**
  * Creates an OpenID4VP authorization request, optionally with a JWT Secured Authorization Request (JAR)
- * If the request is created after receiving wallet metadata via a POST to the request_uri endpoint, the wallet nonce needs to be provided
+ * If the request is created after receiving a POST to the request_uri endpoint, the wallet metadata and nonce need to be provided
  *
  * @param options Configuration options for creating the authorization request
  * @param input.scheme Optional URI scheme to use (defaults to 'openid4vp://')
  * @param input.authorizationRequestPayload The OpenID4VP authorization request parameters
  * @param input.jar Optional JWT Secured Authorization Request (JAR) configuration
  * @param input.jar.requestUri The URI where the JAR will be accessible
+ * @param input.jar.requestUriMethod Optional request_uri_method to add to the authorization request
  * @param input.jar.jwtSigner Function to sign the JAR JWT
  * @param input.jar.jweEncryptor Optional function to encrypt the JAR JWT
  * @param input.jar.additionalJwtPayload Optional additional claims to include in JAR JWT
  * @param input.wallet Optional wallet-specific parameters
- * @param input.wallet.nonce Optional wallet nonce
+ * @param input.wallet.nonce Optional wallet nonce, added to the request
+ * @param input.wallet.metadata Optional wallet metadata the request must match
  * @param input.callbacks Callback functions for JWT operations
  * @returns Object containing the authorization request parameters, URI and optional JAR details
  */
@@ -103,10 +118,22 @@ export async function createOpenid4vpAuthorizationRequest(options: CreateOpenid4
       options.authorizationRequestPayload,
       'Invalid authorization request. Could not parse openid4vp authorization request.'
     )
+    // OpenID4VP 1.0 Section 5.10: the verifier MUST use the nonce it received
+    if (wallet?.nonce !== undefined) {
+      authorizationRequestPayload.wallet_nonce ??= wallet.nonce
+    }
     validateOpenid4vpAuthorizationRequestPayload({
       params: authorizationRequestPayload,
       walletVerificationOptions: wallet,
     })
+    if (wallet?.metadata) {
+      matchWalletMetadata({
+        walletMetadata: wallet.metadata,
+        clientMetadata: authorizationRequestPayload.client_metadata,
+        responseMode: authorizationRequestPayload.response_mode,
+        requestObjectSigningAlgs: jar && [jar.jwtSigner.alg],
+      })
+    }
   }
 
   const isJsonRequest =
@@ -141,10 +168,15 @@ export async function createOpenid4vpAuthorizationRequest(options: CreateOpenid4
       now,
     })
 
+    const jarAuthorizationRequest: Openid4vpJarAuthorizationRequest =
+      jar.requestUri && jar.requestUriMethod
+        ? { ...jarResult.jarAuthorizationRequest, request_uri_method: jar.requestUriMethod }
+        : jarResult.jarAuthorizationRequest
+
     const url = new URL(scheme)
     url.search = `?${new URLSearchParams([
       ...url.searchParams.entries(),
-      ...objectToQueryParams(jarResult.jarAuthorizationRequest).entries(),
+      ...objectToQueryParams(jarAuthorizationRequest).entries(),
       // Add client_id_scheme if defined for backwards compat
       ...(authorizationRequestPayload.client_id_scheme
         ? [['client_id_scheme', authorizationRequestPayload.client_id_scheme]]
@@ -153,9 +185,9 @@ export async function createOpenid4vpAuthorizationRequest(options: CreateOpenid4
 
     return {
       authorizationRequestPayload,
-      authorizationRequestObject: jarResult.jarAuthorizationRequest,
-      authorizationRequest: isJsonRequest ? jarResult.jarAuthorizationRequest : url.toString(),
-      jar: { ...jar, ...jarResult },
+      authorizationRequestObject: jarAuthorizationRequest,
+      authorizationRequest: isJsonRequest ? jarAuthorizationRequest : url.toString(),
+      jar: { ...jar, ...jarResult, jarAuthorizationRequest },
     }
   }
 

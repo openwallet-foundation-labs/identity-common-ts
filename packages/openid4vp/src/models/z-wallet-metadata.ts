@@ -1,5 +1,6 @@
+import { zNonEmptyString } from '@owf/identity-common'
+import { zPublicJwkSet } from '@owf/jose'
 import { z } from 'zod'
-import { zClientIdPrefix, zUniformClientIdPrefix } from '../client-identifier-prefix/z-client-id-prefix'
 import { zLegacyVpFormats, zVpFormatsSupported } from './z-vp-formats-supported'
 
 export const zWalletMetadata = z.object({
@@ -8,12 +9,14 @@ export const zWalletMetadata = z.object({
   // Up until draft 26 the legacy format was used
   vp_formats_supported: z.optional(zVpFormatsSupported.or(zLegacyVpFormats)),
 
-  client_id_schemes_supported: z.optional(
-    // client_id_schemes_supported was from before decentralized_identifier and openid_federation were defined
-    z.array(zClientIdPrefix.exclude(['decentralized_identifier', 'openid_federation']))
-  ),
+  // From before client_id_prefixes_supported
+  client_id_schemes_supported: z.optional(z.array(zNonEmptyString)),
 
-  client_id_prefixes_supported: z.optional(z.array(zUniformClientIdPrefix)),
+  // OpenID4VP 1.0 Section 10.1: profiles and extensions can define other values
+  client_id_prefixes_supported: z.optional(z.array(zNonEmptyString)),
+
+  // OpenID4VP 1.0 Section 5.10: the keys to encrypt the request object to
+  jwks: z.optional(zPublicJwkSet),
 
   request_object_signing_alg_values_supported: z.optional(z.array(z.string())),
   authorization_encryption_alg_values_supported: z.optional(z.array(z.string())),
