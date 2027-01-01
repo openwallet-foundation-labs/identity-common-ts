@@ -9,6 +9,7 @@
  */
 
 export { parseCertificate } from './certificate'
+export { type VerifyCertificateChainOptions, verifyCertificateChain } from './chain'
 export type { AttributeName, CrlReason, QcType, SignatureAlgorithm } from './constants'
 export {
   ACCESS_METHODS,

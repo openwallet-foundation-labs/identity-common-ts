@@ -3,8 +3,8 @@
 [![npm version](https://img.shields.io/npm/v/@owf/x509)](https://npmjs.com/package/@owf/x509)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE)
 
-Environment agnostic X.509 certificates and certificate revocation lists (RFC 5280): parse, create, verify and check
-revocation.
+Environment agnostic X.509 certificates and certificate revocation lists (RFC 5280): parse, create, verify signatures and
+certificate chains, and check revocation.
 
 The package is pure TypeScript on top of [`@peculiar/asn1-x509`](https://www.npmjs.com/package/@peculiar/asn1-x509) and
 [`asn1js`](https://www.npmjs.com/package/asn1js). It uses neither Node.js built-ins, global crypto nor
@@ -57,7 +57,59 @@ const ok = await verifyCertificateSignature(cert, issuerPem, async ({ data, sign
 
 The verifier receives the signed bytes, the signature both as encoded (DER for ECDSA) and as IEEE P1363 (`r || s`, what
 WebCrypto expects), and the issuer public key as SPKI and JWK. Issuer name and key identifiers have to match as well.
-This checks a single link. Path building to a trust anchor is up to the caller.
+This checks a single link. To verify a chain up to a trusted certificate, use `verifyCertificateChain`.
+
+### Verifying a certificate chain
+
+`verifyCertificateChain` verifies that a chain, such as an `x5c` header, leads to a certificate you trust (RFC 5280
+clause 6.1):
+
+```typescript
+import { type SignatureVerifier, SIGNATURE_ALGORITHMS, verifyCertificateChain } from '@owf/x509'
+
+const verifier: SignatureVerifier = async ({ data, signatureP1363, signatureAlgorithmName, publicKey }) => {
+  // Reject the algorithms you don't accept. The name is undefined for the ones this package doesn't know, e.g. SHA-1
+  if (!signatureAlgorithmName?.startsWith('ES') || !publicKey.jwk) return false
+  const { hash } = SIGNATURE_ALGORITHMS[signatureAlgorithmName]
+  const algorithm = { name: 'ECDSA', namedCurve: publicKey.jwk.crv as string }
+  const key = await crypto.subtle.importKey('jwk', publicKey.jwk, algorithm, false, ['verify'])
+  return crypto.subtle.verify({ name: 'ECDSA', hash }, key, new Uint8Array(signatureP1363), new Uint8Array(data))
+}
+
+const { chain } = await verifyCertificateChain({
+  chain: [leafPem, intermediatePem], // leaf first, with or without the trusted certificate
+  trustedCertificates: [rootPem],    // roots, or intermediate or leaf certificates that are trusted directly
+  verifier,
+  now: new Date(),                   // optional
+})
+```
+
+It returns the validated path, from the leaf to the trusted certificate. Presented certificates above the trusted one are
+not part of it. Otherwise it throws an `X509Error` with one of these issues, where `index` is the position in the path:
+
+| Code | Path | When |
+|------|------|------|
+| `too_small` | `chain` | The chain is empty |
+| `not_allowed` | `chain, index` | A certificate is in the chain twice |
+| `invalid_signature` | `chain, index` | The next certificate did not issue this one: the issuer name, key identifier or signature does not match |
+| `untrusted_signer` | `chain` | The chain does not lead to a trusted certificate |
+| `not_yet_valid`, `expired` | `chain, index, notBefore` or `notAfter` | A certificate of the path is not valid at `now`, including the trusted one |
+| `invalid_value` | `chain, index, basicConstraints, cA` | An issuer is not a version 3 CA certificate |
+| `invalid_value` | `chain, index, keyUsage` | An issuer has a key usage without `keyCertSign` |
+| `too_small` | `chain, index, basicConstraints, pathLenConstraint` | The path is longer than an issuer allows |
+| `unsupported` | `chain, index, extensions, <oid>` | A certificate has a critical extension that is not supported |
+
+An input that is not a certificate is `invalid_format`, and an invalid `now` is `invalid_argument`. An error of the
+`verifier` is thrown as it is.
+
+These checks are up to you:
+
+- **What the leaf may be used for.** Check the `keyUsage`, `extendedKeyUsage` and names of `chain[0]`. A critical extended
+  key usage is accepted in the leaf, and rejected in an issuer.
+- **Revocation.** Call [`checkRevocation`](#parsing-and-checking-revocation) for the certificates of the returned path.
+  The issuer of `chain[i]` is `chain[i + 1]`.
+- **Name constraints and certificate policies.** They are not processed: a certificate is rejected when they are critical,
+  and they are ignored when they are not.
 
 ### Creating
 
@@ -159,6 +211,7 @@ crl.pem // -----BEGIN X509 CRL-----
 
 ## Out of scope
 
-- Certification path building and validation (RFC 5280 clause 6)
+- Name constraints and certificate policies in the validation of a certificate chain (RFC 5280 clause 6)
+- Finding missing intermediate certificates, e.g. through `caIssuersUrls`
 - OCSP
 - Certificate signing requests

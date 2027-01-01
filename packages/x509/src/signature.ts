@@ -104,7 +104,7 @@ async function verifySignature(
   })
 }
 
-function toCertificate(input: Certificate | CertificateInput): Certificate {
+export function toCertificate(input: Certificate | CertificateInput): Certificate {
   return typeof input === 'object' && 'tbsCertificate' in input ? input : parseCertificate(input)
 }
 
@@ -115,7 +115,7 @@ function toCertificate(input: Certificate | CertificateInput): Certificate {
  * match. The cryptographic check is delegated to `verifier`, so no global crypto is needed:
  * with WebCrypto, import `publicKey.jwk` and verify `signatureP1363` over `data`.
  *
- * This checks a single link, not a path to a trust anchor.
+ * This checks a single link, not a path to a trust anchor; use `verifyCertificateChain` for that.
  */
 export async function verifyCertificateSignature(
   certificate: Certificate | CertificateInput,
