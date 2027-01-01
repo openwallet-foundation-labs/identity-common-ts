@@ -29,14 +29,17 @@ describe('parseTransactionData', () => {
     }
   })
 
-  test('lists the issues of an entry that does not validate in the error_description', () => {
-    const transactionData = base64urlEncode(JSON.stringify({ type: 'qes' }))
+  test('lists the issues of an entry that does not validate, without its keys and values', () => {
+    const transactionData = base64urlEncode(
+      JSON.stringify({ type: 'qes', credential_ids: ['pid', { chosenKey: 'secret' }] })
+    )
 
     expect(() => parseTransactionData({ transactionData: [transactionData] })).toThrow(
       expect.objectContaining({
         errorResponse: {
           error: Oauth2ErrorCodes.InvalidTransactionData,
-          error_description: expect.stringContaining('0.credential_ids: '),
+          error_description: 'Failed to parse transaction data.',
+          owf_validation_issues: [{ code: 'invalid_type', path: [0, 'credential_ids', 1] }],
         },
       })
     )

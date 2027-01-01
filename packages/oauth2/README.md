@@ -19,6 +19,20 @@ A client attestation must be signed by an attester that is identified by `x5c`, 
 
 When an authorization server responds with `use_attestation_challenge`, or with `use_dpop_nonce` and the `dpop` option is passed, `Oauth2Client` retries the pushed authorization, authorization challenge or token request with the challenge or nonce of the server. A challenge to use next is returned as `attestationChallenge`. Pass it as the `challenge` of `clientAuthenticationClientAttestationJwt` for the next request.
 
+A server that requires a nonce or challenge passes the one the client must use now as `expectedNonce` of `dpop` or `expectedChallenge` of `clientAttestation` to the verification of a request, also when the client did not send one. A request without it is rejected with `use_dpop_nonce` or `use_attestation_challenge`. Add the `headers` of the thrown `Oauth2ServerErrorResponseError` or `Oauth2ResourceUnauthorizedError` to the error response, as they have the nonce or challenge for the client to retry with (RFC 9449 Sections 8 and 9). Generating the values and rotating them is up to the server.
+
+When a request does not validate, the `errorResponse` of the thrown `Oauth2ServerErrorResponseError` tells the client why in `owf_validation_issues`, an extension with a vendor prefix (RFC 6749 Section 8.2):
+
+```json
+{
+  "error": "invalid_request",
+  "error_description": "Error occurred during validation of authorization request.",
+  "owf_validation_issues": [{ "code": "missing_value", "path": ["grant_type"] }]
+}
+```
+
+The `code` is a stable code, mostly one of `SCHEMA_VALIDATION_CODES` of `@owf/identity-common`. The `path` ends before the first key that the request chose itself, and is absent when the location is not known. When the request must match one of several alternatives, `branches` has the issues of each. The response has no keys or values of the request in it. Those are only in the message of the error, which should not be sent. At most five issues are listed at each level. To create such an error for your own schema, use `Oauth2ServerErrorResponseError.fromValidationIssues(errorResponse, issues, { schema })`.
+
 The package does not keep client registrations. An authorization server must check the `redirect_uri` of an authorization request against the redirect URIs registered for the client before it redirects to it, by passing them as `allowedRedirectUris` to the authorization request verification (RFC 9700 Section 4.1.3). It must also store the `redirect_uri` with the authorization code and pass it as `expectedRedirectUri` to `verifyAuthorizationCodeAccessTokenRequest` (RFC 6749 Section 4.1.3). For the `client_credentials` grant it must authenticate the client, unless it requires a client attestation, and check that the client may use the grant (RFC 6749 Sections 4.4.2 and 5.2). `verifyClientCredentialsAccessTokenRequest` only verifies the DPoP proof and client attestation.
 
 This package was previously developed in the [oid4vc-ts](https://github.com/openwallet-foundation-labs/oid4vc-ts) repository. The `@openid4vc/*` packages are versioned together, separately from the other packages in this repository.

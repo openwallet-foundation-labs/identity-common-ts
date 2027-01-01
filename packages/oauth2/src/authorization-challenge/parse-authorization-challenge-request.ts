@@ -36,7 +36,8 @@ export function parseAuthorizationChallengeRequest(
         error: Oauth2ErrorCodes.InvalidRequest,
         error_description: 'Error occurred during validation of authorization challenge request.',
       },
-      parsedAuthorizationChallengeRequest.issues
+      parsedAuthorizationChallengeRequest.issues,
+      { schema: zAuthorizationChallengeRequest }
     )
   }
 

@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { createAccessTokenJwt } from '../access-token/create-access-token'
 import { verifyJwtProfileAccessToken } from '../access-token/verify-access-token'
 import { createDpopJwt } from '../dpop/dpop'
+import { Oauth2ResourceUnauthorizedError } from '../error/Oauth2ResourceUnauthorizedError'
 import type { AuthorizationServerMetadata } from '../metadata/authorization-server/z-authorization-server-metadata'
 import { Oauth2ResourceServer } from '../Oauth2ResourceServer'
 import { callbacks, getSignJwsCallback } from './util.mjs'
@@ -135,6 +136,57 @@ describe('Oauth2ResourceServer', () => {
       scope: 'PidSdJwt PidMdoc',
       sub: 'pre-auth-code',
     })
+  })
+
+  // RFC 9449 Section 9
+  test.each(['DPoP', 'Bearer'])('requests a DPoP nonce for an access token sent as %s', async (scheme) => {
+    server.resetHandlers(
+      http.get(authorizationServerMetadata.jwks_uri, () =>
+        HttpResponse.json({ keys: [accessTokenSignerJwkPublic] } satisfies JwkSet, {
+          headers: { 'Content-Type': CommonMediaTypes.JwkSet },
+        })
+      )
+    )
+
+    const signCallbacks = { ...callbacks, signJws: getSignJwsCallback([dpopSignerJwk, accessTokenSignerJwk]) }
+    const request = { method: 'POST' as const, url: 'https://resource-server.com/endpoint' }
+    const { jwt } = await createAccessTokenJwt({
+      audience: 'https://resource-server.com',
+      authorizationServer: authorizationServerMetadata.issuer,
+      callbacks: signCallbacks,
+      expiresInSeconds: 300,
+      signer: { method: 'custom', alg: 'ES256', kid: accessTokenSignerJwkPublic.kid },
+      subject: 'subject',
+      dpop: { jwk: dpopSignerJwkPublic },
+    })
+
+    const verify = async (nonce?: string) =>
+      new Oauth2ResourceServer({ callbacks: { ...callbacks, fetch } }).verifyResourceRequest({
+        authorizationServers: [authorizationServerMetadata],
+        request: {
+          ...request,
+          headers: new Headers({
+            Authorization: `${scheme} ${jwt}`,
+            DPoP: await createDpopJwt({
+              callbacks: signCallbacks,
+              request,
+              signer: { method: 'jwk', alg: 'ES256', publicJwk: dpopSignerJwkPublic },
+              accessToken: jwt,
+              nonce,
+            }),
+          }),
+        },
+        resourceServer: 'https://resource-server.com',
+        dpop: { expectedNonce: 'server-nonce' },
+      })
+
+    const error = await verify().catch((error) => error)
+    expect(error).toBeInstanceOf(Oauth2ResourceUnauthorizedError)
+    expect(error.headers).toEqual({ 'DPoP-Nonce': 'server-nonce' })
+    expect(error.toHeaderValue()).toBe(
+      'DPoP error="use_dpop_nonce", error_description="The DPoP proof does not contain the nonce provided by the server"'
+    )
+    await expect(verify('server-nonce')).resolves.toBeDefined()
   })
 
   test('matches the authentication scheme case-insensitively', async () => {

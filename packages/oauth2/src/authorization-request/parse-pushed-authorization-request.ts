@@ -46,17 +46,16 @@ export async function parsePushedAuthorizationRequest(
     })
   }
 
-  const parsedRequest = parseWithSchema(
-    z.union([zAuthorizationRequest, zJarAuthorizationRequest]),
-    options.authorizationRequest
-  )
+  const schema = z.union([zAuthorizationRequest, zJarAuthorizationRequest])
+  const parsedRequest = parseWithSchema(schema, options.authorizationRequest)
   if (!parsedRequest.success) {
     throw Oauth2ServerErrorResponseError.fromValidationIssues(
       {
         error: Oauth2ErrorCodes.InvalidRequest,
         error_description: 'Invalid authorization request. Could not parse authorization request or jar.',
       },
-      parsedRequest.issues
+      parsedRequest.issues,
+      { schema }
     )
   }
   const parsed = parsedRequest.data
@@ -99,7 +98,8 @@ export async function parsePushedAuthorizationRequest(
           error: Oauth2ErrorCodes.InvalidRequestObject,
           error_description: 'Invalid authorization request. Could not parse jar request payload.',
         },
-        parsedAuthorizationRequest.issues
+        parsedAuthorizationRequest.issues,
+        { schema: zAuthorizationRequest }
       )
     }
 

@@ -137,7 +137,10 @@ describe('parseOpenid4vpAuthorizationResponse with a response that is not valid'
       'Could not parse dcql vp_token. Expected an object where the values are encoded presentations'
     )
     expect(error.errorResponse.error_description).toMatch(/^[\x20-\x21\x23-\x5B\x5D-\x7E]+$/)
-    expect(error.errorResponse.error_description).not.toContain('<script>')
+    expect(error.errorResponse.owf_validation_issues).toEqual([
+      expect.objectContaining({ code: 'invalid_value', branches: expect.any(Array) }),
+    ])
+    expect(JSON.stringify(error.errorResponse)).not.toContain('<script>')
   })
 })
 

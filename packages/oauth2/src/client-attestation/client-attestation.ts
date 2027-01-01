@@ -256,6 +256,10 @@ export interface VerifyClientAttestationOptions {
   /**
    * The challenge the authorization server issued, which the `challenge` of the client attestation PoP must
    * equal (draft 09 §6). If not provided the challenge won't be validated.
+   *
+   * A PoP with another challenge, or without one, is rejected with a `use_attestation_challenge` error. Its `headers`
+   * have this challenge as `OAuth-Client-Attestation-Challenge`, so pass the challenge the client must use now, also
+   * when the client did not send one.
    */
   expectedChallenge?: string
 
@@ -309,6 +313,9 @@ export async function verifyClientAttestation({
       clientAttestationPop,
     }
   } catch (error) {
+    // The `use_attestation_challenge` error of the PoP
+    if (error instanceof Oauth2ServerErrorResponseError) throw error
+
     // Covers Oauth2Error, the jose errors and a ValidationError for a malformed client attestation. A wrong
     // option, such as a negative skew, is a mistake of the server, not of the client.
     if (error instanceof IdentityError && !(error instanceof JoseError && error.findIssue('invalid_argument'))) {
