@@ -22,6 +22,11 @@ import {
   type Openid4vpAuthorizationRequestIae,
   zOpenid4vpAuthorizationRequestIae,
 } from './z-authorization-request-iae'
+import {
+  isOpenid4vpMultiSignedAuthorizationRequest,
+  type Openid4vpMultiSignedAuthorizationRequest,
+  zOpenid4vpMultiSignedAuthorizationRequest,
+} from './z-authorization-request-multi-signed'
 
 export interface ParsedJarRequest {
   type: 'jar'
@@ -47,6 +52,12 @@ export interface ParsedOpenid4vpIaeAuthorizationRequest {
   params: Openid4vpAuthorizationRequestIae
 }
 
+export interface ParsedOpenid4vpMultiSignedAuthorizationRequest {
+  type: 'openid4vp_multi_signed'
+  provided: 'uri' | 'jwt' | 'params'
+  params: Openid4vpMultiSignedAuthorizationRequest
+}
+
 export interface ParseOpenid4vpAuthorizationRequestOptions {
   authorizationRequest: string | Record<string, unknown>
 }
@@ -57,7 +68,8 @@ export function parseOpenid4vpAuthorizationRequest(
   | ParsedOpenid4vpAuthorizationRequest
   | ParsedJarRequest
   | ParsedOpenid4vpDcApiAuthorizationRequest
-  | ParsedOpenid4vpIaeAuthorizationRequest {
+  | ParsedOpenid4vpIaeAuthorizationRequest
+  | ParsedOpenid4vpMultiSignedAuthorizationRequest {
   const { authorizationRequest } = options
   let provided: 'uri' | 'jwt' | 'params' = 'params'
 
@@ -86,9 +98,18 @@ export function parseOpenid4vpAuthorizationRequest(
       zOpenid4vpJarAuthorizationRequest,
       zOpenid4vpAuthorizationRequestDcApi,
       zOpenid4vpAuthorizationRequestIae,
+      zOpenid4vpMultiSignedAuthorizationRequest,
     ]),
     params
   )
+
+  if (isOpenid4vpMultiSignedAuthorizationRequest(parsedRequest)) {
+    return {
+      type: 'openid4vp_multi_signed',
+      provided,
+      params: parsedRequest,
+    }
+  }
 
   if (isJarAuthorizationRequest(parsedRequest)) {
     return {

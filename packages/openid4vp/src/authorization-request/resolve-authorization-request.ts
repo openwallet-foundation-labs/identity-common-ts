@@ -9,6 +9,7 @@ import {
 } from '../client-identifier-prefix/parse-client-identifier-prefix'
 import { fetchClientMetadata } from '../fetch-client-metadata'
 import { type VerifiedJarRequest, verifyJarRequest } from '../jar/handle-jar-request/verify-jar-request'
+import { verifyMultiSignedRequest } from '../jar/handle-jar-request/verify-multi-signed-request'
 import {
   isJarAuthorizationRequest,
   type Openid4vpJarAuthorizationRequest,
@@ -27,12 +28,20 @@ import { validateOpenid4vpAuthorizationRequestIaePayload } from './validate-auth
 import { isOpenid4vpAuthorizationRequestDcApi } from './z-authorization-request-dc-api'
 import { isOpenid4vpAuthorizationRequestIae } from './z-authorization-request-iae'
 import {
+  isOpenid4vpMultiSignedAuthorizationRequest,
+  type Openid4vpMultiSignedAuthorizationRequest,
+  zOpenid4vpMultiSignedAuthorizationRequest,
+} from './z-authorization-request-multi-signed'
+import {
   type Openid4vpAuthorizationRequestPayload,
   zOpenid4vpAuthorizationRequestPayload,
 } from './z-authorization-request-payload'
 
 export interface ResolveOpenid4vpAuthorizationRequestOptions {
-  authorizationRequestPayload: Openid4vpAuthorizationRequestPayload | Openid4vpJarAuthorizationRequest
+  authorizationRequestPayload:
+    | Openid4vpAuthorizationRequestPayload
+    | Openid4vpJarAuthorizationRequest
+    | Openid4vpMultiSignedAuthorizationRequest
   wallet?: WalletVerificationOptions
 
   /**
@@ -85,14 +94,38 @@ export async function resolveOpenid4vpAuthorizationRequest(
   let expectedWalletNonce = wallet?.nonce
 
   const parsed = parseWithErrorHandling(
-    z.union([zOpenid4vpAuthorizationRequestPayload, zOpenid4vpJarAuthorizationRequest]),
+    z.union([
+      zOpenid4vpAuthorizationRequestPayload,
+      zOpenid4vpJarAuthorizationRequest,
+      zOpenid4vpMultiSignedAuthorizationRequest,
+    ]),
     options.authorizationRequestPayload,
-    'Invalid authorization request. Could not parse openid4vp authorization request as openid4vp or jar auth request.'
+    'Invalid authorization request. Could not parse openid4vp authorization request as openid4vp, jar or multi-signed auth request.'
   )
 
   let jar: VerifiedJarRequest | undefined
   let authorizationRequestPayload: Openid4vpAuthorizationRequestPayload
-  if (isJarAuthorizationRequest(parsed)) {
+  if (isOpenid4vpMultiSignedAuthorizationRequest(parsed)) {
+    if (options.responseMode.type !== 'dc_api') {
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.InvalidRequest,
+        error_description: 'A multi-signed authorization request is only allowed over the Digital Credentials API.',
+      })
+    }
+
+    jar = await verifyMultiSignedRequest({
+      request: parsed,
+      callbacks,
+      wallet,
+      now: options.now,
+      allowedSkewInSeconds: options.allowedSkewInSeconds,
+    })
+    authorizationRequestPayload = parseWithErrorHandling(
+      zOpenid4vpAuthorizationRequestPayload,
+      jar.authorizationRequestPayload,
+      'Invalid authorization request. Could not parse multi-signed request payload as openid4vp auth request.'
+    )
+  } else if (isJarAuthorizationRequest(parsed)) {
     jar = await verifyJarRequest({
       jarRequestParams: parsed,
       callbacks,

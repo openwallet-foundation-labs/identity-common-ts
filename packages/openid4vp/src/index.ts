@@ -2,6 +2,11 @@ export {
   type CreateOpenid4vpAuthorizationRequestOptions,
   createOpenid4vpAuthorizationRequest,
 } from './authorization-request/create-authorization-request'
+export {
+  type CreateOpenid4vpMultiSignedAuthorizationRequestOptions,
+  createOpenid4vpMultiSignedAuthorizationRequest,
+  type Openid4vpMultiSignedAuthorizationRequestSignature,
+} from './authorization-request/create-multi-signed-authorization-request'
 export { Openid4vpAuthorizationRequestError } from './authorization-request/Openid4vpAuthorizationRequestError'
 export {
   type ParseOpenid4vpAuthorizationRequestOptions,
@@ -34,6 +39,11 @@ export {
   isOpenid4vpAuthorizationRequestIae,
   type Openid4vpAuthorizationRequestIae,
 } from './authorization-request/z-authorization-request-iae'
+export {
+  isOpenid4vpMultiSignedAuthorizationRequest,
+  type Openid4vpMultiSignedAuthorizationRequest,
+  type Openid4vpMultiSignedAuthorizationRequestPayload,
+} from './authorization-request/z-authorization-request-multi-signed'
 export {
   type CreateOpenid4vpAuthorizationResponseOptions,
   type CreateOpenid4vpAuthorizationResponseResult,
