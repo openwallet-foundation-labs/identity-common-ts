@@ -210,6 +210,10 @@ describe('Full E2E test', () => {
           dpop: {
             jwt: expect.any(String),
           },
+          clientAuthentication: {
+            method: SupportedClientAuthenticationMethod.None,
+            clientId: 'some-random-client-id',
+          },
           pkceCodeVerifier: undefined,
         })
 
@@ -222,9 +226,9 @@ describe('Full E2E test', () => {
 
         const { dpop } = await authorizationServer.verifyPreAuthorizedCodeAccessTokenRequest({
           authorizationServerMetadata,
-          clientAttestation: {
-            required: false,
-            ...parsedAccessTokenRequest.clientAttestation,
+          clientAuthentication: {
+            ...parsedAccessTokenRequest.clientAuthentication,
+            allowedMethods: [SupportedClientAuthenticationMethod.None],
           },
           grant: parsedAccessTokenRequest.grant,
           accessTokenRequest: parsedAccessTokenRequest.accessTokenRequest,
@@ -506,7 +510,7 @@ describe('Full E2E test', () => {
       http.post(`${authorizationServerMetadata.pushed_authorization_request_endpoint}`, async ({ request }) => {
         const parRequest = parseXwwwFormUrlEncoded(await request.text())
 
-        const { authorizationRequest, clientAttestation, dpop } =
+        const { authorizationRequest, clientAuthentication, dpop } =
           await authorizationServer.parsePushedAuthorizationRequest({
             authorizationRequest: parRequest,
             request: {
@@ -525,9 +529,9 @@ describe('Full E2E test', () => {
             method: request.method as HttpMethod,
             url: request.url,
           },
-          clientAttestation: {
-            ...clientAttestation,
-            required: true,
+          clientAuthentication: {
+            ...clientAuthentication,
+            allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
             ensureConfirmationKeyMatchesDpopKey: true,
           },
           dpop: {
@@ -545,7 +549,9 @@ describe('Full E2E test', () => {
           })
         )
 
-        expect(verifiedParRequest.clientAttestation).toEqual({
+        expect(verifiedParRequest.clientAuthentication).toEqual({
+          method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
+          clientId: 'wallet',
           clientAttestation: {
             header: {
               alg: 'ES256',
@@ -634,7 +640,8 @@ describe('Full E2E test', () => {
           dpop: {
             jwt: expect.any(String),
           },
-          clientAttestation: {
+          clientAuthentication: {
+            method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
             clientAttestationJwt: expect.any(String),
             clientAttestationPopJwt: expect.any(String),
           },

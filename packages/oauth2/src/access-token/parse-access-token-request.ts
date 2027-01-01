@@ -1,10 +1,10 @@
 import { parseWithSchema } from '@owf/identity-common'
-import { extractClientAttestationJwtsFromHeaders } from '../client-attestation/client-attestation'
 import type { RequestLike } from '../common/z-common'
 import { Oauth2ErrorCodes } from '../common/z-oauth2-error'
 import { extractDpopJwtFromHeaders } from '../dpop/dpop'
 import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorResponseError'
 import type { AuthorizationServerMetadata } from '../metadata/authorization-server/z-authorization-server-metadata'
+import { type ParsedClientAuthentication, parseClientAuthentication } from '../verify-client-authentication'
 import {
   type AuthorizationCodeGrantIdentifier,
   authorizationCodeGrantIdentifier,
@@ -60,17 +60,9 @@ export interface ParseAccessTokenRequestResult {
   }
 
   /**
-   * The client attestation jwts from the access token request headers
+   * The client authentication of the access token request. It has not been verified yet.
    */
-  clientAttestation?: {
-    clientAttestationJwt: string
-
-    /**
-     * Absent for the DPoP-bound `attest_jwt_client_auth_dpop` method (draft 09), where the DPoP proof
-     * serves as the Client Attestation PoP.
-     */
-    clientAttestationPopJwt?: string
-  }
+  clientAuthentication: ParsedClientAuthentication
 
   /**
    * The pkce code verifier from the access token request
@@ -185,16 +177,6 @@ export function parseAccessTokenRequest(options: ParseAccessTokenRequestOptions)
     })
   }
 
-  // We only parse the client attestations, we don't verify it yet
-  const extractedClientAttestationJwts = extractClientAttestationJwtsFromHeaders(options.request.headers)
-  if (!extractedClientAttestationJwts.valid) {
-    throw new Oauth2ServerErrorResponseError({
-      error: Oauth2ErrorCodes.InvalidClient,
-      error_description:
-        'Request contains client attestation header, but the values are not valid client attestation and client attestation PoP header.',
-    })
-  }
-
   const pkceCodeVerifier = accessTokenRequest.code_verifier
 
   return {
@@ -206,12 +188,10 @@ export function parseAccessTokenRequest(options: ParseAccessTokenRequestOptions)
           jwt: extractedDpopJwt.dpopJwt,
         }
       : undefined,
-    clientAttestation: extractedClientAttestationJwts.clientAttestationHeader
-      ? {
-          clientAttestationJwt: extractedClientAttestationJwts.clientAttestationHeader,
-          clientAttestationPopJwt: extractedClientAttestationJwts.clientAttestationPopHeader,
-        }
-      : undefined,
+    clientAuthentication: parseClientAuthentication({
+      headers: options.request.headers,
+      body: { client_id: accessTokenRequest.client_id, client_secret: accessTokenRequest.client_secret },
+    }),
     pkceCodeVerifier,
   }
 }

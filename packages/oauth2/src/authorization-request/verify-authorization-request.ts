@@ -1,16 +1,16 @@
 import type { Jwk } from '@owf/jose'
 import type { CallbackContext } from '../callbacks'
-import { type VerifiedClientAttestationJwt, verifyClientAttestation } from '../client-attestation/client-attestation'
-import type { VerifiedClientAttestationPopJwt } from '../client-attestation/client-attestation-pop'
-import {
-  oauthClientAttestationHeader,
-  oauthClientAttestationPopHeader,
-} from '../client-attestation/z-client-attestation'
 import type { RequestLike } from '../common/z-common'
 import { Oauth2ErrorCodes } from '../common/z-oauth2-error'
 import { type DpopVerificationOptions, verifyDpopJwt } from '../dpop/dpop'
 import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorResponseError'
 import type { AuthorizationServerMetadata } from '../metadata/authorization-server/z-authorization-server-metadata'
+import {
+  type ClientAuthenticationVerificationOptions,
+  type ParsedClientAuthentication,
+  type VerifiedClientAuthentication,
+  verifyClientAuthentication,
+} from '../verify-client-authentication'
 
 export interface VerifyAuthorizationRequestDpop extends DpopVerificationOptions {
   /**
@@ -35,44 +35,11 @@ export interface VerifyAuthorizationRequestDpop extends DpopVerificationOptions 
   jwkThumbprint?: string
 }
 
-export interface VerifyAuthorizationRequestClientAttestation {
-  /**
-   * Whether client attestation is required.
-   */
-  required?: boolean
-
-  /**
-   * Whether to ensure that the key used in client attestation confirmation
-   * is the same key used for DPoP. This only has effect if both DPoP and client
-   * attestations are present.
-   *
-   * @default false
-   */
-  ensureConfirmationKeyMatchesDpopKey?: boolean
-
-  clientAttestationJwt?: string
-  clientAttestationPopJwt?: string
-
-  /**
-   * The challenge the authorization server issued, which the `challenge` of the client attestation PoP must
-   * equal (draft 09 §6). If not provided the challenge won't be validated.
-   */
-  expectedChallenge?: string
-
-  /**
-   * The expected JWK thumbprint of the client instance key (the `cnf` key of the client attestation), for example
-   * from an earlier request of the same authorization session. A client attestation is required when this is set.
-   */
-  expectedConfirmationJwkThumbprint?: string
-
-  /**
-   * Allowed skew time in seconds for validity of the client attestation and client attestation pop
-   * jwts. Used for `exp`, `nbf` and `iat` verification.
-   *
-   * @default 30
-   */
-  allowedSkewInSeconds?: number
-}
+/**
+ * The expected client id is the `client_id` of the authorization request.
+ */
+export type VerifyAuthorizationRequestClientAuthentication = ParsedClientAuthentication &
+  Omit<ClientAuthenticationVerificationOptions, 'expectedClientId'>
 
 export interface VerifyAuthorizationRequestReturn {
   dpop?: {
@@ -91,12 +58,9 @@ export interface VerifyAuthorizationRequestReturn {
   }
 
   /**
-   * The verified client attestation if any were provided.
+   * The verified client authentication, if the `clientAuthentication` option was provided.
    */
-  clientAttestation?: {
-    clientAttestation: VerifiedClientAttestationJwt
-    clientAttestationPop: VerifiedClientAttestationPopJwt
-  }
+  clientAuthentication?: VerifiedClientAuthentication
 }
 
 export interface VerifyAuthorizationRequestOptions {
@@ -125,7 +89,12 @@ export interface VerifyAuthorizationRequestOptions {
   allowedRedirectUris?: string[]
 
   dpop?: VerifyAuthorizationRequestDpop
-  clientAttestation?: VerifyAuthorizationRequestClientAttestation
+
+  /**
+   * The client authentication from the parsed request, and how to verify it. If not provided, the client authentication
+   * of the request is not verified.
+   */
+  clientAuthentication?: VerifyAuthorizationRequestClientAuthentication
 
   /**
    * Date to use for expiration. If not provided current date will be used.
@@ -158,26 +127,22 @@ export async function verifyAuthorizationRequest(
       )
     : undefined
 
-  const clientAttestationResult = options.clientAttestation
-    ? await verifyAuthorizationRequestClientAttestation(
-        options.clientAttestation,
-        options.authorizationServerMetadata,
-        options.callbacks,
-        dpopResult?.jwkThumbprint,
-        options.now,
-        options.authorizationRequest.client_id
-      )
+  const dpop = dpopResult?.jwkThumbprint ? { jwkThumbprint: dpopResult.jwkThumbprint, jwk: dpopResult.jwk } : undefined
+
+  const clientAuthentication = options.clientAuthentication
+    ? await verifyClientAuthentication({
+        clientAuthentication: {
+          ...options.clientAuthentication,
+          expectedClientId: options.authorizationRequest.client_id,
+        },
+        authorizationServerMetadata: options.authorizationServerMetadata,
+        dpop,
+        now: options.now,
+        callbacks: options.callbacks,
+      })
     : undefined
 
-  return {
-    dpop: dpopResult?.jwkThumbprint
-      ? {
-          jwkThumbprint: dpopResult.jwkThumbprint,
-          jwk: dpopResult.jwk,
-        }
-      : undefined,
-    clientAttestation: clientAttestationResult,
-  }
+  return { dpop, clientAuthentication }
 }
 
 function verifyAuthorizationRequestRedirectUri(redirectUri: string | undefined, allowedRedirectUris: string[]) {
@@ -210,61 +175,6 @@ function verifyAuthorizationRequestResponseType(responseType?: string, responseT
       error_description: `The 'response_type' is not supported. Supported response types are: ${responseTypesSupported.join(', ')}`,
     })
   }
-}
-
-async function verifyAuthorizationRequestClientAttestation(
-  options: VerifyAuthorizationRequestClientAttestation,
-  authorizationServerMetadata: AuthorizationServerMetadata,
-  callbacks: Pick<CallbackContext, 'verifyJws' | 'hash'>,
-  dpopJwkThumbprint?: string,
-  now?: Date,
-  requestClientId?: string
-) {
-  if (!options.clientAttestationJwt || !options.clientAttestationPopJwt) {
-    if (
-      !options.required &&
-      !options.expectedConfirmationJwkThumbprint &&
-      !options.clientAttestationJwt &&
-      !options.clientAttestationPopJwt
-    ) {
-      return undefined
-    }
-
-    throw new Oauth2ServerErrorResponseError({
-      error: Oauth2ErrorCodes.InvalidClient,
-      error_description: `Missing required client attestation parameters in pushed authorization request. Make sure to provide the '${oauthClientAttestationHeader}' and '${oauthClientAttestationPopHeader}' header values.`,
-    })
-  }
-
-  const verifiedClientAttestation = await verifyClientAttestation({
-    authorizationServer: authorizationServerMetadata.issuer,
-    callbacks,
-    clientAttestationJwt: options.clientAttestationJwt,
-    clientAttestationPopJwt: options.clientAttestationPopJwt,
-    // Ensure the client id matches with the client id provided in the authorization request
-    expectedClientId: requestClientId,
-    expectedConfirmationJwkThumbprint: options.expectedConfirmationJwkThumbprint,
-    expectedChallenge: options.expectedChallenge,
-    now,
-    allowedSkewInSeconds: options.allowedSkewInSeconds,
-  })
-
-  if (options.ensureConfirmationKeyMatchesDpopKey && dpopJwkThumbprint) {
-    if (verifiedClientAttestation.clientAttestation.confirmationJwkThumbprint !== dpopJwkThumbprint) {
-      throw new Oauth2ServerErrorResponseError(
-        {
-          error: Oauth2ErrorCodes.InvalidRequest,
-          error_description:
-            'Expected the DPoP JWK thumbprint value to match the JWK thumbprint of the client attestation confirmation JWK. Ensure both DPoP and client attestation use the same key.',
-        },
-        {
-          status: 401,
-        }
-      )
-    }
-  }
-
-  return verifiedClientAttestation
 }
 
 async function verifyAuthorizationRequestDpop(

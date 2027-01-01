@@ -51,6 +51,8 @@ export {
   parsePushedAuthorizationRequestUriReferenceValue,
 } from './authorization-request/parse-pushed-authorization-request'
 export type {
+  VerifyAuthorizationRequestClientAuthentication,
+  VerifyAuthorizationRequestDpop,
   VerifyAuthorizationRequestOptions,
   VerifyAuthorizationRequestReturn,
 } from './authorization-request/verify-authorization-request'
@@ -122,6 +124,7 @@ export {
   SupportedClientAuthenticationMethod,
 } from './client-authentication'
 // TODO: should we move this to oauth2-utils?
+export { authorizationServerRequestWithRetry } from './common/authorization-server-request-retry'
 export { isJwkInSet } from './common/jwk/jwks'
 export type { RequestLike } from './common/z-common'
 export {
@@ -189,6 +192,21 @@ export {
   type VerifyResourceRequestOptions,
   verifyResourceRequest,
 } from './resource-request/verify-resource-request'
+export {
+  type ClientAuthenticationVerificationOptions,
+  type ParseClientAuthenticationOptions,
+  type ParsedClientAuthentication,
+  type ParsedClientAuthenticationAnonymous,
+  type ParsedClientAuthenticationClientAttestationJwt,
+  type ParsedClientAuthenticationClientAttestationJwtDpop,
+  type ParsedClientAuthenticationClientSecret,
+  type ParsedClientAuthenticationNone,
+  parseClientAuthentication,
+  type VerifiedClientAuthentication,
+  type VerifyClientAuthenticationOptions,
+  type VerifyRequestClientAuthentication,
+  verifyClientAuthentication,
+} from './verify-client-authentication'
 export {
   type AuthorizationCodeGrantIdentifier,
   authorizationCodeGrantIdentifier,

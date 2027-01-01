@@ -2,7 +2,6 @@ import { calculateJwkThumbprint, type Jwk } from '@owf/jose'
 import * as jose from 'jose'
 import { describe, expect, test } from 'vitest'
 import {
-  type VerifyAccessTokenRequestClientAttestation,
   verifyAuthorizationCodeAccessTokenRequest,
   verifyClientCredentialsAccessTokenRequest,
   verifyPreAuthorizedCodeAccessTokenRequest,
@@ -10,10 +9,12 @@ import {
 } from '../../access-token/verify-access-token-request'
 import { createClientAttestationJwt } from '../../client-attestation/client-attestation'
 import { createClientAttestationPopJwt } from '../../client-attestation/client-attestation-pop'
+import { SupportedClientAuthenticationMethod } from '../../client-authentication'
 import { Oauth2ErrorCodes } from '../../common/z-oauth2-error'
 import { createDpopJwt } from '../../dpop/dpop'
 import type { AuthorizationServerMetadata } from '../../metadata/authorization-server/z-authorization-server-metadata'
 import { PkceCodeChallengeMethod } from '../../pkce'
+import type { VerifyRequestClientAuthentication } from '../../verify-client-authentication'
 import {
   authorizationCodeGrantIdentifier,
   preAuthorizedCodeGrantIdentifier,
@@ -302,7 +303,9 @@ describe('Verify Pre Authorized Code Access Token Request', () => {
         callbacks,
         expectedPreAuthorizedCode: 'hello2',
         request,
-        clientAttestation: {
+        clientAuthentication: {
+          method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
+          allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
           clientAttestationJwt: 'something',
           clientAttestationPopJwt: 'something-else',
         },
@@ -620,7 +623,9 @@ describe('Verify Authorization Code Access Token Request', () => {
           }),
         },
 
-        clientAttestation: {
+        clientAuthentication: {
+          method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
+          allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
           clientAttestationJwt: 'something',
           clientAttestationPopJwt: 'something-else',
         },
@@ -883,7 +888,9 @@ describe('Verify Refresh Token Access Token Request', () => {
           }),
         },
 
-        clientAttestation: {
+        clientAuthentication: {
+          method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
+          allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
           clientAttestationJwt: 'something',
           clientAttestationPopJwt: 'something-else',
         },
@@ -989,12 +996,15 @@ describe('Verify Client Credentials Access Token Request', () => {
         authorizationServerMetadata,
         callbacks,
         request,
-        clientAttestation: { required: true },
+        clientAuthentication: {
+          method: 'anonymous',
+          allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
+        },
       })
     ).rejects.toMatchObject({
       errorResponse: {
         error: Oauth2ErrorCodes.InvalidClient,
-        error_description: expect.stringContaining('Missing required client attestation parameters'),
+        error_description: expect.stringContaining('missing or not supported'),
       },
     })
   })
@@ -1024,10 +1034,15 @@ describe('Verify client instance key of Access Token Request', () => {
       authorizationServer: authorizationServerMetadata.issuer,
       clientAttestation: clientAttestationJwt,
     })
-    return { clientAttestationJwt, clientAttestationPopJwt }
+    return {
+      method: SupportedClientAuthenticationMethod.ClientAttestationJwt as const,
+      allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
+      clientAttestationJwt,
+      clientAttestationPopJwt,
+    }
   }
 
-  const refreshTokenRequest = (clientAttestation: VerifyAccessTokenRequestClientAttestation) =>
+  const refreshTokenRequest = (clientAuthentication: VerifyRequestClientAuthentication) =>
     verifyRefreshTokenAccessTokenRequest({
       authorizationServerMetadata,
       accessTokenRequest: { grant_type: refreshTokenGrantIdentifier, refresh_token: 'hello' },
@@ -1035,14 +1050,14 @@ describe('Verify client instance key of Access Token Request', () => {
       callbacks,
       expectedRefreshToken: 'hello',
       request,
-      clientAttestation,
+      clientAuthentication,
     })
 
   test('returns the thumbprint of the client instance key, and accepts a new client attestation for it', async () => {
     const instance = await generateEs256Key()
 
     const first = await refreshTokenRequest(await createClientAttestation(instance))
-    const confirmationJwkThumbprint = first.clientAttestation?.clientAttestation.confirmationJwkThumbprint
+    const confirmationJwkThumbprint = first.clientAuthentication?.clientAttestation?.confirmationJwkThumbprint
     expect(confirmationJwkThumbprint).toEqual(
       await calculateJwkThumbprint({
         hashAlgorithm: 'sha-256',
@@ -1055,7 +1070,7 @@ describe('Verify client instance key of Access Token Request', () => {
       ...(await createClientAttestation(instance)),
       expectedConfirmationJwkThumbprint: confirmationJwkThumbprint,
     })
-    expect(second.clientAttestation?.clientAttestation.confirmationJwkThumbprint).toEqual(confirmationJwkThumbprint)
+    expect(second.clientAuthentication?.clientAttestation?.confirmationJwkThumbprint).toEqual(confirmationJwkThumbprint)
   })
 
   test('rejects a client attestation for another client instance key', async () => {
@@ -1064,7 +1079,7 @@ describe('Verify client instance key of Access Token Request', () => {
     await expect(
       refreshTokenRequest({
         ...(await createClientAttestation(await generateEs256Key())),
-        expectedConfirmationJwkThumbprint: first.clientAttestation?.clientAttestation.confirmationJwkThumbprint,
+        expectedConfirmationJwkThumbprint: first.clientAuthentication?.clientAttestation?.confirmationJwkThumbprint,
       })
     ).rejects.toMatchObject({
       errorResponse: {
@@ -1077,8 +1092,12 @@ describe('Verify client instance key of Access Token Request', () => {
   })
 
   test('requires a client attestation when a client instance key is expected', async () => {
-    await expect(refreshTokenRequest({ expectedConfirmationJwkThumbprint: 'thumbprint' })).rejects.toThrow(
-      'Missing required client attestation parameters in access token request.'
-    )
+    await expect(
+      refreshTokenRequest({
+        method: 'anonymous',
+        allowedMethods: ['anonymous'],
+        expectedConfirmationJwkThumbprint: 'thumbprint',
+      })
+    ).rejects.toThrow('Missing required client attestation in request')
   })
 })

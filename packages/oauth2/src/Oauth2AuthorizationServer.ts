@@ -51,6 +51,7 @@ import {
   type AuthorizationServerMetadata,
   zAuthorizationServerMetadata,
 } from './metadata/authorization-server/z-authorization-server-metadata'
+import { type VerifyClientAuthenticationOptions, verifyClientAuthentication } from './verify-client-authentication'
 
 export interface Oauth2AuthorizationServerOptions {
   /**
@@ -107,7 +108,7 @@ export class Oauth2AuthorizationServer {
     return verifyPreAuthorizedCodeAccessTokenRequest({
       ...options,
       callbacks: this.options.callbacks,
-      clientAttestation: this.withDefaultSkew(options.clientAttestation),
+      clientAuthentication: this.withDefaultSkew(options.clientAuthentication),
       dpop: this.withDefaultSkew(options.dpop),
     })
   }
@@ -118,7 +119,7 @@ export class Oauth2AuthorizationServer {
     return verifyAuthorizationCodeAccessTokenRequest({
       ...options,
       callbacks: this.options.callbacks,
-      clientAttestation: this.withDefaultSkew(options.clientAttestation),
+      clientAuthentication: this.withDefaultSkew(options.clientAuthentication),
       dpop: this.withDefaultSkew(options.dpop),
     })
   }
@@ -127,17 +128,17 @@ export class Oauth2AuthorizationServer {
     return verifyRefreshTokenAccessTokenRequest({
       ...options,
       callbacks: this.options.callbacks,
-      clientAttestation: this.withDefaultSkew(options.clientAttestation),
+      clientAuthentication: this.withDefaultSkew(options.clientAuthentication),
       dpop: this.withDefaultSkew(options.dpop),
     })
   }
 
   /**
-   * Verify the DPoP proof and client attestation of a client credentials access token request.
+   * Verify the DPoP proof and client authentication of a client credentials access token request.
    *
-   * The client must authenticate for this grant (RFC 6749 Section 4.4.2). Set `clientAttestation.required` when clients
-   * authenticate with a client attestation, otherwise authenticate the client yourself, for example with its client
-   * secret. Check as well that the client may use this grant (`unauthorized_client`, RFC 6749 Section 5.2).
+   * The client must authenticate for this grant (RFC 6749 Section 4.4.2), so the methods `none` and `anonymous` are always
+   * rejected. If you leave out `clientAuthentication`, authenticate the client yourself. Check as well that the client may
+   * use this grant (`unauthorized_client`, RFC 6749 Section 5.2).
    */
   public verifyClientCredentialsAccessTokenRequest(
     options: Omit<VerifyClientCredentialsAccessTokenRequestOptions, 'callbacks'>
@@ -145,7 +146,7 @@ export class Oauth2AuthorizationServer {
     return verifyClientCredentialsAccessTokenRequest({
       ...options,
       callbacks: this.options.callbacks,
-      clientAttestation: this.withDefaultSkew(options.clientAttestation),
+      clientAuthentication: this.withDefaultSkew(options.clientAuthentication),
       dpop: this.withDefaultSkew(options.dpop),
     })
   }
@@ -253,7 +254,7 @@ export class Oauth2AuthorizationServer {
     return verifyAuthorizationChallengeRequest({
       ...options,
       callbacks: this.options.callbacks,
-      clientAttestation: this.withDefaultSkew(options.clientAttestation),
+      clientAuthentication: this.withDefaultSkew(options.clientAuthentication),
       dpop: this.withDefaultSkew(options.dpop),
     })
   }
@@ -291,6 +292,21 @@ export class Oauth2AuthorizationServer {
       ...options,
       callbacks: this.options.callbacks,
       allowedSkewInSeconds: options.allowedSkewInSeconds ?? this.options.allowedSkewInSeconds,
+    })
+  }
+
+  /**
+   * Verify the client authentication of a request. The verification of the pushed authorization, authorization challenge
+   * and access token requests does this for their `clientAuthentication` option.
+   */
+  public async verifyClientAuthentication(options: Omit<VerifyClientAuthenticationOptions, 'callbacks'>) {
+    return verifyClientAuthentication({
+      ...options,
+      callbacks: this.options.callbacks,
+      clientAuthentication: {
+        ...options.clientAuthentication,
+        allowedSkewInSeconds: options.clientAuthentication.allowedSkewInSeconds ?? this.options.allowedSkewInSeconds,
+      },
     })
   }
 

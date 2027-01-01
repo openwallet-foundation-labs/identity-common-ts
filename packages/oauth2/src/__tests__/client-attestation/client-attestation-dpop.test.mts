@@ -10,7 +10,10 @@ import {
   oauthClientAttestationHeader,
   oauthClientAttestationPopHeader,
 } from '../../client-attestation/z-client-attestation'
-import { clientAuthenticationClientAttestationJwtDpop } from '../../client-authentication'
+import {
+  clientAuthenticationClientAttestationJwtDpop,
+  SupportedClientAuthenticationMethod,
+} from '../../client-authentication'
 import { createDpopJwt } from '../../dpop/dpop'
 import { zDpopJwtHeader, zDpopJwtPayload } from '../../dpop/z-dpop'
 import type { AuthorizationServerMetadata } from '../../metadata/authorization-server/z-authorization-server-metadata'
@@ -125,12 +128,12 @@ describe('DPoP-bound client attestation (attest_jwt_client_auth_dpop)', () => {
       dpopJwt: string,
       extra?: {
         expectedNonce?: string
-        authorizationServerMetadata?: AuthorizationServerMetadata
+        allowedMethods?: SupportedClientAuthenticationMethod[]
         clientAttestationJwt?: string
       }
     ) {
       return verifyPreAuthorizedCodeAccessTokenRequest({
-        authorizationServerMetadata: extra?.authorizationServerMetadata ?? authorizationServerMetadata,
+        authorizationServerMetadata,
         accessTokenRequest: {
           grant_type: preAuthorizedCodeGrantIdentifier,
           'pre-authorized_code': 'code-123',
@@ -140,8 +143,9 @@ describe('DPoP-bound client attestation (attest_jwt_client_auth_dpop)', () => {
         expectedPreAuthorizedCode: 'code-123',
         request,
         dpop: { required: true, jwt: dpopJwt, allowedSigningAlgs: ['ES256'], expectedNonce: extra?.expectedNonce },
-        clientAttestation: {
-          required: true,
+        clientAuthentication: {
+          method: SupportedClientAuthenticationMethod.ClientAttestationJwtDpop,
+          allowedMethods: extra?.allowedMethods ?? [SupportedClientAuthenticationMethod.ClientAttestationJwtDpop],
           clientAttestationJwt: extra?.clientAttestationJwt ?? clientAttestationJwt,
         },
       })
@@ -152,8 +156,8 @@ describe('DPoP-bound client attestation (attest_jwt_client_auth_dpop)', () => {
 
       const result = await verify(dpopJwt)
 
-      expect(result.clientAttestation?.clientAttestation.payload.sub).toBe('wallet')
-      expect(result.clientAttestation?.clientAttestationPop).toBeUndefined()
+      expect(result.clientAuthentication?.clientAttestation?.payload.sub).toBe('wallet')
+      expect(result.clientAuthentication?.clientAttestationPop).toBeUndefined()
       expect(result.dpop?.jwkThumbprint).toEqual(expect.any(String))
     })
 
@@ -191,7 +195,11 @@ describe('DPoP-bound client attestation (attest_jwt_client_auth_dpop)', () => {
           callbacks,
           expectedPreAuthorizedCode: 'code-123',
           request,
-          clientAttestation: { required: true, clientAttestationJwt },
+          clientAuthentication: {
+            method: SupportedClientAuthenticationMethod.ClientAttestationJwtDpop,
+            allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwtDpop],
+            clientAttestationJwt,
+          },
         })
       ).rejects.toThrow('requires a DPoP proof')
     })
@@ -199,33 +207,22 @@ describe('DPoP-bound client attestation (attest_jwt_client_auth_dpop)', () => {
     test('rejects when the expected challenge does not match the DPoP nonce', async () => {
       const dpopJwt = await createCombinedDpopProof(instance, 'the-challenge')
 
-      await expect(verify(dpopJwt, { expectedNonce: 'a-different-challenge' })).rejects.toThrow()
+      // draft 12 §7.4: the combined mode uses the DPoP error instead of `use_attestation_challenge`
+      await expect(verify(dpopJwt, { expectedNonce: 'a-different-challenge' })).rejects.toMatchObject({
+        errorResponse: { error: 'use_dpop_nonce' },
+        headers: { 'DPoP-Nonce': 'a-different-challenge' },
+      })
     })
 
-    test('rejects when the AS advertises client auth methods but not attest_jwt_client_auth_dpop', async () => {
+    // draft 12 Section 7: a server that does not support the DPoP combined mode MUST reject it
+    test('rejects when attest_jwt_client_auth_dpop is not allowed', async () => {
       const dpopJwt = await createCombinedDpopProof(instance)
 
       await expect(
-        verify(dpopJwt, {
-          authorizationServerMetadata: {
-            ...authorizationServerMetadata,
-            token_endpoint_auth_methods_supported: ['attest_jwt_client_auth'],
-          },
-        })
-      ).rejects.toThrow("does not support the 'attest_jwt_client_auth_dpop'")
-    })
-
-    test('accepts when the AS advertises attest_jwt_client_auth_dpop', async () => {
-      const dpopJwt = await createCombinedDpopProof(instance)
-
-      const result = await verify(dpopJwt, {
-        authorizationServerMetadata: {
-          ...authorizationServerMetadata,
-          token_endpoint_auth_methods_supported: ['attest_jwt_client_auth_dpop'],
-        },
+        verify(dpopJwt, { allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt] })
+      ).rejects.toMatchObject({
+        errorResponse: { error: 'invalid_client' },
       })
-
-      expect(result.clientAttestation?.clientAttestation.payload.sub).toBe('wallet')
     })
   })
 })

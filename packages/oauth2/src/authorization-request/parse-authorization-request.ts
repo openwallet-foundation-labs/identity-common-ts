@@ -1,14 +1,20 @@
-import { extractClientAttestationJwtsFromHeaders } from '../client-attestation/client-attestation'
 import type { RequestLike } from '../common/z-common'
 import { Oauth2ErrorCodes } from '../common/z-oauth2-error'
 import { extractDpopJwtFromHeaders } from '../dpop/dpop'
 import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorResponseError'
+import { type ParsedClientAuthentication, parseClientAuthentication } from '../verify-client-authentication'
 
 export interface ParseAuthorizationRequestOptions {
   request: RequestLike
 
   authorizationRequest: {
     dpop_jkt?: string
+    client_id?: unknown
+
+    /**
+     * For a JAR this is the parameter next to the request object, as it is not a parameter of the authorization request.
+     */
+    client_secret?: unknown
   }
 }
 
@@ -31,21 +37,10 @@ export interface ParseAuthorizationRequestResult {
         jwt: string
       }
 
-  // TODO: we should revampt this to generic client authentication so we can suppor other
-  // method as well. We should also create a generic verify client authentication method.
   /**
-   * The client attestation jwts from the authorization request headers.
-   * These have not been verified yet.
+   * The client authentication of the authorization request. It has not been verified yet.
    */
-  clientAttestation?: {
-    clientAttestationJwt: string
-
-    /**
-     * Absent for the DPoP-bound `attest_jwt_client_auth_dpop` method (draft 09), where the DPoP proof
-     * serves as the Client Attestation PoP.
-     */
-    clientAttestationPopJwt?: string
-  }
+  clientAuthentication: ParsedClientAuthentication
 }
 
 /**
@@ -63,16 +58,6 @@ export function parseAuthorizationRequest(options: ParseAuthorizationRequestOpti
     })
   }
 
-  // We only parse the client attestations, we don't verify it yet
-  const extractedClientAttestationJwts = extractClientAttestationJwtsFromHeaders(options.request.headers)
-  if (!extractedClientAttestationJwts.valid) {
-    throw new Oauth2ServerErrorResponseError({
-      error: Oauth2ErrorCodes.InvalidClient,
-      error_description:
-        'Request contains client attestation header, but the values are not valid client attestation and client attestation PoP header.',
-    })
-  }
-
   return {
     dpop: extractedDpopJwt.dpopJwt
       ? {
@@ -86,11 +71,9 @@ export function parseAuthorizationRequest(options: ParseAuthorizationRequestOpti
             jwkThumbprint: options.authorizationRequest.dpop_jkt,
           }
         : undefined,
-    clientAttestation: extractedClientAttestationJwts.clientAttestationHeader
-      ? {
-          clientAttestationJwt: extractedClientAttestationJwts.clientAttestationHeader,
-          clientAttestationPopJwt: extractedClientAttestationJwts.clientAttestationPopHeader,
-        }
-      : undefined,
+    clientAuthentication: parseClientAuthentication({
+      headers: options.request.headers,
+      body: options.authorizationRequest,
+    }),
   }
 }

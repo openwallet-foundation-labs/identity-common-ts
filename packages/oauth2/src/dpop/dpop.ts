@@ -24,6 +24,8 @@ import { Oauth2Error } from '../error/Oauth2Error'
 import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorResponseError'
 import { type DpopJwtHeader, type DpopJwtPayload, zDpopJwtHeader, zDpopJwtPayload } from './z-dpop'
 
+const dpopNonceHeader = 'DPoP-Nonce'
+
 export interface RequestDpopOptions {
   /**
    * Dpop nonce to use for constructing the dpop jwt
@@ -131,6 +133,9 @@ export interface DpopVerificationOptions {
   /**
    * Expected nonce in the payload, as provided by the server (RFC 9449 Section 8). If not provided the
    * nonce won't be validated.
+   *
+   * A proof with another nonce, or without one, is rejected with a `use_dpop_nonce` error. Its `headers` have this
+   * nonce as `DPoP-Nonce`, so pass the nonce the client must use now, also when the client did not send one.
    */
   expectedNonce?: string
 
@@ -278,6 +283,16 @@ export async function verifyDpopJwt(options: VerifyDpopJwtOptions) {
       jwkThumbprint,
     }
   } catch (error) {
+    if (options.expectedNonce !== undefined && isNonceMismatch(error)) {
+      throw new Oauth2ServerErrorResponseError(
+        {
+          error: Oauth2ErrorCodes.UseDpopNonce,
+          error_description: 'The DPoP proof does not contain the nonce provided by the server',
+        },
+        { cause: error, internalMessage: error.message, headers: { [dpopNonceHeader]: options.expectedNonce } }
+      )
+    }
+
     // A wrong option, such as a negative skew, is a mistake of the server, not of the proof
     if (error instanceof IdentityError && !(error instanceof JoseError && error.findIssue('invalid_argument'))) {
       throw new Oauth2ServerErrorResponseError(
@@ -293,6 +308,17 @@ export async function verifyDpopJwt(options: VerifyDpopJwtOptions) {
   }
 }
 
+/** Whether the nonce is all that is wrong, as a new nonce does not help a proof that is invalid for another reason */
+function isNonceMismatch(error: unknown): error is JoseError {
+  return (
+    error instanceof JoseError &&
+    error.issues.length > 0 &&
+    error.issues.every(
+      ({ code, path }) => path?.[0] === 'nonce' && (code === 'claim_missing' || code === 'claim_value_mismatch')
+    )
+  )
+}
+
 function htuFromRequestUrl(requestUrl: string) {
   const htu = new URL(requestUrl)
   htu.search = ''
@@ -302,7 +328,7 @@ function htuFromRequestUrl(requestUrl: string) {
 }
 
 export function extractDpopNonceFromHeaders(headers: FetchHeaders) {
-  return headers.get('DPoP-Nonce')
+  return headers.get(dpopNonceHeader)
 }
 
 export function extractDpopJwtFromHeaders(headers: FetchHeaders): { valid: true; dpopJwt?: string } | { valid: false } {

@@ -1,9 +1,11 @@
 import {
   type AuthorizationServerMetadata,
   type CallbackContext,
+  clientAuthenticationNone,
   createJarAuthorizationRequest,
   Oauth2ErrorCodes,
   Oauth2ServerErrorResponseError,
+  SupportedClientAuthenticationMethod,
 } from '@openid4vc/oauth2'
 import {
   createOpenid4vpAuthorizationRequest,
@@ -116,6 +118,7 @@ describe('Interactive Authorization Endpoint - Client', () => {
       callbacks: {
         ...callbacks,
         signJws,
+        clientAuthentication: clientAuthenticationNone({ clientId: 'test-client' }),
         fetch,
       },
     })
@@ -499,7 +502,7 @@ describe('Interactive Authorization Endpoint - Server', () => {
 
     expect(result).toBeDefined()
     expect(result.dpop).toBeUndefined()
-    expect(result.clientAttestation).toBeUndefined()
+    expect(result.clientAuthentication).toBeUndefined()
   })
 
   test('should create authorization code response', () => {
@@ -636,8 +639,8 @@ describe('Interactive Authorization Endpoint - Server', () => {
     // Client attestation extraction is handled by parseAuthorizationRequest
     // The attestation headers are available in the request for verification
     expect(
-      parsed.type === InteractiveAuthorizationRequestType.Initial ? parsed.clientAttestation : undefined
-    ).toBeDefined()
+      parsed.type === InteractiveAuthorizationRequestType.Initial ? parsed.clientAuthentication : undefined
+    ).toMatchObject({ method: SupportedClientAuthenticationMethod.ClientAttestationJwt, clientId: 'test-client' })
   })
 })
 

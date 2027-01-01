@@ -1,16 +1,5 @@
-import { IdentityError } from '@owf/identity-common'
-import { JoseError, type Jwk } from '@owf/jose'
+import type { Jwk } from '@owf/jose'
 import type { CallbackContext } from '../callbacks'
-import {
-  type VerifiedClientAttestationJwt,
-  verifyClientAttestation,
-  verifyClientAttestationJwt,
-} from '../client-attestation/client-attestation'
-import type { VerifiedClientAttestationPopJwt } from '../client-attestation/client-attestation-pop'
-import {
-  oauthClientAttestationHeader,
-  oauthClientAttestationPopHeader,
-} from '../client-attestation/z-client-attestation'
 import { SupportedClientAuthenticationMethod } from '../client-authentication'
 import type { RequestLike } from '../common/z-common'
 import { Oauth2ErrorCodes } from '../common/z-oauth2-error'
@@ -19,6 +8,11 @@ import { Oauth2Error } from '../error/Oauth2Error'
 import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorResponseError'
 import type { AuthorizationServerMetadata } from '../metadata/authorization-server/z-authorization-server-metadata'
 import { type PkceCodeChallengeMethod, verifyPkce } from '../pkce'
+import {
+  type VerifiedClientAuthentication,
+  type VerifyRequestClientAuthentication,
+  verifyClientAuthentication,
+} from '../verify-client-authentication'
 import type {
   ParsedAccessTokenAuthorizationCodeRequestGrant,
   ParsedAccessTokenPreAuthorizedCodeRequestGrant,
@@ -53,53 +47,6 @@ export interface VerifyAccessTokenRequestDpop extends DpopVerificationOptions {
   expectedNonce?: string
 }
 
-export interface VerifyAccessTokenRequestClientAttestation {
-  /**
-   * Whether client attestation is required.
-   */
-  required?: boolean
-
-  /**
-   * Whether to ensure that the key used in client attestation confirmation
-   * is the same key used for DPoP. This only has effect if both DPoP and client
-   * attestations are present.
-   *
-   * @default false
-   */
-  ensureConfirmationKeyMatchesDpopKey?: boolean
-
-  clientAttestationJwt?: string
-  clientAttestationPopJwt?: string
-
-  /**
-   * The challenge the authorization server issued, which the `challenge` of the client attestation PoP must
-   * equal (draft 09 §6). If not provided the challenge won't be validated.
-   */
-  expectedChallenge?: string
-
-  /**
-   * The expected client id that is bound to the authorization session, and can be used to match the client id
-   * provided in the authorization request to the client used for the access token request.
-   */
-  expectedClientId?: string
-
-  /**
-   * The expected JWK thumbprint of the client instance key (the `cnf` key of the client attestation) that is bound
-   * to the authorization session or refresh token. Refresh tokens issued to a client instance MUST be bound to its
-   * client instance key (draft-ietf-oauth-attestation-based-client-auth, section 10.3), and other requests of a
-   * session can be bound to it as well. A client attestation is required when this is set.
-   */
-  expectedConfirmationJwkThumbprint?: string
-
-  /**
-   * Allowed skew time in seconds for validity of the client attestation and client attestation pop
-   * jwts. Used for `exp`, `nbf` and `iat` verification.
-   *
-   * @default 30
-   */
-  allowedSkewInSeconds?: number
-}
-
 export interface VerifyAccessTokenRequestPkce {
   codeVerifier?: string
 
@@ -118,14 +65,10 @@ export interface VerifyAccessTokenRequestReturn {
     jwk: Jwk
   }
 
-  clientAttestation?: {
-    clientAttestation: VerifiedClientAttestationJwt
-    /**
-     * Absent for the DPoP-bound `attest_jwt_client_auth_dpop` method (draft 09), where the verified
-     * DPoP proof serves as the Client Attestation PoP.
-     */
-    clientAttestationPop?: VerifiedClientAttestationPopJwt
-  }
+  /**
+   * The verified client authentication, if the `clientAuthentication` option was provided.
+   */
+  clientAuthentication?: VerifiedClientAuthentication
 }
 
 export interface VerifyPreAuthorizedCodeAccessTokenRequestOptions {
@@ -138,7 +81,11 @@ export interface VerifyPreAuthorizedCodeAccessTokenRequestOptions {
   expectedPreAuthorizedCode: string
   expectedTxCode?: string
 
-  clientAttestation?: VerifyAccessTokenRequestClientAttestation
+  /**
+   * The client authentication from the parsed request, and how to verify it. If not provided, the client authentication
+   * of the request is not verified.
+   */
+  clientAuthentication?: VerifyRequestClientAuthentication
   dpop?: VerifyAccessTokenRequestDpop
   pkce?: VerifyAccessTokenRequestPkce
 
@@ -163,14 +110,14 @@ export async function verifyPreAuthorizedCodeAccessTokenRequest(
       )
     : undefined
 
-  const clientAttestationResult = options.clientAttestation
-    ? await verifyAccessTokenRequestClientAttestation(
-        options.clientAttestation,
-        options.authorizationServerMetadata,
-        options.callbacks,
-        dpopResult?.jwkThumbprint,
-        options.now
-      )
+  const clientAuthentication = options.clientAuthentication
+    ? await verifyClientAuthentication({
+        clientAuthentication: options.clientAuthentication,
+        authorizationServerMetadata: options.authorizationServerMetadata,
+        dpop: dpopResult,
+        now: options.now,
+        callbacks: options.callbacks,
+      })
     : undefined
 
   if (options.grant.preAuthorizedCode !== options.expectedPreAuthorizedCode) {
@@ -222,7 +169,7 @@ export async function verifyPreAuthorizedCodeAccessTokenRequest(
     }
   }
 
-  return { dpop: dpopResult, clientAttestation: clientAttestationResult }
+  return { dpop: dpopResult, clientAuthentication }
 }
 
 export interface VerifyAuthorizationCodeAccessTokenRequestOptions {
@@ -241,7 +188,11 @@ export interface VerifyAuthorizationCodeAccessTokenRequestOptions {
    */
   expectedRedirectUri?: string
 
-  clientAttestation?: VerifyAccessTokenRequestClientAttestation
+  /**
+   * The client authentication from the parsed request, and how to verify it. If not provided, the client authentication
+   * of the request is not verified.
+   */
+  clientAuthentication?: VerifyRequestClientAuthentication
   dpop?: VerifyAccessTokenRequestDpop
   pkce?: VerifyAccessTokenRequestPkce
 
@@ -266,14 +217,14 @@ export async function verifyAuthorizationCodeAccessTokenRequest(
       )
     : undefined
 
-  const clientAttestationResult = options.clientAttestation
-    ? await verifyAccessTokenRequestClientAttestation(
-        options.clientAttestation,
-        options.authorizationServerMetadata,
-        options.callbacks,
-        dpopResult?.jwkThumbprint,
-        options.now
-      )
+  const clientAuthentication = options.clientAuthentication
+    ? await verifyClientAuthentication({
+        clientAuthentication: options.clientAuthentication,
+        authorizationServerMetadata: options.authorizationServerMetadata,
+        dpop: dpopResult,
+        now: options.now,
+        callbacks: options.callbacks,
+      })
     : undefined
 
   if (options.grant.code !== options.expectedCode) {
@@ -312,7 +263,7 @@ export async function verifyAuthorizationCodeAccessTokenRequest(
     }
   }
 
-  return { dpop: dpopResult, clientAttestation: clientAttestationResult }
+  return { dpop: dpopResult, clientAuthentication }
 }
 
 export interface VerifyRefreshTokenAccessTokenRequestOptions {
@@ -324,7 +275,11 @@ export interface VerifyRefreshTokenAccessTokenRequestOptions {
 
   expectedRefreshToken: string
 
-  clientAttestation?: VerifyAccessTokenRequestClientAttestation
+  /**
+   * The client authentication from the parsed request, and how to verify it. If not provided, the client authentication
+   * of the request is not verified.
+   */
+  clientAuthentication?: VerifyRequestClientAuthentication
   dpop?: VerifyAccessTokenRequestDpop
   pkce?: VerifyAccessTokenRequestPkce
 
@@ -349,14 +304,14 @@ export async function verifyRefreshTokenAccessTokenRequest(
       )
     : undefined
 
-  const clientAttestationResult = options.clientAttestation
-    ? await verifyAccessTokenRequestClientAttestation(
-        options.clientAttestation,
-        options.authorizationServerMetadata,
-        options.callbacks,
-        dpopResult?.jwkThumbprint,
-        options.now
-      )
+  const clientAuthentication = options.clientAuthentication
+    ? await verifyClientAuthentication({
+        clientAuthentication: options.clientAuthentication,
+        authorizationServerMetadata: options.authorizationServerMetadata,
+        dpop: dpopResult,
+        now: options.now,
+        callbacks: options.callbacks,
+      })
     : undefined
 
   if (options.grant.refreshToken !== options.expectedRefreshToken) {
@@ -382,7 +337,7 @@ export async function verifyRefreshTokenAccessTokenRequest(
     }
   }
 
-  return { dpop: dpopResult, clientAttestation: clientAttestationResult }
+  return { dpop: dpopResult, clientAuthentication }
 }
 
 export interface VerifyClientCredentialsAccessTokenRequestOptions {
@@ -390,7 +345,11 @@ export interface VerifyClientCredentialsAccessTokenRequestOptions {
 
   request: RequestLike
 
-  clientAttestation?: VerifyAccessTokenRequestClientAttestation
+  /**
+   * The client authentication from the parsed request, and how to verify it. If not provided, the client authentication
+   * of the request is not verified.
+   */
+  clientAuthentication?: VerifyRequestClientAuthentication
   dpop?: VerifyAccessTokenRequestDpop
 
   now?: Date
@@ -399,11 +358,11 @@ export interface VerifyClientCredentialsAccessTokenRequestOptions {
 }
 
 /**
- * Verify the DPoP proof and client attestation of a client credentials access token request.
+ * Verify the DPoP proof and client authentication of a client credentials access token request.
  *
- * The client must authenticate for this grant (RFC 6749 Section 4.4.2). Set `clientAttestation.required` when clients
- * authenticate with a client attestation, otherwise authenticate the client yourself, for example with its client
- * secret. Check as well that the client may use this grant (`unauthorized_client`, RFC 6749 Section 5.2).
+ * The client must authenticate for this grant (RFC 6749 Section 4.4.2), so the methods `none` and `anonymous` are always
+ * rejected. If you leave out `clientAuthentication`, authenticate the client yourself. Check as well that the client may
+ * use this grant (`unauthorized_client`, RFC 6749 Section 5.2).
  */
 export async function verifyClientCredentialsAccessTokenRequest(
   options: VerifyClientCredentialsAccessTokenRequestOptions
@@ -418,141 +377,28 @@ export async function verifyClientCredentialsAccessTokenRequest(
       )
     : undefined
 
-  const clientAttestationResult = options.clientAttestation
-    ? await verifyAccessTokenRequestClientAttestation(
-        options.clientAttestation,
-        options.authorizationServerMetadata,
-        options.callbacks,
-        dpopResult?.jwkThumbprint,
-        options.now
-      )
+  const clientAuthentication = options.clientAuthentication
+    ? await verifyClientAuthentication({
+        clientAuthentication: options.clientAuthentication,
+        authorizationServerMetadata: options.authorizationServerMetadata,
+        dpop: dpopResult,
+        now: options.now,
+        callbacks: options.callbacks,
+      })
     : undefined
 
-  return { dpop: dpopResult, clientAttestation: clientAttestationResult }
-}
-
-async function verifyAccessTokenRequestClientAttestation(
-  options: VerifyAccessTokenRequestClientAttestation,
-  authorizationServerMetadata: AuthorizationServerMetadata,
-  callbacks: Pick<CallbackContext, 'verifyJws' | 'hash'>,
-  dpopJwkThumbprint?: string,
-  now?: Date
-) {
-  if (!options.clientAttestationJwt) {
-    if (!options.required && !options.expectedConfirmationJwkThumbprint && !options.clientAttestationPopJwt) {
-      return undefined
-    }
-
+  // RFC 6749 Section 4.4: only confidential clients can use this grant
+  if (
+    clientAuthentication?.method === SupportedClientAuthenticationMethod.None ||
+    clientAuthentication?.method === 'anonymous'
+  ) {
     throw new Oauth2ServerErrorResponseError({
       error: Oauth2ErrorCodes.InvalidClient,
-      error_description: `Missing required client attestation parameters in access token request. Make sure to provide the '${oauthClientAttestationHeader}' and '${oauthClientAttestationPopHeader}' header values.`,
+      error_description: 'The client must authenticate to use the client credentials grant',
     })
   }
 
-  // DPoP-bound method (`attest_jwt_client_auth_dpop`, draft 09 §5.2): the client attestation is present
-  // without a separate PoP header; the DPoP proof serves as the Client Attestation PoP.
-  if (!options.clientAttestationPopJwt) {
-    return verifyAccessTokenRequestClientAttestationDpop(
-      { ...options, clientAttestationJwt: options.clientAttestationJwt },
-      authorizationServerMetadata,
-      callbacks,
-      dpopJwkThumbprint,
-      now
-    )
-  }
-
-  const verifiedClientAttestation = await verifyClientAttestation({
-    authorizationServer: authorizationServerMetadata.issuer,
-    callbacks,
-    clientAttestationJwt: options.clientAttestationJwt,
-    clientAttestationPopJwt: options.clientAttestationPopJwt,
-    expectedClientId: options.expectedClientId,
-    expectedConfirmationJwkThumbprint: options.expectedConfirmationJwkThumbprint,
-    expectedChallenge: options.expectedChallenge,
-    now,
-    allowedSkewInSeconds: options.allowedSkewInSeconds,
-  })
-
-  if (options.ensureConfirmationKeyMatchesDpopKey && dpopJwkThumbprint) {
-    assertConfirmationKeyMatchesDpopKey(
-      verifiedClientAttestation.clientAttestation.confirmationJwkThumbprint,
-      dpopJwkThumbprint
-    )
-  }
-
-  return verifiedClientAttestation
-}
-
-async function verifyAccessTokenRequestClientAttestationDpop(
-  options: VerifyAccessTokenRequestClientAttestation & { clientAttestationJwt: string },
-  authorizationServerMetadata: AuthorizationServerMetadata,
-  callbacks: Pick<CallbackContext, 'verifyJws' | 'hash'>,
-  dpopJwkThumbprint?: string,
-  now?: Date
-) {
-  // Hardening: if the authorization server advertises client authentication methods but not the
-  // DPoP-bound method, reject. Advertising is only SHOULD in draft 09 §8, so an absent list is allowed.
-  const supportedMethods = authorizationServerMetadata.token_endpoint_auth_methods_supported
-  if (supportedMethods && !supportedMethods.includes(SupportedClientAuthenticationMethod.ClientAttestationJwtDpop)) {
-    throw new Oauth2ServerErrorResponseError({
-      error: Oauth2ErrorCodes.InvalidClient,
-      error_description: `The authorization server does not support the '${SupportedClientAuthenticationMethod.ClientAttestationJwtDpop}' client authentication method.`,
-    })
-  }
-
-  // The DPoP proof is the Client Attestation PoP in this method, so a valid DPoP proof is required.
-  if (!dpopJwkThumbprint) {
-    throw new Oauth2ServerErrorResponseError({
-      error: Oauth2ErrorCodes.InvalidClient,
-      error_description: `Client attestation provided without an '${oauthClientAttestationPopHeader}' header, but no valid DPoP proof is present. The '${SupportedClientAuthenticationMethod.ClientAttestationJwtDpop}' method requires a DPoP proof.`,
-    })
-  }
-
-  let clientAttestation: VerifiedClientAttestationJwt
-  try {
-    clientAttestation = await verifyClientAttestationJwt({
-      callbacks,
-      clientAttestationJwt: options.clientAttestationJwt,
-      expectedClientId: options.expectedClientId,
-      expectedConfirmationJwkThumbprint: options.expectedConfirmationJwkThumbprint,
-      now,
-      allowedSkewInSeconds: options.allowedSkewInSeconds,
-    })
-  } catch (error) {
-    // Covers Oauth2Error, the jose errors and a ValidationError for a malformed client attestation. A wrong
-    // option, such as a negative skew, is a mistake of the server, not of the client.
-    if (error instanceof IdentityError && !(error instanceof JoseError && error.findIssue('invalid_argument'))) {
-      throw new Oauth2ServerErrorResponseError(
-        {
-          error: Oauth2ErrorCodes.InvalidClient,
-          error_description: `Error verifying client attestation. ${error.message}`,
-        },
-        { status: 401, cause: error }
-      )
-    }
-    throw error
-  }
-
-  // draft 09 §7.3: the DPoP public key MUST match the `cnf` JWK of the Client Attestation. This is
-  // mandatory for the DPoP-bound method (not gated on `ensureConfirmationKeyMatchesDpopKey`).
-  assertConfirmationKeyMatchesDpopKey(clientAttestation.confirmationJwkThumbprint, dpopJwkThumbprint)
-
-  return { clientAttestation }
-}
-
-function assertConfirmationKeyMatchesDpopKey(confirmationJwkThumbprint: string, dpopJwkThumbprint: string) {
-  if (confirmationJwkThumbprint !== dpopJwkThumbprint) {
-    throw new Oauth2ServerErrorResponseError(
-      {
-        error: Oauth2ErrorCodes.InvalidRequest,
-        error_description:
-          'Expected the DPoP JWK thumbprint value to match the JWK thumbprint of the client attestation confirmation JWK. Ensure both DPoP and client attestation use the same key.',
-      },
-      {
-        status: 401,
-      }
-    )
-  }
+  return { dpop: dpopResult, clientAuthentication }
 }
 
 async function verifyAccessTokenRequestDpop(

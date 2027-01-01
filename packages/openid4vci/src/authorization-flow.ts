@@ -38,6 +38,13 @@ export interface AuthorizationFlowInteractiveAuthorizationOpenid4vp {
   authorizationServer: string
   dpop?: RequestDpopOptions
 
+  walletAttestation?: {
+    /**
+     * Challenge from the response of the authorization server, to use for the wallet attestation in the next request
+     */
+    attestationChallenge: string
+  }
+
   openid4vpRequest: Record<string, unknown>
   authSession: string
 }

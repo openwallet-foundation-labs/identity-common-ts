@@ -1,8 +1,9 @@
 import {
   type AuthorizationServerMetadata,
-  authorizationServerRequestWithDpopRetry,
+  authorizationServerRequestWithRetry,
   type CallbackContext,
   createDpopHeadersForRequest,
+  extractClientAttestationChallengeFromHeaders,
   extractDpopNonceFromHeaders,
   Oauth2Error,
   type RequestDpopOptions,
@@ -23,7 +24,10 @@ export interface SendInteractiveAuthorizationRequestOptions {
   /**
    * Callback context
    */
-  callbacks: Pick<CallbackContext, 'fetch' | 'fetchLimits' | 'signJws' | 'hash' | 'generateRandom'>
+  callbacks: Pick<
+    CallbackContext,
+    'fetch' | 'fetchLimits' | 'signJws' | 'hash' | 'generateRandom' | 'clientAuthentication'
+  >
 
   /**
    * Authorization server metadata containing the interactive_authorization_endpoint
@@ -42,8 +46,13 @@ export interface SendInteractiveAuthorizationRequestOptions {
   dpop?: RequestDpopOptions
 
   /**
-   * Optional headers to include in the request
-   * Used for OAuth-Client-Attestation headers, etc.
+   * Client attestation challenge from an earlier response of the authorization server, used for the first attempt
+   */
+  attestationChallenge?: string
+
+  /**
+   * Optional headers to include in the request. The client is authenticated with the `clientAuthentication`
+   * callback, which replaces headers of the same name.
    */
   additionalHeaders?: Record<string, string>
 }
@@ -60,8 +69,10 @@ export interface SendInteractiveAuthorizationRequestOptions {
  * - Initial request: Contains authorization parameters and interaction_types_supported
  * - Follow-up request: Contains auth_session and interaction-specific parameters
  *
+ * The client is authenticated in both with the `clientAuthentication` callback.
+ *
  * @param options - Configuration options for the request
- * @returns The interactive authorization response and updated DPoP config
+ * @returns The interactive authorization response, updated DPoP config and most recent attestation challenge
  * @throws {Oauth2Error} if the authorization server doesn't support interactive authorization
  * @throws {Openid4vciClientInteractiveAuthorizationError} if the request failed and an error response is returned
  * @throws {InvalidFetchResponseError} if the request failed but no error response could be parsed
@@ -118,9 +129,10 @@ export async function sendInteractiveAuthorizationRequest(options: SendInteracti
         'Invalid interactive authorization request'
       )
 
-  return authorizationServerRequestWithDpopRetry({
+  return authorizationServerRequestWithRetry({
     dpop: options.dpop,
-    request: async (dpop) => {
+    attestationChallenge: options.attestationChallenge,
+    request: async ({ dpop, attestationChallenge }) => {
       const dpopHeaders = dpop
         ? await createDpopHeadersForRequest({
             request: {
@@ -137,6 +149,17 @@ export async function sendInteractiveAuthorizationRequest(options: SendInteracti
         ...dpopHeaders,
         ...options.additionalHeaders,
         'Content-Type': CommonMediaTypes.XWwwFormUrlencoded,
+      })
+
+      // Apply client authentication
+      await options.callbacks.clientAuthentication({
+        url: interactiveAuthorizationEndpoint,
+        method: 'POST',
+        authorizationServerMetadata,
+        body: interactiveAuthorizationRequest,
+        contentType: CommonMediaTypes.XWwwFormUrlencoded,
+        headers,
+        attestationChallenge,
       })
 
       const { response, result } = await fetchWithZod(
@@ -179,6 +202,7 @@ export async function sendInteractiveAuthorizationRequest(options: SendInteracti
       const dpopNonce = extractDpopNonceFromHeaders(response.headers) ?? undefined
       return {
         interactiveAuthorizationResponse: result.data,
+        attestationChallenge: extractClientAttestationChallengeFromHeaders(response.headers) ?? attestationChallenge,
         dpop: dpop
           ? {
               ...dpop,

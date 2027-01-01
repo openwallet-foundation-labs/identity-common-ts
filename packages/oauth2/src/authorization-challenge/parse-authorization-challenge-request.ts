@@ -41,7 +41,7 @@ export function parseAuthorizationChallengeRequest(
   }
 
   const authorizationChallengeRequest = parsedAuthorizationChallengeRequest.data
-  const { clientAttestation, dpop } = parseAuthorizationRequest({
+  const { clientAuthentication, dpop } = parseAuthorizationRequest({
     authorizationRequest: authorizationChallengeRequest,
     request: options.request,
   })
@@ -50,6 +50,6 @@ export function parseAuthorizationChallengeRequest(
     authorizationChallengeRequest: parsedAuthorizationChallengeRequest.data,
 
     dpop,
-    clientAttestation,
+    clientAuthentication,
   }
 }

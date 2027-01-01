@@ -1,12 +1,18 @@
 import {
+  Oauth2ErrorCodes,
+  Oauth2ServerErrorResponseError,
   type VerifiedJarRequest,
+  type VerifyAuthorizationRequestDpop,
   type VerifyAuthorizationRequestOptions,
   type VerifyAuthorizationRequestReturn,
   verifyAuthorizationRequest,
   verifyJarRequest,
 } from '@openid4vc/oauth2'
 import type { JwsSigner } from '@owf/jose'
-import type { InteractiveAuthorizationInitialRequest } from './z-interactive-authorization.js'
+import type {
+  InteractiveAuthorizationFollowUpRequest,
+  InteractiveAuthorizationInitialRequest,
+} from './z-interactive-authorization.js'
 
 export interface VerifyInteractiveAuthorizationInitialRequestReturn extends VerifyAuthorizationRequestReturn {
   /**
@@ -45,12 +51,12 @@ export interface VerifyInteractiveAuthorizationInitialRequestOptions
  *
  * This function verifies the interactive authorization request including:
  * - JAR (JWT-secured Authorization Request) signature verification (if present)
- * - Client attestation (if present)
+ * - Client authentication (if `clientAuthentication` is provided)
  * - DPoP binding (if present)
  * - Authorization request parameters
  *
  * @param options - Verification options
- * @returns Verification result with client attestation and DPoP info
+ * @returns Verification result with client authentication and DPoP info
  *
  * @example Verify initial request
  * ```ts
@@ -90,14 +96,105 @@ export async function verifyInteractiveAuthorizationInitialRequest(
     })
   }
 
-  const { clientAttestation, dpop } = await verifyAuthorizationRequest({
+  const { clientAuthentication, dpop } = await verifyAuthorizationRequest({
     ...options,
     authorizationRequest: options.interactiveAuthorizationRequest,
   })
 
   return {
     dpop,
-    clientAttestation,
+    clientAuthentication,
     jar,
   }
+}
+
+export interface VerifyInteractiveAuthorizationFollowUpRequestOptions
+  extends Omit<VerifyAuthorizationRequestOptions, 'authorizationRequest' | 'allowedRedirectUris' | 'dpop'> {
+  /**
+   * The parsed follow-up request to verify
+   */
+  interactiveAuthorizationRequest: InteractiveAuthorizationFollowUpRequest
+
+  /**
+   * The client id of the initial request of the `auth_session`. The client authentication, and the `client_id`
+   * of the follow-up request if it has one, must be of this client.
+   */
+  expectedClientId: string
+
+  dpop?: Omit<VerifyAuthorizationRequestDpop, 'jwkThumbprint'> & {
+    /**
+     * The JWK thumbprint of the DPoP key bound to the `auth_session`. A DPoP proof signed with this key is required
+     * when this is set.
+     */
+    expectedJwkThumbprint?: string
+  }
+}
+
+/**
+ * Verify a follow-up Interactive Authorization Request
+ *
+ * The client authenticates in every request of an `auth_session`, so this verifies the client authentication and
+ * the DPoP proof against the client and the keys of the initial request:
+ * - pass `clientAuthentication.expectedConfirmationJwkThumbprint` if the initial request had a client attestation
+ * - pass `dpop.expectedJwkThumbprint` if the initial request was bound to a DPoP key
+ *
+ * It does not verify the `auth_session`, the `openid4vp_response` or the `code_verifier`.
+ *
+ * @throws {Oauth2ServerErrorResponseError} if the verification fails
+ *
+ * @example
+ * ```ts
+ * const result = await verifyInteractiveAuthorizationFollowUpRequest({
+ *   interactiveAuthorizationRequest,
+ *   request,
+ *   authorizationServerMetadata,
+ *   expectedClientId: session.clientId,
+ *   clientAuthentication: {
+ *     ...clientAuthentication,
+ *     allowedMethods: [session.clientAuthenticationMethod],
+ *     expectedConfirmationJwkThumbprint: session.clientAttestationJwkThumbprint,
+ *   },
+ *   dpop: { ...dpop, expectedJwkThumbprint: session.dpopJwkThumbprint },
+ *   callbacks: { hash, verifyJws }
+ * })
+ * ```
+ */
+export async function verifyInteractiveAuthorizationFollowUpRequest(
+  options: VerifyInteractiveAuthorizationFollowUpRequestOptions
+): Promise<VerifyAuthorizationRequestReturn> {
+  const { interactiveAuthorizationRequest, expectedClientId, dpop, ...rest } = options
+
+  if (
+    interactiveAuthorizationRequest.client_id !== undefined &&
+    interactiveAuthorizationRequest.client_id !== expectedClientId
+  ) {
+    throw new Oauth2ServerErrorResponseError({
+      error: Oauth2ErrorCodes.InvalidClient,
+      error_description: `The 'client_id' does not match the client of the 'auth_session'`,
+    })
+  }
+
+  // `verifyAuthorizationRequest` accepts a thumbprint without a proof, as an initial request can have only `dpop_jkt`.
+  // Here the thumbprint is of the session, so it does not show that the client has the key.
+  if ((dpop?.required || dpop?.expectedJwkThumbprint) && !dpop.jwt) {
+    throw new Oauth2ServerErrorResponseError({
+      error: Oauth2ErrorCodes.InvalidDpopProof,
+      error_description: 'Missing required DPoP proof in follow-up interactive authorization request',
+    })
+  }
+
+  const result = await verifyAuthorizationRequest({
+    ...rest,
+    authorizationRequest: { client_id: expectedClientId },
+    dpop,
+  })
+
+  if (dpop?.expectedJwkThumbprint && result.dpop?.jwkThumbprint !== dpop.expectedJwkThumbprint) {
+    throw new Oauth2ServerErrorResponseError({
+      error: Oauth2ErrorCodes.InvalidDpopProof,
+      error_description: `The DPoP proof is not signed with the key bound to the 'auth_session'`,
+    })
+  }
+
+  return result
 }

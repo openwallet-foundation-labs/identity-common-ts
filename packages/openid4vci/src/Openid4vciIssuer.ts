@@ -46,7 +46,9 @@ import {
   parseInteractiveAuthorizationRequest,
 } from './interactive-authorization/parse-interactive-authorization-request'
 import {
+  type VerifyInteractiveAuthorizationFollowUpRequestOptions,
   type VerifyInteractiveAuthorizationInitialRequestOptions,
+  verifyInteractiveAuthorizationFollowUpRequest,
   verifyInteractiveAuthorizationInitialRequest,
 } from './interactive-authorization/verify-interactive-authorization-request'
 import { extractKnownCredentialConfigurationSupportedFormats } from './metadata/credential-issuer/credential-issuer-metadata'
@@ -388,7 +390,7 @@ export class Openid4vciIssuer {
    *
    * This method verifies the interactive authorization request including:
    * - JAR (JWT-secured Authorization Request) signature verification (if present)
-   * - Client attestation (if present)
+   * - Client authentication (if `clientAuthentication` is provided)
    * - DPoP binding (if present)
    * - Authorization request parameters
    */
@@ -398,7 +400,24 @@ export class Openid4vciIssuer {
     return verifyInteractiveAuthorizationInitialRequest({
       callbacks: this.options.callbacks,
       ...this.withDefaultSkew(options),
-      clientAttestation: this.withDefaultSkew(options.clientAttestation),
+      clientAuthentication: this.withDefaultSkew(options.clientAuthentication),
+      dpop: this.withDefaultSkew(options.dpop),
+    })
+  }
+
+  /**
+   * Verify a follow-up Interactive Authorization Request
+   *
+   * This method verifies the client authentication and the DPoP proof of the request against the client and the keys
+   * of the initial request of the `auth_session`.
+   */
+  public async verifyInteractiveAuthorizationFollowUpRequest(
+    options: Omit<VerifyInteractiveAuthorizationFollowUpRequestOptions, 'callbacks'>
+  ) {
+    return verifyInteractiveAuthorizationFollowUpRequest({
+      callbacks: this.options.callbacks,
+      ...options,
+      clientAuthentication: this.withDefaultSkew(options.clientAuthentication),
       dpop: this.withDefaultSkew(options.dpop),
     })
   }

@@ -5,6 +5,7 @@ import { verifyPreAuthorizedCodeAccessTokenRequest } from '../../access-token/ve
 import { verifyPushedAuthorizationRequest } from '../../authorization-request/verify-pushed-authorization-request'
 import { createClientAttestationJwt } from '../../client-attestation/client-attestation'
 import { createClientAttestationPopJwt } from '../../client-attestation/client-attestation-pop'
+import { SupportedClientAuthenticationMethod } from '../../client-authentication'
 import type { RequestLike } from '../../common/z-common'
 import { createDpopJwt } from '../../dpop/dpop'
 import type { AuthorizationServerMetadata } from '../../metadata/authorization-server/z-authorization-server-metadata'
@@ -73,8 +74,9 @@ describe('Client attestation clock skew', () => {
         request: { headers: new Headers(), method: 'POST', url: 'https://server.com/par' },
         callbacks,
         now,
-        clientAttestation: {
-          required: true,
+        clientAuthentication: {
+          method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
+          allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
           clientAttestationJwt,
           clientAttestationPopJwt,
           allowedSkewInSeconds,
@@ -89,12 +91,12 @@ describe('Client attestation clock skew', () => {
 
     test('accepts a PoP with nbf 2 seconds in the future when 5 seconds of skew are allowed', async () => {
       const result = await verify(await createPopWithNbfAhead(2), 5)
-      expect(result.clientAttestation?.clientAttestationPop.payload.nbf).toBe(nowInSeconds + 2)
+      expect(result.clientAuthentication?.clientAttestationPop?.payload.nbf).toBe(nowInSeconds + 2)
     })
 
     test('accepts a PoP with nbf 2 seconds in the future by default, as 30 seconds of skew are allowed', async () => {
       const result = await verify(await createPopWithNbfAhead(2))
-      expect(result.clientAttestation?.clientAttestationPop.payload.nbf).toBe(nowInSeconds + 2)
+      expect(result.clientAuthentication?.clientAttestationPop?.payload.nbf).toBe(nowInSeconds + 2)
       await expect(verify(await createPopWithNbfAhead(31))).rejects.toMatchObject(invalidClient)
     })
 
@@ -121,8 +123,9 @@ describe('Client attestation clock skew', () => {
               signer: { method: 'jwk', alg: 'ES256', publicJwk: instance.publicJwk },
             }),
           },
-          clientAttestation: {
-            required: true,
+          clientAuthentication: {
+            method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
+            allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
             clientAttestationJwt,
             clientAttestationPopJwt: await createPopWithNbfAhead(proofs.popAhead ?? 0),
           },
@@ -146,8 +149,9 @@ describe('Client attestation clock skew', () => {
         request: { headers: new Headers(), method: 'POST', url: 'https://server.com/token' },
         callbacks,
         now,
-        clientAttestation: {
-          required: true,
+        clientAuthentication: {
+          method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
+          allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
           clientAttestationJwt,
           clientAttestationPopJwt,
           allowedSkewInSeconds,
@@ -162,7 +166,7 @@ describe('Client attestation clock skew', () => {
 
     test('accepts a PoP with nbf 2 seconds in the future when 5 seconds of skew are allowed', async () => {
       const result = await verify(await createPopWithNbfAhead(2), 5)
-      expect(result.clientAttestation?.clientAttestationPop?.payload.nbf).toBe(nowInSeconds + 2)
+      expect(result.clientAuthentication?.clientAttestationPop?.payload.nbf).toBe(nowInSeconds + 2)
     })
 
     test('rejects a PoP with nbf 10 seconds in the future when 5 seconds of skew are allowed', async () => {
@@ -199,7 +203,12 @@ describe('Client attestation clock skew', () => {
         callbacks,
         now,
         dpop: { required: true, jwt: dpopJwt, allowedSigningAlgs: ['ES256'] },
-        clientAttestation: { required: true, clientAttestationJwt, allowedSkewInSeconds },
+        clientAuthentication: {
+          method: SupportedClientAuthenticationMethod.ClientAttestationJwtDpop,
+          allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwtDpop],
+          clientAttestationJwt,
+          allowedSkewInSeconds,
+        },
       })
     }
 
@@ -209,12 +218,12 @@ describe('Client attestation clock skew', () => {
 
     test('accepts an attestation with nbf 2 seconds in the future when 5 seconds of skew are allowed', async () => {
       const result = await verify(2, 5)
-      expect(result.clientAttestation?.clientAttestation.payload.nbf).toBe(nowInSeconds + 2)
+      expect(result.clientAuthentication?.clientAttestation?.payload.nbf).toBe(nowInSeconds + 2)
     })
 
     test('accepts an attestation with nbf 2 seconds in the future by default, as 30 seconds of skew are allowed', async () => {
       const result = await verify(2)
-      expect(result.clientAttestation?.clientAttestation.payload.nbf).toBe(nowInSeconds + 2)
+      expect(result.clientAuthentication?.clientAttestation?.payload.nbf).toBe(nowInSeconds + 2)
       await expect(verify(31)).rejects.toMatchObject(invalidClient)
     })
 
@@ -234,8 +243,9 @@ describe('Client attestation clock skew', () => {
       request: RequestLike
       now: Date
       dpop: { required: true; jwt: string; maxProofAgeSeconds: number; allowedSkewInSeconds?: number }
-      clientAttestation: {
-        required: true
+      clientAuthentication: {
+        method: SupportedClientAuthenticationMethod.ClientAttestationJwt
+        allowedMethods: SupportedClientAuthenticationMethod[]
         clientAttestationJwt: string
         clientAttestationPopJwt: string
         allowedSkewInSeconds?: number
@@ -320,8 +330,9 @@ describe('Client attestation clock skew', () => {
           request,
           now,
           dpop: { required: true, jwt: dpopJwt, maxProofAgeSeconds: 60 },
-          clientAttestation: {
-            required: true,
+          clientAuthentication: {
+            method: SupportedClientAuthenticationMethod.ClientAttestationJwt,
+            allowedMethods: [SupportedClientAuthenticationMethod.ClientAttestationJwt],
             clientAttestationJwt,
             clientAttestationPopJwt: await createPopWithNbfAhead(2),
           },
@@ -331,7 +342,7 @@ describe('Client attestation clock skew', () => {
       test('applies the server default to DPoP and client attestation verification', async () => {
         await expect(verify(await createOptions())).resolves.toMatchObject({
           dpop: { jwkThumbprint: expect.any(String) },
-          clientAttestation: { clientAttestationPop: { payload: { nbf: nowInSeconds + 2 } } },
+          clientAuthentication: { clientAttestationPop: { payload: { nbf: nowInSeconds + 2 } } },
         })
       })
 
@@ -345,7 +356,7 @@ describe('Client attestation clock skew', () => {
       test('a per-call client attestation skew of 0 overrides the server default', async () => {
         const options = await createOptions()
         await expect(
-          verify({ ...options, clientAttestation: { ...options.clientAttestation, allowedSkewInSeconds: 0 } })
+          verify({ ...options, clientAuthentication: { ...options.clientAuthentication, allowedSkewInSeconds: 0 } })
         ).rejects.toMatchObject(invalidClient)
       })
 
@@ -353,7 +364,7 @@ describe('Client attestation clock skew', () => {
         const options = await createOptions()
         const clientAttestationPopJwt = await createPopWithNbfAhead(10)
         await expect(
-          verify({ ...options, clientAttestation: { ...options.clientAttestation, clientAttestationPopJwt } })
+          verify({ ...options, clientAuthentication: { ...options.clientAuthentication, clientAttestationPopJwt } })
         ).rejects.toMatchObject(invalidClient)
       })
     })
