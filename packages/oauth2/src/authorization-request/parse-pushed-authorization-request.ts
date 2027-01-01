@@ -103,6 +103,15 @@ export async function parsePushedAuthorizationRequest(
       )
     }
 
+    // RFC 9101 Section 6.3. Only checked here, as the client_id next to the request object is not part of the result.
+    // It can be left out of a pushed request if the client authentication does not need it (RFC 9126 Section 3).
+    if (parsed.client_id !== undefined && parsed.client_id !== parsedAuthorizationRequest.data.client_id) {
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.InvalidRequest,
+        error_description: 'client_id does not match the request object client_id.',
+      })
+    }
+
     authorizationRequest = parsedAuthorizationRequest.data
     authorizationRequestJwt = parsedJar.authorizationRequestJwt
   } else {
