@@ -1,6 +1,7 @@
 import {
   type AuthorizationServerMetadata,
   type CallbackContext,
+  clientAuthenticationNone,
   createJarAuthorizationRequest,
   Oauth2ErrorCodes,
   Oauth2ServerErrorResponseError,
@@ -116,6 +117,7 @@ describe('Interactive Authorization Endpoint - Client', () => {
       callbacks: {
         ...callbacks,
         signJws,
+        clientAuthentication: clientAuthenticationNone({ clientId: 'test-client' }),
         fetch,
       },
     })

@@ -6,8 +6,10 @@ import { Oauth2ServerErrorResponseError } from '../error/Oauth2ServerErrorRespon
 import {
   type AuthorizationErrorResponse,
   type AuthorizationResponse,
+  type AuthorizationSessionResponse,
   zAuthorizationErrorResponse,
   zAuthorizationResponse,
+  zAuthorizationSessionResponse,
 } from './z-authorization-response'
 
 export interface ParseAuthorizationResponseOptions {
@@ -17,17 +19,24 @@ export interface ParseAuthorizationResponseOptions {
 /**
  * Parse an authorization response redirect URL.
  *
+ * The response has an `error`, a `code`, or neither. In the last case it has an `auth_session`, with which an
+ * interactive authorization continues.
+ *
  * @throws {Oauth2ServerErrorResponseError}
  */
 export function parseAuthorizationResponseRedirectUrl(
   options: ParseAuthorizationResponseOptions
-): AuthorizationResponse | AuthorizationErrorResponse {
+): AuthorizationResponse | AuthorizationErrorResponse | AuthorizationSessionResponse {
   const searchParams = Object.fromEntries(new URL(options.url).searchParams)
 
   const parsedAuthorizationResponse = parseWithSchema(
     z.union(
-      [zAuthorizationErrorResponse, zAuthorizationResponse],
-      unionParams('Invalid authorization response', ['error response', 'authorization code response'])
+      [zAuthorizationErrorResponse, zAuthorizationResponse, zAuthorizationSessionResponse],
+      unionParams('Invalid authorization response', [
+        'error response',
+        'authorization code response',
+        'auth session response',
+      ])
     ),
     searchParams
   )

@@ -71,6 +71,64 @@ The proof type must be in `proof_types_supported`, the proof `alg` in
 `cryptographic_binding_methods_supported`. A check is skipped when its field is
 absent, and a failed check throws `invalid_proof`.
 
+### Interactive authorization
+
+The client authenticates in every request to the interactive authorization endpoint, so also in the follow-up
+requests of an `auth_session`. `Openid4vciClient` uses the `clientAuthentication` callback for this.
+
+The authorization server can require several interactions, for example a web redirect and then a presentation.
+`initiateAuthorization` returns the first one. Continue with `retrieveAuthorizationCodeUsingInteractiveAuthorization`
+until it returns an `authorizationCode` instead of another `authorizationFlow`:
+
+```ts
+const result = await client.retrieveAuthorizationCodeUsingInteractiveAuthorization({
+  credentialOffer,
+  issuerMetadata,
+  clientId,
+  // After a presentation: `flow.authSession`. After a redirect: `auth_session` of the authorization response.
+  authSession,
+  // Only after a presentation. It can also be an OpenID4VP error response.
+  openid4vpResponse,
+  // Of the first flow. The same code verifier is used after a redirect and in the token request.
+  pkce,
+  dpop: flow.dpop,
+  attestationChallenge: flow.walletAttestation?.attestationChallenge,
+})
+
+if (result.authorizationFlow) {
+  // Another interaction is required
+} else {
+  // Request the access token with result.authorizationCode
+}
+```
+
+`parseAndVerifyAuthorizationResponseRedirectUrl` returns a response with an `error`, with a `code` if the
+authorization is complete, or with an `auth_session` if it continues. Compare `error` and `code` with `undefined` to
+narrow its type. Pass a unique `state` to `initiateAuthorization`
+when the wallet can have several sessions at the same time, and use the `state` of the response to find the session.
+
+On the server, `Openid4vciIssuer.parseInteractiveAuthorizationRequest` returns the `clientAttestation` and `dpop` of
+the request. Store the client id and the key thumbprints of the initial request with the `auth_session`, and pass them
+to `verifyInteractiveAuthorizationFollowUpRequest`:
+
+```ts
+await issuer.verifyInteractiveAuthorizationFollowUpRequest({
+  interactiveAuthorizationRequest: parsed.interactiveAuthorizationRequest,
+  request,
+  authorizationServerMetadata,
+  expectedClientId: session.clientId,
+  clientAttestation: {
+    ...parsed.clientAttestation,
+    expectedConfirmationJwkThumbprint: session.clientAttestationJwkThumbprint,
+  },
+  dpop: { ...parsed.dpop, expectedJwkThumbprint: session.dpopJwkThumbprint },
+})
+```
+
+It does not verify the `auth_session`, the `openid4vp_response` or the `code_verifier`. If the initial request had a
+`code_challenge`, the follow-up request after a web redirect must have the matching `code_verifier`: check it with
+`verifyPkce` of `@openid4vc/oauth2`.
+
 ### HAIP
 
 `validateHaipIssuerMetadata` checks the result of `resolveIssuerMetadata` against the

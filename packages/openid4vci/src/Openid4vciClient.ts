@@ -1,6 +1,7 @@
 import {
   type CallbackContext,
   type CreateAuthorizationRequestUrlOptions,
+  type CreatePkceReturn,
   createPkce,
   extractDpopNonceFromHeaders,
   getAuthorizationServerMetadataFromList,
@@ -17,10 +18,12 @@ import {
   type VerifyAuthorizationResponseOptions,
   verifyAuthorizationResponse,
 } from '@openid4vc/oauth2'
-import { objectToQueryParams } from '@openid4vc/utils'
 import {
   AuthorizationFlow,
+  type AuthorizationFlowInteractiveAuthorizationOpenid4vp,
+  type AuthorizationFlowOauth2Redirect,
   type AuthorizationFlowReturn,
+  createInteractiveAuthorizationFlow,
   type InitiateAuthorizationOptions,
 } from './authorization-flow'
 import {
@@ -148,41 +151,75 @@ export class Openid4vciClient {
   }
 
   /**
-   * Retrieve authorization code using Interactive Authorization Endpoint after OpenID4VP presentation
+   * Continue an interactive authorization with the result of the interaction that the authorization server required
    *
-   * This method is used when the Interactive Authorization Endpoint requires an OpenID4VP presentation.
-   * After completing the presentation, call this method with the auth_session and the openid4vp_response.
+   * Call this after an OpenID4VP presentation with the `openid4vpResponse`, which can also be an OpenID4VP error
+   * response, or after a web redirect that returned an `auth_session` instead of a `code`.
    *
-   * @param options - Options including auth_session and openid4vp_response
-   * @returns The authorization code
+   * The authorization server can require any number of interactions. The result has an `authorizationFlow` when it
+   * requires another one, which is handled in the same way as the result of {@link initiateAuthorization}. Otherwise it
+   * has the `authorizationCode`.
    */
   public async retrieveAuthorizationCodeUsingInteractiveAuthorization(options: {
+    /**
+     * The most recently received auth session: the `authSession` of the authorization flow, or the `auth_session` of
+     * the authorization response after a web redirect
+     */
     authSession: string
+
+    /**
+     * The client id of the initial request, used for the authorization request url if a web redirect is required next
+     */
+    clientId: string
 
     openid4vpResponse?: string
     credentialOffer: CredentialOfferObject
     issuerMetadata: IssuerMetadataResult
     dpop?: RequestDpopOptions
-  }) {
+
+    /**
+     * The `pkce` that {@link initiateAuthorization} returned. The code verifier is only sent after a web redirect, so
+     * when there is no `openid4vpResponse`.
+     */
+    pkce?: CreatePkceReturn
+
+    /**
+     * The `walletAttestation.attestationChallenge` of the authorization flow
+     */
+    attestationChallenge?: string
+  }): Promise<
+    | AuthorizationFlowInteractiveAuthorizationOpenid4vp
+    | AuthorizationFlowOauth2Redirect
+    | { authorizationFlow?: undefined; authorizationCode: string; dpop?: RequestDpopOptions }
+  > {
     const authorizationServerMetadata = getAuthorizationCodeServerMetadataForOffer(options)
 
     if (!authorizationServerMetadata.interactive_authorization_endpoint) {
       throw new Openid4vciError('Authorization server does not support interactive authorization endpoint')
     }
 
-    const { interactiveAuthorizationResponse, dpop } = await this.sendInteractiveAuthorizationRequest({
-      authorizationServerMetadata,
-      request: {
-        auth_session: options.authSession,
-        openid4vp_response: options.openid4vpResponse,
-      },
-      dpop: options.dpop,
-    })
+    const { interactiveAuthorizationResponse, dpop, attestationChallenge } =
+      await this.sendInteractiveAuthorizationRequest({
+        authorizationServerMetadata,
+        request: {
+          auth_session: options.authSession,
+          openid4vp_response: options.openid4vpResponse,
+          // OpenID4VCI 1.1 "Follow-up Request": only the parameters of the most recent interaction are included
+          code_verifier: options.openid4vpResponse === undefined ? options.pkce?.codeVerifier : undefined,
+        },
+        dpop: options.dpop,
+        attestationChallenge: options.attestationChallenge,
+      })
 
-    if (interactiveAuthorizationResponse.status !== 'ok') {
-      throw new Openid4vciError(
-        `Interactive authorization did not return status 'ok'. Received status '${interactiveAuthorizationResponse.status}'.`
-      )
+    if (interactiveAuthorizationResponse.status === 'require_interaction') {
+      return createInteractiveAuthorizationFlow({
+        authorizationServerMetadata,
+        clientId: options.clientId,
+        interactionRequiredResponse: interactiveAuthorizationResponse,
+        dpop,
+        pkce: options.pkce,
+        attestationChallenge,
+      })
     }
 
     return {
@@ -201,6 +238,9 @@ export class Openid4vciClient {
    * The Interactive Authorization Endpoint can return:
    * - `status: 'require_interaction'` with type 'openid4vp_presentation' (requires OpenID4VP presentation)
    * - `status: 'require_interaction'` with type 'redirect_to_web' (requires browser redirect)
+   *
+   * Continue with {@link retrieveAuthorizationCodeUsingInteractiveAuthorization} after the presentation, or after a
+   * redirect that returned an `auth_session` instead of a `code`.
    *
    * For Authorization Challenge (legacy), an error with `insufficient_authorization` and `presentation`
    * field means the AS expects presentation of credentials before issuance. The value in `presentation`
@@ -252,46 +292,14 @@ export class Openid4vciClient {
           )
         }
 
-        // If interaction is required (discriminated union provides type narrowing)
-        if (response.status === 'require_interaction') {
-          // Handle redirect_to_web interaction type
-          if (response.type === 'redirect_to_web') {
-            // Type is narrowed to InteractiveAuthorizationRedirectToWebResponse
-            // request_uri is guaranteed to be present
-            const authorizationRequestUrl = `${authorizationServerMetadata.authorization_endpoint}?${objectToQueryParams(
-              {
-                request_uri: response.request_uri,
-                client_id: options.clientId,
-              }
-            ).toString()}`
-
-            return {
-              authorizationFlow: AuthorizationFlow.Oauth2Redirect,
-              authorizationServer: authorizationServerMetadata.issuer,
-              dpop: result.dpop,
-
-              authorizationRequestUrl,
-              pkce,
-            }
-          }
-
-          // Handle openid4vp_presentation interaction type
-          if (response.type === 'openid4vp_presentation') {
-            // Type is narrowed to InteractiveAuthorizationOpenid4vpPresentationResponse
-            // openid4vp_request is guaranteed to be present
-            return {
-              authorizationFlow: AuthorizationFlow.InteractiveAuthorizationOpenid4vp,
-              authorizationServer: authorizationServerMetadata.issuer,
-              dpop: result.dpop,
-
-              openid4vpRequest: response.openid4vp_request,
-              authSession: response.auth_session,
-            }
-          }
-
-          // If require_interaction but no supported interaction type, fall back to normal flow
-          // This can happen if a custom interaction type is used that we don't handle
-        }
+        return createInteractiveAuthorizationFlow({
+          authorizationServerMetadata,
+          clientId: options.clientId,
+          interactionRequiredResponse: response,
+          dpop: result.dpop,
+          pkce,
+          attestationChallenge: result.attestationChallenge,
+        })
       }
 
       const { attestationChallenge, ...result } = await oauth2Client.initiateAuthorization({
@@ -716,7 +724,7 @@ export class Openid4vciClient {
    * Supports both initial requests and follow-up requests.
    *
    * @param options - Request options
-   * @returns The interactive authorization response and updated DPoP config
+   * @returns The interactive authorization response, updated DPoP config and most recent attestation challenge
    */
   public async sendInteractiveAuthorizationRequest(
     options: Omit<SendInteractiveAuthorizationRequestOptions, 'callbacks'>

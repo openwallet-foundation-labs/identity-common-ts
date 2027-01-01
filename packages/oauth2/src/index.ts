@@ -51,6 +51,7 @@ export {
   parsePushedAuthorizationRequestUriReferenceValue,
 } from './authorization-request/parse-pushed-authorization-request'
 export type {
+  VerifyAuthorizationRequestDpop,
   VerifyAuthorizationRequestOptions,
   VerifyAuthorizationRequestReturn,
 } from './authorization-request/verify-authorization-request'
@@ -122,6 +123,7 @@ export {
   SupportedClientAuthenticationMethod,
 } from './client-authentication'
 // TODO: should we move this to oauth2-utils?
+export { authorizationServerRequestWithRetry } from './common/authorization-server-request-retry'
 export { isJwkInSet } from './common/jwk/jwks'
 export type { RequestLike } from './common/z-common'
 export {
@@ -178,7 +180,13 @@ export { fetchWellKnownMetadata } from './metadata/fetch-well-known-metadata'
 export { Oauth2AuthorizationServer, type Oauth2AuthorizationServerOptions } from './Oauth2AuthorizationServer'
 export { Oauth2Client, type Oauth2ClientOptions } from './Oauth2Client'
 export { Oauth2ResourceServer, type Oauth2ResourceServerOptions } from './Oauth2ResourceServer'
-export { type CreatePkceReturn, createPkce, PkceCodeChallengeMethod } from './pkce'
+export {
+  type CreatePkceReturn,
+  createPkce,
+  PkceCodeChallengeMethod,
+  type VerifyPkceOptions,
+  verifyPkce,
+} from './pkce'
 export {
   type ResourceRequestOptions,
   type ResourceRequestResponseNotOk,

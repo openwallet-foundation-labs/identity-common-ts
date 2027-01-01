@@ -25,6 +25,24 @@ describe('Parse Authorization Response', () => {
       })
     })
 
+    // OpenID4VCI 1.1 "Redirect to Web": the redirect has an auth_session if the authorization is not complete
+    test('parses auth session response', () => {
+      expect(
+        parseAuthorizationResponseRedirectUrl({
+          url: 'https://example.com/redirect?state=xyz&auth_session=session-123',
+        })
+      ).toEqual({
+        state: 'xyz',
+        auth_session: 'session-123',
+      })
+    })
+
+    test.each(['auth_session=', 'auth_session=session-123&code='])('throws on %s', (query) => {
+      expect(() =>
+        parseAuthorizationResponseRedirectUrl({ url: `https://example.com/redirect?state=xyz&${query}` })
+      ).toThrow('Error occurred during validation of authorization response redirect URL')
+    })
+
     test('throws on invalid response', () => {
       expect(() =>
         parseAuthorizationResponseRedirectUrl({
