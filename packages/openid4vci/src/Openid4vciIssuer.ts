@@ -46,7 +46,9 @@ import {
   parseInteractiveAuthorizationRequest,
 } from './interactive-authorization/parse-interactive-authorization-request'
 import {
+  type VerifyInteractiveAuthorizationFollowUpRequestOptions,
   type VerifyInteractiveAuthorizationInitialRequestOptions,
+  verifyInteractiveAuthorizationFollowUpRequest,
   verifyInteractiveAuthorizationInitialRequest,
 } from './interactive-authorization/verify-interactive-authorization-request'
 import { extractKnownCredentialConfigurationSupportedFormats } from './metadata/credential-issuer/credential-issuer-metadata'
@@ -398,6 +400,23 @@ export class Openid4vciIssuer {
     return verifyInteractiveAuthorizationInitialRequest({
       callbacks: this.options.callbacks,
       ...this.withDefaultSkew(options),
+      clientAttestation: this.withDefaultSkew(options.clientAttestation),
+      dpop: this.withDefaultSkew(options.dpop),
+    })
+  }
+
+  /**
+   * Verify a follow-up Interactive Authorization Request
+   *
+   * This method verifies the client attestation and the DPoP proof of the request against the client and the keys
+   * of the initial request of the `auth_session`.
+   */
+  public async verifyInteractiveAuthorizationFollowUpRequest(
+    options: Omit<VerifyInteractiveAuthorizationFollowUpRequestOptions, 'callbacks'>
+  ) {
+    return verifyInteractiveAuthorizationFollowUpRequest({
+      callbacks: this.options.callbacks,
+      ...options,
       clientAttestation: this.withDefaultSkew(options.clientAttestation),
       dpop: this.withDefaultSkew(options.dpop),
     })

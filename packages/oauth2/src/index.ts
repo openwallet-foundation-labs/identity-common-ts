@@ -51,6 +51,7 @@ export {
   parsePushedAuthorizationRequestUriReferenceValue,
 } from './authorization-request/parse-pushed-authorization-request'
 export type {
+  VerifyAuthorizationRequestDpop,
   VerifyAuthorizationRequestOptions,
   VerifyAuthorizationRequestReturn,
 } from './authorization-request/verify-authorization-request'
@@ -122,6 +123,7 @@ export {
   SupportedClientAuthenticationMethod,
 } from './client-authentication'
 // TODO: should we move this to oauth2-utils?
+export { authorizationServerRequestWithRetry } from './common/authorization-server-request-retry'
 export { isJwkInSet } from './common/jwk/jwks'
 export type { RequestLike } from './common/z-common'
 export {

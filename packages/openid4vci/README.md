@@ -71,6 +71,31 @@ The proof type must be in `proof_types_supported`, the proof `alg` in
 `cryptographic_binding_methods_supported`. A check is skipped when its field is
 absent, and a failed check throws `invalid_proof`.
 
+### Interactive authorization
+
+The client authenticates in every request to the interactive authorization endpoint, so also in the follow-up
+requests of an `auth_session`. `Openid4vciClient` uses the `clientAuthentication` callback for this.
+
+On the server, `Openid4vciIssuer.parseInteractiveAuthorizationRequest` returns the `clientAttestation` and `dpop` of
+the request. Store the client id and the key thumbprints of the initial request with the `auth_session`, and pass them
+to `verifyInteractiveAuthorizationFollowUpRequest`:
+
+```ts
+await issuer.verifyInteractiveAuthorizationFollowUpRequest({
+  interactiveAuthorizationRequest: parsed.interactiveAuthorizationRequest,
+  request,
+  authorizationServerMetadata,
+  expectedClientId: session.clientId,
+  clientAttestation: {
+    ...parsed.clientAttestation,
+    expectedConfirmationJwkThumbprint: session.clientAttestationJwkThumbprint,
+  },
+  dpop: { ...parsed.dpop, expectedJwkThumbprint: session.dpopJwkThumbprint },
+})
+```
+
+It does not verify the `auth_session`, the `openid4vp_response` or the `code_verifier`.
+
 ### HAIP
 
 `validateHaipIssuerMetadata` checks the result of `resolveIssuerMetadata` against the
