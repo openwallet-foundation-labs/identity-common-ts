@@ -9,7 +9,7 @@ import {
   typedMap,
   UnprotectedHeaders,
 } from '@owf/cose'
-import { base64url } from '@owf/identity-common'
+import { base64url, errorMessageValue, hasValidationErrors, prefixIssuePaths } from '@owf/identity-common'
 import { z } from 'zod'
 import type { MdocContext } from '../../context'
 import { describeAgeOverLimitViolations, findAgeOverLimitViolations } from '../../utils/ageOver'
@@ -27,11 +27,10 @@ import {
   matchDeviceRequest,
   matchElements,
   matchIssuer,
-  reportDeviceRequestMatch,
+  validateDeviceRequestMatch,
   validateDeviceRequestMatchOptions,
 } from '../../utils/matchDeviceRequest'
 import { verifyVersion } from '../../utils/version'
-import { defaultVerificationCallback, type VerificationCallback } from '../check-callback'
 import {
   AgeOverLimitExceededError,
   DeviceKeyNotAuthorizedError,
@@ -42,6 +41,7 @@ import {
   SignatureAlgorithmDoesNotMatchSigningKeyAlgorithmError,
   UnsatisfiedDeviceRequestError,
 } from '../errors'
+import { assertVerified, MdocVerificationIssues, type MdocVerificationResult } from '../verification-result'
 import type { AlternativeDataElementsSet } from './alternative-data-elements-set'
 import type { DataElementIdentifier } from './data-element-identifier'
 import type { DataElementValue } from './data-element-value'
@@ -96,9 +96,25 @@ export type DeviceResponseOptions = {
   status?: number
 }
 
+export type DeviceResponseVerifyOptions = {
+  deviceRequest?: DeviceRequest
+  deviceRequestMatchOptions?: DeviceRequestMatchOptions
+  sessionTranscript: SessionTranscript | Uint8Array
+  ephemeralReaderKey?: CoseKey
+  disableCertificateChainValidation?: boolean
+  trustedCertificates: Array<{ issuance: Uint8Array[]; status?: Uint8Array[] }>
+  now?: Date
+  skewSeconds?: number
+  status?: StatusVerificationOptions
+}
+
+/**
+ * The result of one document. Its issues are also in the ones of the device response, where their path starts with
+ * `documents` and the index of the document.
+ */
 export type DocumentVerificationResult = IssuerAuthVerificationResult & { document: Document }
 
-export type DeviceResponseVerificationResult = {
+export type DeviceResponseVerificationResult = MdocVerificationResult & {
   /**
    * One entry per document in the device response, in response order.
    */
@@ -236,88 +252,93 @@ export class DeviceResponse extends CborStructure<DeviceResponseEncodedStructure
     return this.structure.get('status')
   }
 
+  /**
+   * Verify the documents, and match them with the `deviceRequest` when it is given.
+   *
+   * @throws VerificationError with the issues when a check fails
+   */
   public async verify(
-    options: {
-      deviceRequest?: DeviceRequest
-      deviceRequestMatchOptions?: DeviceRequestMatchOptions
-      sessionTranscript: SessionTranscript | Uint8Array
-      ephemeralReaderKey?: CoseKey
-      disableCertificateChainValidation?: boolean
-      trustedCertificates: Array<{ issuance: Uint8Array[]; status?: Uint8Array[] }>
-      now?: Date
-      onCheck?: VerificationCallback
-      skewSeconds?: number
-      status?: StatusVerificationOptions
-    },
+    options: DeviceResponseVerifyOptions,
     ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto' | 'fetch' | 'fetchLimits'>
   ): Promise<DeviceResponseVerificationResult> {
-    const onCheck = options.onCheck ?? defaultVerificationCallback
+    return assertVerified(await this.safeVerify(options, ctx))
+  }
 
+  /** {@link DeviceResponse.verify}, but returns a failed check as an issue of a result that is not `valid` */
+  public async safeVerify(
+    options: DeviceResponseVerifyOptions,
+    ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto' | 'fetch' | 'fetchLimits'>
+  ): Promise<DeviceResponseVerificationResult> {
     // Invalid match options are a mistake of the caller, so fail on them before verifying anything.
     if (options.deviceRequest) {
       validateDeviceRequestMatchOptions(options.deviceRequest, options.deviceRequestMatchOptions)
     }
 
-    verifyVersion({ structure: 'Device Response', version: this.structure.get('version') }, onCheck)
+    const issues = new MdocVerificationIssues()
+    verifyVersion({ structure: 'Device Response', version: this.structure.get('version') }, issues)
 
     const documents = this.structure.get('documents')
-    onCheck({
-      status: !documents || documents.length > 0 ? 'PASSED' : 'FAILED',
-      check: 'Device Response must not include documents or at least one document.',
-      category: 'DOCUMENT_FORMAT',
-    })
+    if (documents?.length === 0) {
+      issues.add({
+        code: 'too_small',
+        path: ['documents'],
+        message: 'Device Response must not include documents or at least one document.',
+        context: { minimum: 1, inclusive: true, origin: 'array' },
+      })
+    }
 
     // 18013-5 8.3.2.1.2.3 Table 8: an mdoc returning a status other than 0 must not return documents.
     const status = this.structure.get('status')
-    onCheck({
-      status: status === 0 || !documents?.length ? 'PASSED' : 'FAILED',
-      check: 'Device Response must not include documents when the status is not 0.',
-      category: 'DOCUMENT_FORMAT',
-      reason:
-        status !== 0 && documents?.length
-          ? `Device Response has status ${status} but returned ${documents.length} document(s)`
-          : undefined,
-    })
+    if (status !== 0 && documents?.length) {
+      issues.add({
+        code: 'not_allowed',
+        path: ['documents'],
+        message: `Device Response has status ${status} but returned ${documents.length} document(s)`,
+      })
+    }
 
     const documentResults: Array<DocumentVerificationResult> = []
-    for (const document of documents ?? []) {
-      await document.deviceSigned.deviceAuth.verify(
+    for (const [documentIndex, document] of (documents ?? []).entries()) {
+      const documentIssues = new MdocVerificationIssues()
+
+      const deviceAuthResult = await document.deviceSigned.deviceAuth.safeVerify(
         {
           document,
           ephemeralReaderKey: options.ephemeralReaderKey,
           sessionTranscript: options.sessionTranscript,
-          verificationCallback: onCheck,
         },
         ctx
       )
+      documentIssues.issues.push(...deviceAuthResult.issues)
 
       // 18013-5 9.3.1 step 4: the docType of the document is not signed, so it must be the docType of
-      // the MSO, whether or not a device request is matched. Checked before `issuerSigned.verify`, which
-      // ends with the status check of the MSO (Token Status List § 8.3).
-      const mobileSecurityObjectDocType = document.issuerSigned.issuerAuth.mobileSecurityObject.docType
-      onCheck({
-        status: document.docType === mobileSecurityObjectDocType ? 'PASSED' : 'FAILED',
-        check: 'The docType of the document must match the docType of the mobile security object.',
-        category: 'ISSUER_AUTH',
-        reason:
-          document.docType !== mobileSecurityObjectDocType
-            ? `Document has docType '${document.docType}', but the mobile security object has docType '${mobileSecurityObjectDocType}'`
-            : undefined,
-      })
+      // the MSO, whether or not a device request is matched.
+      const expected = document.issuerSigned.issuerAuth.mobileSecurityObject.docType
+      if (document.docType !== expected) {
+        documentIssues.add({
+          code: 'doc_type_mismatch',
+          path: ['docType'],
+          message: `Document has docType '${errorMessageValue(document.docType)}', but the mobile security object has docType '${errorMessageValue(expected)}'`,
+          context: { expected, actual: document.docType },
+        })
+      }
 
-      const issuerSignedResult = await document.issuerSigned.verify(
+      // Comes last, as it ends with the status check of the MSO, which must not run for a document that already
+      // failed a check (Token Status List § 8.3).
+      const issuerSignedResult = await document.issuerSigned.safeVerify(
         {
-          verificationCallback: onCheck,
           disableCertificateChainValidation: options.disableCertificateChainValidation,
           now: options.now,
           trustedCertificates: options.trustedCertificates,
           skewSeconds: options.skewSeconds,
-          status: options.status,
+          status: hasValidationErrors(documentIssues.issues) ? { disableValidation: true } : options.status,
         },
         ctx
       )
+      documentIssues.issues.push(...prefixIssuePaths('issuerSigned', issuerSignedResult.issues))
 
-      documentResults.push({ ...issuerSignedResult, document })
+      documentResults.push({ ...issuerSignedResult, ...documentIssues.result(), document })
+      issues.issues.push(...prefixIssuePaths('documents', prefixIssuePaths(documentIndex, documentIssues.issues)))
     }
 
     let deviceRequestMatch: DeviceRequestMatchResult | undefined
@@ -329,10 +350,10 @@ export class DeviceResponse extends CborStructure<DeviceResponseEncodedStructure
         // The x5chain is not signed, so issuers are matched against the validated chains.
         issuerCertificateChains: documentResults.map(({ trustedIssuanceChain }) => trustedIssuanceChain),
       })
-      reportDeviceRequestMatch(deviceRequestMatch, onCheck)
+      issues.issues.push(...validateDeviceRequestMatch(deviceRequestMatch).issues)
     }
 
-    return { documents: documentResults, deviceRequestMatch }
+    return { ...issues.result(), documents: documentResults, deviceRequestMatch }
   }
 
   public get encodedForOid4Vp() {

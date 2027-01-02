@@ -1,3 +1,4 @@
+import { validationErrors } from '@owf/identity-common'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import {
@@ -15,7 +16,7 @@ import {
   MissingRequestedElementError,
   SessionTranscript,
   SignatureAlgorithm,
-  type VerificationAssessment,
+  VerificationError,
 } from '../..'
 import { Handover } from '../../mdoc/models/handover'
 import { DEVICE_JWK_PRIVATE } from '../config'
@@ -64,20 +65,18 @@ const createDeviceResponse = async (options: { issuerSigned: IssuerSigned; devic
   )
 
 /**
- * Run verification without throwing on a FAILED check, so every emitted check can be asserted on.
+ * Verify without throwing on a failed check, so every issue can be asserted on.
  */
-const collectChecks = async (deviceResponse: DeviceResponse) => {
-  const checks: Array<VerificationAssessment> = []
-  await deviceResponse.verify(
+const collectIssues = async (deviceResponse: DeviceResponse) => {
+  const { issues } = await deviceResponse.safeVerify(
     {
       sessionTranscript,
       trustedCertificates: [],
       disableCertificateChainValidation: true,
-      onCheck: (check) => checks.push(check),
     },
     mdocContext
   )
-  return checks
+  return issues
 }
 
 const sessionIdNamespaces = DeviceNamespaces.create({
@@ -86,8 +85,7 @@ const sessionIdNamespaces = DeviceNamespaces.create({
   ]),
 })
 
-const keyAuthorizationsCheck =
-  'Device signed elements must be authorized by the key authorizations in the mobile security object'
+const keyAuthorizationsCode = 'device_key_not_authorized'
 
 /**
  * Assemble a response whose device-signed elements the MSO does not authorize the device key for.
@@ -114,9 +112,9 @@ describe('key authorizations (18013-5 9.1.3.4)', () => {
   test('device signed elements without any key authorizations FAIL', async () => {
     const deviceResponse = await createUnauthorizedDeviceResponse(await createIssuerSigned())
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === keyAuthorizationsCheck)
-    expect(check?.status).toBe('FAILED')
-    expect(check?.reason).toContain('session_id')
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === keyAuthorizationsCode)
+    expect(issue).toBeDefined()
+    expect(issue?.message).toContain('session_id')
   })
 
   test('a whole authorized namespace PASSES', async () => {
@@ -127,8 +125,8 @@ describe('key authorizations (18013-5 9.1.3.4)', () => {
       deviceNamespaces: sessionIdNamespaces,
     })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === keyAuthorizationsCheck)
-    expect(check?.status).toBe('PASSED')
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === keyAuthorizationsCode)
+    expect(issue).toBeUndefined()
   })
 
   test('a per-element authorization PASSES', async () => {
@@ -141,8 +139,8 @@ describe('key authorizations (18013-5 9.1.3.4)', () => {
       deviceNamespaces: sessionIdNamespaces,
     })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === keyAuthorizationsCheck)
-    expect(check?.status).toBe('PASSED')
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === keyAuthorizationsCode)
+    expect(issue).toBeUndefined()
   })
 
   test('an authorization for a different element FAILS', async () => {
@@ -154,15 +152,15 @@ describe('key authorizations (18013-5 9.1.3.4)', () => {
       })
     )
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === keyAuthorizationsCheck)
-    expect(check?.status).toBe('FAILED')
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === keyAuthorizationsCode)
+    expect(issue).toBeDefined()
   })
 
-  test('empty device namespaces emit no key authorization check', async () => {
+  test('empty device namespaces have no key authorization issue', async () => {
     const deviceResponse = await createDeviceResponse({ issuerSigned: await createIssuerSigned() })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === keyAuthorizationsCheck)
-    expect(check).toBeUndefined()
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === keyAuthorizationsCode)
+    expect(issue).toBeUndefined()
   })
 
   test('creating a response with requested unauthorized device signed elements throws', async () => {
@@ -189,8 +187,8 @@ describe('key authorizations (18013-5 9.1.3.4)', () => {
     )
 
     expect(deviceResponse.documents?.[0].deviceSigned.deviceNamespaces.deviceNamespaces.size).toBe(0)
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === keyAuthorizationsCheck)
-    expect(check).toBeUndefined()
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === keyAuthorizationsCode)
+    expect(issue).toBeUndefined()
   })
 
   test('creating a response with authorized device signed elements succeeds', async () => {
@@ -206,13 +204,11 @@ describe('key authorizations (18013-5 9.1.3.4)', () => {
 })
 
 describe('document docType (18013-5 9.3.1)', () => {
-  const docTypeCheck = 'The docType of the document must match the docType of the mobile security object.'
-
   test('a document with the docType of the MSO PASSES', async () => {
     const deviceResponse = await createDeviceResponse({ issuerSigned: await createIssuerSigned() })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === docTypeCheck)
-    expect(check?.status).toBe('PASSED')
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === 'doc_type_mismatch')
+    expect(issue).toBeUndefined()
   })
 
   test('a document with another docType than the MSO FAILS without a device request', async () => {
@@ -228,59 +224,53 @@ describe('document docType (18013-5 9.3.1)', () => {
       ],
     })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === docTypeCheck)
-    expect(check?.status).toBe('FAILED')
-    expect(check?.reason).toContain("'org.example.other'")
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === 'doc_type_mismatch')
+    expect(issue).toBeDefined()
+    expect(issue?.message).toContain("'org.example.other'")
   })
 })
 
 describe('response version (18013-5 8.1)', () => {
-  const versionCheck = 'Device Response must have a supported version'
-
   test.each([
-    ['1.0', 'PASSED'],
-    ['1.1', 'PASSED'],
-    ['2.0', 'FAILED'],
-    ['1', 'FAILED'],
-  ])('version %s %s', async (version, status) => {
+    ['1.0', true],
+    ['1.1', true],
+    ['2.0', false],
+    ['1', false],
+  ])('version %s is supported: %s', async (version, supported) => {
     const disclosed = await createDeviceResponse({ issuerSigned: await createIssuerSigned() })
     const deviceResponse = DeviceResponse.createSimple({ version, documents: disclosed.documents })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === versionCheck)
-    expect(check?.status).toBe(status)
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === 'unsupported')
+    expect(issue === undefined).toBe(supported)
   })
 })
 
 describe('response status (18013-5 8.3.2.1.2.3, Table 8)', () => {
-  const statusCheck = 'Device Response must not include documents when the status is not 0.'
-
   test('a non-zero status with documents FAILS', async () => {
     const disclosed = await createDeviceResponse({ issuerSigned: await createIssuerSigned() })
     const deviceResponse = DeviceResponse.createSimple({ documents: disclosed.documents, status: 10 })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === statusCheck)
-    expect(check?.status).toBe('FAILED')
-    expect(check?.reason).toContain('status 10')
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === 'not_allowed')
+    expect(issue).toBeDefined()
+    expect(issue?.message).toContain('status 10')
   })
 
   test('a non-zero status without documents PASSES', async () => {
     const deviceResponse = DeviceResponse.createSimple({ status: 10 })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === statusCheck)
-    expect(check?.status).toBe('PASSED')
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === 'not_allowed')
+    expect(issue).toBeUndefined()
   })
 
   test('status 0 with documents PASSES', async () => {
     const deviceResponse = await createDeviceResponse({ issuerSigned: await createIssuerSigned() })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === statusCheck)
-    expect(check?.status).toBe('PASSED')
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === 'not_allowed')
+    expect(issue).toBeUndefined()
   })
 })
 
 describe('duplicate element identifiers (18013-5 8.3.2.1.2.2)', () => {
-  const duplicateCheck = `Namespace ${mdlNamespace} must not include multiple elements with the same element identifier`
-
   test('two items with the same element identifier in one namespace FAIL', async () => {
     const issuerSigned = await createIssuerSigned()
     const items = issuerSigned.getIssuerNamespace(mdlNamespace) ?? []
@@ -310,15 +300,65 @@ describe('duplicate element identifiers (18013-5 8.3.2.1.2.2)', () => {
       ],
     })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === duplicateCheck)
-    expect(check?.status).toBe('FAILED')
-    expect(check?.reason).toContain('family_name')
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === 'duplicate_element')
+    expect(issue).toBeDefined()
+    expect(issue?.message).toContain('family_name')
   })
 
   test('distinct element identifiers PASS', async () => {
     const deviceResponse = await createDeviceResponse({ issuerSigned: await createIssuerSigned() })
 
-    const check = (await collectChecks(deviceResponse)).find((c) => c.check === duplicateCheck)
-    expect(check?.status).toBe('PASSED')
+    const issue = (await collectIssues(deviceResponse)).find(({ code }) => code === 'duplicate_element')
+    expect(issue).toBeUndefined()
+  })
+})
+
+describe('verify and safeVerify', () => {
+  const options = { sessionTranscript, trustedCertificates: [], disableCertificateChainValidation: true }
+
+  /** A response with a valid document, and one with another docType, which its device signature covers */
+  const createPartlyInvalidResponse = async () => {
+    const disclosed = await createDeviceResponse({ issuerSigned: await createIssuerSigned() })
+    const [document] = disclosed.documents ?? []
+    const { issuerSigned, deviceSigned } = document
+    return DeviceResponse.createSimple({
+      documents: [document, Document.create({ docType: 'org.example\nother', issuerSigned, deviceSigned })],
+    })
+  }
+
+  test('safeVerify returns every failed check, for the response and for each document', async () => {
+    const result = await (await createPartlyInvalidResponse()).safeVerify(options, mdocContext)
+
+    expect(result.valid).toBe(false)
+    expect(validationErrors(result)).toMatchObject([
+      { code: 'invalid_signature', path: ['documents', 1, 'deviceSigned', 'deviceAuth', 'deviceSignature'] },
+      {
+        code: 'doc_type_mismatch',
+        path: ['documents', 1, 'docType'],
+        context: { expected: mdlDocType, actual: 'org.example\nother' },
+      },
+    ])
+    expect(result.documents.map(({ valid }) => valid)).toStrictEqual([true, false])
+    expect(validationErrors(result.documents[1]).map(({ path }) => path)).toStrictEqual([
+      ['deviceSigned', 'deviceAuth', 'deviceSignature'],
+      ['docType'],
+    ])
+  })
+
+  test('verify throws every failed check, with the values of the response escaped in the message', async () => {
+    const error = await (await createPartlyInvalidResponse()).verify(options, mdocContext).catch((error) => error)
+
+    expect(error).toBeInstanceOf(VerificationError)
+    expect(error.findIssue('invalid_signature')).toBeDefined()
+    expect(error.findIssue('doc_type_mismatch').message).toContain("'org.example\\nother'")
+  })
+
+  test('verify returns the warnings of a valid response', async () => {
+    const deviceResponse = await createDeviceResponse({ issuerSigned: await createIssuerSigned() })
+
+    await expect(deviceResponse.verify(options, mdocContext)).resolves.toMatchObject({
+      valid: true,
+      issues: [{ severity: 'warning', code: 'status_not_checked' }],
+    })
   })
 })

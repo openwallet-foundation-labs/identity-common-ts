@@ -11,6 +11,7 @@ import {
   InvalidOriginError,
   IsoMdocDcApi,
   type IsoMdocDcApiReaderAuthOptions,
+  type MdocVerificationIssue,
   ProtectedHeaders,
   ReaderAuth,
   ReaderAuthAll,
@@ -19,7 +20,6 @@ import {
   SessionTranscript,
   SignatureAlgorithm,
   UnprotectedHeaders,
-  type VerificationAssessment,
   VerificationError,
 } from '../..'
 import { mdocContext } from '../context'
@@ -28,10 +28,9 @@ import { createReaderCertificateChain } from '../iso-mdoc-dc-api/reader-certific
 
 const origin = 'https://verifier.example.com'
 const loyaltyDocType = 'org.example.loyalty.1'
-const allSignatureCheck = 'Reader auth all signature must be valid'
-const signatureCheck = 'Reader auth signature must be valid'
-const x5tCheck = 'The x5t in the protected header, if present, must be SHA-256 and match the reader certificate'
-const chainCheck = 'Reader certificate chain must be trusted'
+
+const signature = (index: number) => `invalid_signature: docRequests.${index}.readerAuth.signature`
+const untrusted = (index: number) => `untrusted_signer: docRequests.${index}`
 
 type Reader = Awaited<ReturnType<typeof createReader>>
 
@@ -94,61 +93,53 @@ const flipSignature = (sign1: Array<unknown>) => {
 
 interface VerifyOptions {
   trustedCertificates?: Array<Uint8Array> | GetTrustedReaderCertificatesCallback
-  verificationCallback?: (item: VerificationAssessment) => void
   disableCertificateChainValidation?: boolean
   origin?: string
 }
 
-const entryPoints: Array<
-  [string, (request: Request, options: VerifyOptions) => Promise<Array<DocRequestReaderAuthVerificationResult>>]
-> = [
+type VerifiedRequest = {
+  docRequests: Array<DocRequestReaderAuthVerificationResult>
+  issues: Array<MdocVerificationIssue>
+}
+type Verify = (request: Request, options: VerifyOptions) => Promise<VerifiedRequest>
+
+const holderOptions = async (request: Request, { origin: verifiedOrigin = origin, ...options }: VerifyOptions) => ({
+  ...options,
+  deviceRequest: base64url.decode(request.deviceRequest),
+  sessionTranscript: await SessionTranscript.forIsoMdocDcApi(
+    { encryptionInfoBase64Url: request.encryptionInfo, origin: verifiedOrigin },
+    mdocContext
+  ),
+})
+const dcApiOptions = (request: Request, options: VerifyOptions) => ({
+  request,
+  origin: options.origin ?? origin,
+  trustedReaderCertificates: options.trustedCertificates,
+  disableReaderCertificateChainValidation: options.disableCertificateChainValidation,
+})
+
+const entryPoints: Array<[string, Verify, Verify]> = [
   [
     'Holder.verifyDeviceRequest',
-    async (request, { origin: verifiedOrigin = origin, ...options }) => {
-      const { docRequests } = await Holder.verifyDeviceRequest(
-        {
-          ...options,
-          deviceRequest: base64url.decode(request.deviceRequest),
-          sessionTranscript: await SessionTranscript.forIsoMdocDcApi(
-            { encryptionInfoBase64Url: request.encryptionInfo, origin: verifiedOrigin },
-            mdocContext
-          ),
-        },
-        mdocContext
-      )
-      return docRequests
-    },
+    async (request, options) => Holder.verifyDeviceRequest(await holderOptions(request, options), mdocContext),
+    async (request, options) => Holder.safeVerifyDeviceRequest(await holderOptions(request, options), mdocContext),
   ],
   [
     'IsoMdocDcApi.parseRequest',
-    async (request, options) => {
-      const { docRequests } = await IsoMdocDcApi.parseRequest(
-        {
-          request,
-          origin: options.origin ?? origin,
-          trustedReaderCertificates: options.trustedCertificates,
-          verificationCallback: options.verificationCallback,
-          disableReaderCertificateChainValidation: options.disableCertificateChainValidation,
-        },
-        mdocContext
-      )
-      return docRequests
-    },
+    async (request, options) => IsoMdocDcApi.parseRequest(dcApiOptions(request, options), mdocContext),
+    async (request, options) => IsoMdocDcApi.safeParseRequest(dcApiOptions(request, options), mdocContext),
   ],
 ]
 
-describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
+describe.each(entryPoints)('%s with readerAuthAll', (_, verify, safeVerify) => {
   /** Verify without throwing on a failed check */
   const collect = async (request: Request, options: VerifyOptions) => {
-    const checks: Array<VerificationAssessment> = []
-    const docRequests = await verify(request, { ...options, verificationCallback: (check) => checks.push(check) })
+    const { docRequests, issues } = await safeVerify(request, options)
     return {
       trusted: docRequests.map((docRequest) => docRequest.trustedReaderCertificateChain),
       trustedAll: docRequests.map((docRequest) => docRequest.trustedReaderAuthAllCertificateChain),
-      readerChecks: checks
-        .filter(({ category }) => category === 'READER_AUTH')
-        .map(({ status, check }) => `${status}: ${check}`),
-      reasons: checks.flatMap(({ reason }) => reason ?? []),
+      issues: issues.map(({ code, path }) => `${code}: ${path.join('.')}`),
+      messages: issues.map(({ message }) => message),
     }
   }
 
@@ -160,10 +151,10 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
       return [reader.readerCaCertificate]
     }
     const result = await collect(request, { ...options, trustedCertificates })
-    expect(result.readerChecks).toContain(`FAILED: ${allSignatureCheck}`)
-    expect(result.readerChecks.filter((check) => check.endsWith(chainCheck))).toEqual(
-      result.trusted.map(() => `FAILED: ${chainCheck}`)
-    )
+    expect(result.issues).toEqual([
+      expect.stringMatching(/^invalid_signature: readerAuthAll\.\d\.signature$/),
+      ...result.trusted.map((_, index) => untrusted(index)),
+    ])
     expect(result.trusted.filter(Boolean)).toEqual([])
     expect(result.trustedAll.filter(Boolean)).toEqual([])
     expect(lookups).toBe(0)
@@ -184,7 +175,7 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
     expect(DeviceRequest.decode(base64url.decode(request.deviceRequest)).version).toBe('1.1')
     const calls: Array<[string, Array<Uint8Array>]> = []
 
-    const docRequests = await verify(request, {
+    const { docRequests } = await verify(request, {
       trustedCertificates: ({ itemsRequest, certificateChain }) => {
         calls.push([itemsRequest.docType, certificateChain])
         return [reader.readerCaCertificate]
@@ -211,12 +202,7 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
         itemsRequest.docType === mdlDocType ? [reader.readerCaCertificate] : [other.readerCaCertificate],
     })
 
-    expect(result.readerChecks).toEqual([
-      `PASSED: ${allSignatureCheck}`,
-      `PASSED: ${x5tCheck}`,
-      `PASSED: ${chainCheck}`,
-      `FAILED: ${chainCheck}`,
-    ])
+    expect(result.issues).toEqual([untrusted(1)])
     expect(result.trusted).toEqual([reader.trustedChain, undefined])
     expect(result.trustedAll).toEqual([reader.trustedChain, undefined])
   })
@@ -299,13 +285,8 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
 
     const result = await collect(request, { trustedCertificates: [other.readerCaCertificate] })
 
-    expect(result.readerChecks).toEqual([
-      `PASSED: ${allSignatureCheck}`,
-      `PASSED: ${x5tCheck}`,
-      `FAILED: ${chainCheck}`,
-      `FAILED: ${chainCheck}`,
-    ])
-    expect(result.reasons).toEqual([
+    expect(result.issues).toEqual([untrusted(0), untrusted(1)])
+    expect(result.messages).toEqual([
       expect.stringContaining('No reader is trusted for doc request 0: '),
       expect.stringContaining('No reader is trusted for doc request 1: '),
     ])
@@ -320,7 +301,7 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
     const [unknown, reader] = [await createReader(), await createReader()]
     const request = await createRequest({ readerAuthAll: [unknown.signer, reader.signer] })
 
-    const docRequests = await verify(request, { trustedCertificates: [reader.readerCaCertificate] })
+    const { docRequests } = await verify(request, { trustedCertificates: [reader.readerCaCertificate] })
 
     for (const docRequest of docRequests) {
       expect(docRequest.trustedReaderAuthAllCertificateChain).toEqual(reader.trustedChain)
@@ -337,7 +318,6 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
         trustedCertificates: () => {
           throw error
         },
-        verificationCallback: () => {},
       })
     ).rejects.toBe(error)
   })
@@ -348,25 +328,19 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
 
     const result = await collect(request, { disableCertificateChainValidation: true })
 
-    expect(result.readerChecks).toEqual(
-      [allSignatureCheck, x5tCheck, signatureCheck, x5tCheck, signatureCheck, x5tCheck].map((c) => `PASSED: ${c}`)
-    )
+    expect(result.issues).toEqual([])
     expect(result.trusted).toEqual([undefined, undefined])
     expect(result.trustedAll).toEqual([undefined, undefined])
   })
 
   describe('next to a reader auth per doc request', () => {
-    test('verifies both, with one chain check per doc request', async () => {
+    test('verifies both', async () => {
       const reader = await createReader()
       const request = await createRequest({ readerAuthAll: [reader.signer], readerAuth: reader.signer })
 
       const result = await collect(request, { trustedCertificates: [reader.readerCaCertificate] })
 
-      expect(result.readerChecks).toEqual(
-        [allSignatureCheck, x5tCheck, signatureCheck, x5tCheck, chainCheck, signatureCheck, x5tCheck, chainCheck].map(
-          (check) => `PASSED: ${check}`
-        )
-      )
+      expect(result.issues).toEqual([])
       expect(result.trustedAll).toEqual([reader.trustedChain, reader.trustedChain])
     })
 
@@ -374,7 +348,7 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
       const [all, own] = [await createReader(), await createReader()]
       const request = await createRequest({ readerAuthAll: [all.signer], readerAuth: own.signer })
 
-      const docRequests = await verify(request, { trustedCertificates: [all.readerCaCertificate] })
+      const { docRequests } = await verify(request, { trustedCertificates: [all.readerCaCertificate] })
 
       for (const docRequest of docRequests) {
         expect(docRequest.trustedReaderCertificateChain).toEqual(all.trustedChain)
@@ -386,7 +360,7 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
       const [all, own] = [await createReader(), await createReader()]
       const request = await createRequest({ readerAuthAll: [all.signer], readerAuth: own.signer })
 
-      const docRequests = await verify(request, { trustedCertificates: [own.readerCaCertificate] })
+      const { docRequests } = await verify(request, { trustedCertificates: [own.readerCaCertificate] })
 
       for (const docRequest of docRequests) {
         expect(docRequest.trustedReaderCertificateChain).toEqual(own.trustedChain)
@@ -403,16 +377,7 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
 
       const result = await collect(request, { trustedCertificates: [reader.readerCaCertificate] })
 
-      expect(result.readerChecks).toEqual([
-        `PASSED: ${allSignatureCheck}`,
-        `PASSED: ${x5tCheck}`,
-        `FAILED: ${signatureCheck}`,
-        `PASSED: ${x5tCheck}`,
-        `FAILED: ${chainCheck}`,
-        `PASSED: ${signatureCheck}`,
-        `PASSED: ${x5tCheck}`,
-        `PASSED: ${chainCheck}`,
-      ])
+      expect(result.issues).toEqual([signature(0), untrusted(0)])
       expect(result.trusted).toEqual([undefined, reader.trustedChain])
       expect(result.trustedAll).toEqual([undefined, reader.trustedChain])
       await expect(verify(request, { trustedCertificates: [reader.readerCaCertificate] })).rejects.toThrow(
@@ -430,11 +395,7 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
 
       const result = await collect(request, { trustedCertificates: [reader.readerCaCertificate] })
 
-      expect(result.readerChecks.slice(2, 5)).toEqual([
-        `FAILED: ${signatureCheck}`,
-        `FAILED: ${x5tCheck}`,
-        `FAILED: ${chainCheck}`,
-      ])
+      expect(result.issues).toEqual([signature(0), 'key_not_found: docRequests.0.readerAuth', untrusted(0)])
       expect(result.trusted).toEqual([undefined, reader.trustedChain])
       expect(result.trustedAll).toEqual([undefined, reader.trustedChain])
     })
@@ -472,10 +433,9 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
 
       const result = await collect(request, { trustedCertificates: [reader.readerCaCertificate] })
 
-      expect(result.readerChecks.slice(2, 5)).toEqual([
-        `PASSED: ${signatureCheck}`,
-        `FAILED: ${x5tCheck}`,
-        `FAILED: ${chainCheck}`,
+      expect(result.issues).toEqual([
+        `invalid_value: docRequests.0.readerAuth.protectedHeaders.${RegisteredCwtHeaderClaimKey.X5T}`,
+        untrusted(0),
       ])
       expect(result.trusted).toEqual([undefined, reader.trustedChain])
       expect(result.trustedAll).toEqual([undefined, reader.trustedChain])
@@ -535,7 +495,7 @@ describe.each(entryPoints)('%s with readerAuthAll', (_, verify) => {
       deviceRequest.set('readerAuthAll', [readerAuthAll.encodedStructure])
     })
 
-    const docRequests = await verify(received, { trustedCertificates: [reader.readerCaCertificate] })
+    const { docRequests } = await verify(received, { trustedCertificates: [reader.readerCaCertificate] })
 
     expect(docRequests[0].trustedReaderAuthAllCertificateChain).toEqual(reader.trustedChain)
   })

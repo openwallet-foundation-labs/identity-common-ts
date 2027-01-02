@@ -72,10 +72,10 @@ export {
   type IssuerMatchSuccess,
   matchCredentialsToDeviceRequest,
   matchDeviceRequest,
-  reportDeviceRequestMatch,
   type UseCaseMatch,
   type UseCasesMatch,
   type UseCasesSource,
+  validateDeviceRequestMatch,
 } from './utils/matchDeviceRequest'
 export type { DocRequestReaderAuthVerificationResult } from './utils/readerAuth'
 export * from './verifier'

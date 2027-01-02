@@ -16,20 +16,12 @@ import {
   ProtectedHeaders,
   RegisteredCwtHeaderClaimKey,
   SignatureAlgorithm,
-  type VerificationAssessment,
 } from '../..'
 import { DEVICE_JWK_PUBLIC, ISSUER_PRIVATE_KEY_JWK } from '../config'
 import { mdocContext } from '../context'
 import { createIssuerSigned, issuerCertificate, mdlDocType, mdlNamespace } from '../iso-mdoc-dc-api/fixtures'
 
 x509.cryptoProvider.set(nodeCrypto.webcrypto as unknown as Crypto)
-
-const countryCheck =
-  "The 'issuing_country' if present must match the 'countryName' in the subject field within the DS certificate"
-const jurisdictionCheck =
-  "The 'issuing_jurisdiction' if present must match the 'stateOrProvinceName' in the subject field within the DS certificate"
-
-const x5tCheck = 'The x5t in the protected header, if present, must be SHA-256 and match the issuer certificate'
 
 const generateKeys = async () =>
   (await nodeCrypto.webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
@@ -79,7 +71,7 @@ async function createDocumentSignerCertificate(options: { iacaName: string; docu
   }
 }
 
-async function collectIssuerChecks(options: {
+async function collectIssuerIssues(options: {
   iacaName: string
   documentSignerName: string
   claims: Record<string, unknown>
@@ -99,21 +91,19 @@ async function collectIssuerChecks(options: {
     validityInfo: { signed, validFrom: signed, validUntil: new Date(Date.now() + 60 * 60 * 1000) },
   })
 
-  const checks: Array<VerificationAssessment> = []
-  await Holder.verifyIssuerSigned(
+  const { issues } = await Holder.safeVerifyIssuerSigned(
     {
       issuerSigned,
       trustedCertificates: [{ issuance: [iacaCertificate] }],
-      verificationCallback: (check) => checks.push(check),
     },
     mdocContext
   )
 
-  return checks
+  return issues
 }
 
 describe('issuer auth checks', () => {
-  test('disabling certificate chain validation verifies with the default callback', async () => {
+  test('disabling certificate chain validation verifies', async () => {
     await expect(
       Holder.verifyIssuerSigned(
         { issuerSigned: await createIssuerSigned(), disableCertificateChainValidation: true },
@@ -127,22 +117,39 @@ describe('issuer auth checks', () => {
     const { validFrom, validUntil } = issuerSigned.issuerAuth.mobileSecurityObject.validityInfo
     const now = new Date(validUntil.getTime() + 60 * 60 * 1000)
 
-    const checks: Array<VerificationAssessment> = []
-    await Holder.verifyIssuerSigned(
+    const { issues } = await Holder.safeVerifyIssuerSigned(
       {
         issuerSigned,
         disableCertificateChainValidation: true,
         now,
         skewSeconds: 30,
-        verificationCallback: (check) => checks.push(check),
       },
       mdocContext
     )
 
-    expect(checks.find((check) => check.check === 'The MSO must be valid at the time of verification')).toMatchObject({
-      status: 'FAILED',
-      reason: `The MSO must be valid at the time of verification (${now.toUTCString()}); its validity period is ${validFrom.toUTCString()} to ${validUntil.toUTCString()} (allowed clock skew 30s)`,
+    expect(issues.find((issue) => issue.code === 'expired')).toMatchObject({
+      path: ['issuerAuth', 'mobileSecurityObject', 'validityInfo', 'validUntil'],
+      context: { expiredAt: validUntil },
+      message: `The MSO must be valid at the time of verification (${now.toUTCString()}); its validity period is ${validFrom.toUTCString()} to ${validUntil.toUTCString()} (allowed clock skew 30s)`,
     })
+  })
+
+  test('a signature callback that throws fails the signature check', async () => {
+    const verify = async () => {
+      throw new Error('Unsupported key')
+    }
+    const { issues } = await Holder.safeVerifyIssuerSigned(
+      { issuerSigned: await createIssuerSigned(), disableCertificateChainValidation: true },
+      { ...mdocContext, cose: { ...mdocContext.cose, sign1: { ...mdocContext.cose.sign1, verify } } }
+    )
+
+    expect(issues).toMatchObject([
+      {
+        code: 'invalid_signature',
+        path: ['issuerAuth', 'signature'],
+        message: 'Unable to verify the issuer auth signature: Unsupported key',
+      },
+    ])
   })
 
   test('an MSO with a null status verifies as signed', async () => {
@@ -171,8 +178,8 @@ describe('issuer auth checks', () => {
   })
 
   describe('x5t (18013-5 second edition 12.3.4)', () => {
-    /** The x5t check of an issuer signed whose protected header carries `x5t`. */
-    async function x5tCheckFor(x5t?: (certificate: Uint8Array) => Promise<unknown>) {
+    /** The x5t issue of an issuer signed whose protected header carries `x5t`. */
+    async function x5tIssueFor(x5t?: (certificate: Uint8Array) => Promise<unknown>) {
       const { issuerAuth, issuerNamespaces } = await createIssuerSigned()
       const issuerSigned = IssuerSigned.create({
         issuerNamespaces,
@@ -193,31 +200,27 @@ describe('issuer auth checks', () => {
         ),
       })
 
-      const checks: Array<VerificationAssessment> = []
-      await Holder.verifyIssuerSigned(
+      const { issues } = await Holder.safeVerifyIssuerSigned(
         {
           issuerSigned,
           trustedCertificates: [{ issuance: [issuerCertificate] }],
-          verificationCallback: (check) => checks.push(check),
         },
         mdocContext
       )
 
-      return checks.find((check) => check.check === x5tCheck)
+      return issues.find(({ path }) => path.includes(RegisteredCwtHeaderClaimKey.X5T))
     }
 
     const sha256 = (bytes: Uint8Array) => mdocContext.crypto.digest({ digestAlgorithm: 'SHA-256', bytes })
 
     test('passes without an x5t, as the first edition has none', async () => {
-      expect(await x5tCheckFor()).toMatchObject({ status: 'PASSED' })
+      expect(await x5tIssueFor()).toBeUndefined()
     })
 
     test('passes with a SHA-256 x5t of the issuer certificate', async () => {
-      expect(await x5tCheckFor(async (certificate) => [HashAlgorithm.SHA256, await sha256(certificate)])).toMatchObject(
-        {
-          status: 'PASSED',
-        }
-      )
+      expect(
+        await x5tIssueFor(async (certificate) => [HashAlgorithm.SHA256, await sha256(certificate)])
+      ).toBeUndefined()
     })
 
     test('includeX5t adds a SHA-256 x5t of the issuer certificate that verifies', async () => {
@@ -239,69 +242,72 @@ describe('issuer auth checks', () => {
         await sha256(issuerCertificate),
       ])
 
-      const checks: Array<VerificationAssessment> = []
-      await Holder.verifyIssuerSigned(
+      const { issues } = await Holder.safeVerifyIssuerSigned(
         {
           issuerSigned: IssuerSigned.decode(issuerSigned.encode()),
           trustedCertificates: [{ issuance: [issuerCertificate] }],
-          verificationCallback: (check) => checks.push(check),
         },
         mdocContext
       )
-      expect(checks.find((check) => check.check === x5tCheck)?.status).toBe('PASSED')
+      expect(issues).toStrictEqual([])
     })
 
     test('fails with an x5t that is not SHA-256', async () => {
       // SHA-512 (-44)
-      expect(await x5tCheckFor(async (certificate) => [-44, await sha256(certificate)])).toMatchObject({
-        status: 'FAILED',
-        reason: "The x5t of the protected header uses hash algorithm '-44', only SHA-256 (-16) is supported",
+      expect(await x5tIssueFor(async (certificate) => [-44, await sha256(certificate)])).toMatchObject({
+        code: 'unsupported',
+        message: "The x5t of the protected header uses hash algorithm '-44', only SHA-256 (-16) is supported",
       })
     })
 
     test('fails with an x5t of another certificate', async () => {
-      expect(await x5tCheckFor(async () => [HashAlgorithm.SHA256, await sha256(new Uint8Array([1]))])).toMatchObject({
-        status: 'FAILED',
-        reason: 'The x5t of the protected header does not match the leaf of the x5chain',
+      expect(await x5tIssueFor(async () => [HashAlgorithm.SHA256, await sha256(new Uint8Array([1]))])).toMatchObject({
+        code: 'invalid_value',
+        message: 'The x5t of the protected header does not match the leaf of the x5chain',
       })
     })
 
     test('fails with a malformed x5t', async () => {
-      expect(await x5tCheckFor(async () => [HashAlgorithm.SHA256])).toMatchObject({
-        status: 'FAILED',
-        reason: 'The x5t of the protected header is not a valid COSE_CertHash',
+      expect(await x5tIssueFor(async () => [HashAlgorithm.SHA256])).toMatchObject({
+        code: 'invalid_type',
+        message: 'The x5t of the protected header is not a valid COSE_CertHash',
       })
     })
   })
 
   test('issuing_country is checked against the subject of the DS certificate, not its issuer', async () => {
-    const checks = await collectIssuerChecks({
+    const issues = await collectIssuerIssues({
       iacaName: 'CN=IACA, C=NL',
       documentSignerName: 'CN=DS, C=US',
       claims: { issuing_country: 'US' },
     })
 
-    expect(checks.filter((check) => check.status === 'FAILED')).toStrictEqual([])
-    expect(checks.find((check) => check.check === countryCheck)?.status).toBe('PASSED')
+    expect(issues).toStrictEqual([])
   })
 
   test('issuing_jurisdiction is not checked when the DS certificate has no stateOrProvinceName (7.2.1)', async () => {
-    const checks = await collectIssuerChecks({
+    const issues = await collectIssuerIssues({
       iacaName: 'CN=IACA, C=US',
       documentSignerName: 'CN=DS, C=US',
       claims: { issuing_country: 'US', issuing_jurisdiction: 'US-NY' },
     })
 
-    expect(checks.find((check) => check.check === jurisdictionCheck)?.status).toBe('PASSED')
+    expect(issues).toStrictEqual([])
   })
 
   test('issuing_jurisdiction must match the stateOrProvinceName of the DS certificate when present', async () => {
-    const checks = await collectIssuerChecks({
+    const issues = await collectIssuerIssues({
       iacaName: 'CN=IACA, C=US',
       documentSignerName: 'CN=DS, C=US, ST=US-CA',
       claims: { issuing_country: 'US', issuing_jurisdiction: 'US-NY' },
     })
 
-    expect(checks.find((check) => check.check === jurisdictionCheck)?.status).toBe('FAILED')
+    expect(issues).toMatchObject([
+      {
+        code: 'issuer_certificate_mismatch',
+        path: ['issuerNamespaces', mdlNamespace, 'issuing_jurisdiction'],
+        context: { expected: 'US-CA', actual: 'US-NY' },
+      },
+    ])
   })
 })

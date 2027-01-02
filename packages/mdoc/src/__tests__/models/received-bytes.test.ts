@@ -119,6 +119,8 @@ describe('received bytes are used as received (18013-5 8.1)', async () => {
         mdocContext
       )
     ).resolves.toEqual({
+      valid: true,
+      issues: [],
       docRequests: [expect.objectContaining({ trustedReaderCertificateChain: [readerCertificate] })],
     })
 

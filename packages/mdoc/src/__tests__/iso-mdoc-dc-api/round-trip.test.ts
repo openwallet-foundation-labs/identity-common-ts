@@ -22,7 +22,7 @@ import {
   RegisteredCwtHeaderClaimKey,
   SignatureAlgorithm,
   SignatureAlgorithmDoesNotMatchSigningKeyAlgorithmError,
-  type VerificationAssessment,
+  VerificationError,
 } from '../..'
 import { DEVICE_JWK_PRIVATE } from '../config'
 import { mdocContext } from '../context'
@@ -93,6 +93,32 @@ describe('IsoMdocDcApi round trip', () => {
     // Only the requested elements are disclosed.
     const claims = deviceResponse.documents?.[0].issuerSigned.getPrettyClaims(mdlNamespace)
     expect(claims).toStrictEqual({ family_name: 'Doe', given_name: 'John' })
+  })
+
+  test('a response of an untrusted issuer throws, unless it is verified with safeVerifyResponse', async () => {
+    const { request } = await createRequest()
+    const parsedRequest = await IsoMdocDcApi.parseRequest({ request, origin }, mdocContext)
+    const response = await IsoMdocDcApi.createResponse(
+      {
+        parsedRequest,
+        documents: [{ issuerSigned: await createIssuerSigned(), deviceKey, docRequestIndex: 0, algorithm }],
+      },
+      mdocContext
+    )
+    const options = {
+      response,
+      origin,
+      encryptionInfo: request.encryptionInfo,
+      recipientKey: recipientPrivateKey,
+      trustedCertificates: [],
+    }
+
+    await expect(IsoMdocDcApi.verifyResponse(options, mdocContext)).rejects.toThrow(VerificationError)
+    const { verificationResult } = await IsoMdocDcApi.safeVerifyResponse(options, mdocContext)
+    expect(verificationResult).toMatchObject({
+      valid: false,
+      issues: [{ code: 'untrusted_signer', path: ['documents', 0, 'issuerSigned', 'issuerAuth', 'certificateChain'] }],
+    })
   })
 
   test('encrypted response carries a raw 65-byte P-256 enc, not a COSE_Key', async () => {
@@ -374,17 +400,15 @@ describe('IsoMdocDcApi round trip', () => {
       mdocContext
     )
 
-    const requestChecks: Array<VerificationAssessment> = []
-    const parsedRequest = await IsoMdocDcApi.parseRequest(
+    const parsedRequest = await IsoMdocDcApi.safeParseRequest(
       {
         request,
         origin,
         trustedReaderCertificates: [readerCertificate],
-        verificationCallback: (assessment) => requestChecks.push(assessment),
       },
       mdocContext
     )
-    expect(requestChecks.filter((check) => check.status === 'FAILED')).toStrictEqual([])
+    expect(parsedRequest.issues).toStrictEqual([])
     expect(parsedRequest.deviceRequest.version).toBe('1.1')
 
     const match = Holder.matchDeviceRequest({ deviceRequest: parsedRequest.deviceRequest, credentials: [mdl] })
@@ -404,8 +428,7 @@ describe('IsoMdocDcApi round trip', () => {
     await expect(createResponse()).rejects.toThrow(MissingRequestedElementError)
     const response = await createResponse({ [mdlNamespace]: { age_in_years: 0 } })
 
-    const checks: Array<VerificationAssessment> = []
-    const { deviceResponse, verificationResult } = await IsoMdocDcApi.verifyResponse(
+    const { deviceResponse, verificationResult } = await IsoMdocDcApi.safeVerifyResponse(
       {
         response,
         origin,
@@ -413,12 +436,11 @@ describe('IsoMdocDcApi round trip', () => {
         recipientKey: recipientPrivateKey,
         deviceRequest: parsedRequest.deviceRequest,
         trustedCertificates,
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
 
-    expect(checks.filter((check) => check.status !== 'PASSED')).toStrictEqual([])
+    expect(verificationResult.issues).toStrictEqual([])
     expect(verificationResult.deviceRequestMatch).toMatchObject({
       success: true,
       useCases: [{ success: true, documentSets: [[0], [1]], matchingDocumentSets: [[0]] }],
@@ -458,20 +480,18 @@ describe('IsoMdocDcApi reader auth', () => {
       mdocContext
     )
 
-    const checks: Array<VerificationAssessment> = []
-    const parsedRequest = await IsoMdocDcApi.parseRequest(
+    const parsedRequest = await IsoMdocDcApi.safeParseRequest(
       {
         request,
         origin,
         trustedReaderCertificates: [readerCertificate],
-        verificationCallback: (assessment) => checks.push(assessment),
       },
       mdocContext
     )
 
     expect(parsedRequest.docRequests[0].hasReaderAuth).toBe(true)
     expect(parsedRequest.docRequests[0].readerCertificateChain).toHaveLength(1)
-    expect(checks.filter((check) => check.status === 'FAILED')).toStrictEqual([])
+    expect(parsedRequest.issues).toStrictEqual([])
   })
 
   test('a signed request fails verification at a different origin', async () => {
@@ -486,18 +506,20 @@ describe('IsoMdocDcApi reader auth', () => {
       mdocContext
     )
 
-    const checks: Array<VerificationAssessment> = []
-    await IsoMdocDcApi.parseRequest(
+    const { issues } = await IsoMdocDcApi.safeParseRequest(
       {
         request,
         origin: 'https://other.example.com',
-        verificationCallback: (assessment) => checks.push(assessment),
       },
       mdocContext
     )
 
-    const signatureCheck = checks.find((check) => check.check === 'Reader auth signature must be valid')
-    expect(signatureCheck?.status).toBe('FAILED')
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        code: 'invalid_signature',
+        path: ['docRequests', 0, 'readerAuth', 'signature'],
+      })
+    )
   })
 
   test('a signed request without trusted reader certificates fails, unless chain validation is disabled', async () => {
@@ -542,17 +564,15 @@ describe('IsoMdocDcApi reader auth', () => {
     )
     expect(deviceRequest.docRequests[0].readerAuth?.algorithm).toBe(SignatureAlgorithm.ESP256)
 
-    const checks: Array<VerificationAssessment> = []
-    await IsoMdocDcApi.parseRequest(
+    const { issues } = await IsoMdocDcApi.safeParseRequest(
       {
         request,
         origin,
         trustedReaderCertificates: [readerCertificate],
-        verificationCallback: (assessment) => checks.push(assessment),
       },
       mdocContext
     )
-    expect(checks.filter((check) => check.status === 'FAILED')).toStrictEqual([])
+    expect(issues).toStrictEqual([])
   })
 
   test('a reader key alg other than the supplied algorithm throws', async () => {
@@ -697,8 +717,6 @@ describe('IsoMdocDcApi input handling', () => {
   })
 
   describe('x5t (18013-5 second edition 12.5.4)', () => {
-    const x5tCheck = 'The x5t in the protected header, if present, must be SHA-256 and match the reader certificate'
-
     test('includeX5t adds a SHA-256 x5t of the reader certificate that verifies', async () => {
       const { readerKey, readerCertificate } = await createReaderCertificate()
       const { request, deviceRequest } = await IsoMdocDcApi.createRequest(
@@ -723,19 +741,16 @@ describe('IsoMdocDcApi input handling', () => {
         await mdocContext.crypto.digest({ digestAlgorithm: 'SHA-256', bytes: readerCertificate }),
       ])
 
-      const checks: Array<VerificationAssessment> = []
-      await IsoMdocDcApi.parseRequest(
+      const { issues } = await IsoMdocDcApi.safeParseRequest(
         {
           request,
           origin,
           trustedReaderCertificates: [readerCertificate],
-          verificationCallback: (check) => checks.push(check),
         },
         mdocContext
       )
 
-      expect(checks.filter((check) => check.status === 'FAILED')).toStrictEqual([])
-      expect(checks.find((check) => check.check === x5tCheck)?.status).toBe('PASSED')
+      expect(issues).toStrictEqual([])
     })
 
     test('without includeX5t the protected header has only alg', async () => {
@@ -778,25 +793,24 @@ describe('IsoMdocDcApi input handling', () => {
         (x5t as [number, Uint8Array])[1],
       ])
 
-      const checks: Array<VerificationAssessment> = []
-      await IsoMdocDcApi.parseRequest(
+      const { issues } = await IsoMdocDcApi.safeParseRequest(
         {
           request: { ...request, deviceRequest: base64url.encode(deviceRequest.encode()) },
           origin,
           trustedReaderCertificates: [readerCertificate],
-          verificationCallback: (check) => checks.push(check),
         },
         mdocContext
       )
 
-      expect(checks.find((check) => check.check === x5tCheck)).toMatchObject({
-        status: 'FAILED',
-        reason: "The x5t of the protected header uses hash algorithm '-44', only SHA-256 (-16) is supported",
+      expect(issues.find(({ path }) => path.includes('protectedHeaders'))).toMatchObject({
+        code: 'unsupported',
+        path: ['docRequests', 0, 'readerAuth', 'protectedHeaders', RegisteredCwtHeaderClaimKey.X5T],
+        message: "The x5t of the protected header uses hash algorithm '-44', only SHA-256 (-16) is supported",
       })
     })
   })
 
-  test('reader auth without a certificate FAILS through the verification callback', async () => {
+  test('reader auth without a certificate fails the signature check', async () => {
     const { readerKey, readerCertificate } = await createReaderCertificate()
     const { request, deviceRequest } = await IsoMdocDcApi.createRequest(
       {
@@ -811,19 +825,17 @@ describe('IsoMdocDcApi input handling', () => {
     docRequest.readerAuth?.unprotectedHeaders.headers?.delete(RegisteredCwtHeaderClaimKey.X5Chain)
     const withoutCertificate = base64url.encode(deviceRequest.encode())
 
-    const checks: Array<VerificationAssessment> = []
-    await IsoMdocDcApi.parseRequest(
+    const { issues } = await IsoMdocDcApi.safeParseRequest(
       {
         request: { ...request, deviceRequest: withoutCertificate },
         origin,
         disableReaderCertificateChainValidation: true,
-        verificationCallback: (check) => checks.push(check),
       },
       mdocContext
     )
 
-    const signatureCheck = checks.find((check) => check.check === 'Reader auth signature must be valid')
-    expect(signatureCheck?.status).toBe('FAILED')
-    expect(signatureCheck?.reason).toContain('Unable to verify the reader auth signature')
+    expect(issues.find((issue) => issue.code === 'invalid_signature')?.message).toContain(
+      'Unable to verify the reader auth signature'
+    )
   })
 })

@@ -1,17 +1,17 @@
 import { CborStructure, type CoseKey, MacAlgorithm, TypedMap, typedMap } from '@owf/cose'
+import { errorMessageValue } from '@owf/identity-common'
 import { z } from 'zod'
 import type { MdocContext } from '../../context'
 import {
-  collectDeviceSignedElements,
   describeUnauthorizedDeviceSignedElements,
   findUnauthorizedDeviceSignedElements,
 } from '../../utils/keyAuthorizations'
 import {
-  defaultVerificationCallback,
-  onCategoryCheck,
-  type VerificationAssessment,
-  type VerificationCallback,
-} from '../check-callback'
+  assertVerified,
+  errorReason,
+  MdocVerificationIssues,
+  type MdocVerificationResult,
+} from '../verification-result'
 import { DeviceAuthentication } from './device-authentication'
 import { DeviceMac, type DeviceMacEncodedStructure } from './device-mac'
 import { DeviceSignature, type DeviceSignatureEncodedStructure } from './device-signature'
@@ -32,6 +32,12 @@ const zDeviceAuthDecoded = zDeviceAuth.out.refine(
 
 export type DeviceAuthDecodedStructure = z.output<typeof zDeviceAuth>
 export type DeviceAuthEncodedStructure = z.input<typeof zDeviceAuth>
+
+export type DeviceAuthVerifyOptions = {
+  document: Document
+  ephemeralReaderKey?: CoseKey
+  sessionTranscript: SessionTranscript | Uint8Array
+}
 
 export type DeviceAuthOptions = {
   deviceSignature?: DeviceSignature
@@ -78,34 +84,42 @@ export class DeviceAuth extends CborStructure<DeviceAuthEncodedStructure, Device
     return this.structure.get('deviceMac')
   }
 
+  /**
+   * Verify the device signature or device MAC, and that the device key is authorized for the elements it signs. The
+   * paths of the issues are relative to the `document`.
+   *
+   * @throws VerificationError with the issues when a check fails
+   */
   public async verify(
-    options: {
-      document: Document
-      verificationCallback?: VerificationCallback
-      ephemeralReaderKey?: CoseKey
-      sessionTranscript: SessionTranscript | Uint8Array
-    },
+    options: DeviceAuthVerifyOptions,
     ctx: Pick<MdocContext, 'crypto' | 'cose'>
-  ) {
-    const verificationCallback = options.verificationCallback ?? defaultVerificationCallback
+  ): Promise<MdocVerificationResult> {
+    return assertVerified(await this.safeVerify(options, ctx))
+  }
 
-    const onCheck = onCategoryCheck(verificationCallback, 'DEVICE_AUTH')
+  /** {@link DeviceAuth.verify}, but returns a failed check as an issue of a result that is not `valid` */
+  public async safeVerify(
+    options: DeviceAuthVerifyOptions,
+    ctx: Pick<MdocContext, 'crypto' | 'cose'>
+  ): Promise<MdocVerificationResult> {
+    const issues = new MdocVerificationIssues()
+    const path = ['deviceSigned', 'deviceAuth']
 
     const { deviceKey } = options.document.issuerSigned.issuerAuth.mobileSecurityObject.deviceKeyInfo
 
-    this.verifyKeyAuthorizations(options.document, onCheck)
+    this.verifyKeyAuthorizations(options.document, issues)
 
     const deviceMac = this.structure.get('deviceMac')
     const deviceSignature = this.structure.get('deviceSignature')
 
     // The schema already enforces this, but a signature must never be accepted while a MAC is also present
-    const hasExactlyOneAuthentication = (deviceSignature === undefined) !== (deviceMac === undefined)
-    onCheck({
-      status: hasExactlyOneAuthentication ? 'PASSED' : 'FAILED',
-      check: 'Device Auth must contain either a deviceSignature or deviceMac element, but not both',
-    })
-    if (!hasExactlyOneAuthentication) {
-      return
+    if ((deviceSignature === undefined) === (deviceMac === undefined)) {
+      issues.add({
+        code: 'invalid_value',
+        path,
+        message: 'Device Auth must contain either a deviceSignature or deviceMac element, but not both',
+      })
+      return issues.result()
     }
 
     const deviceAuthenticationBytes = DeviceAuthentication.create({
@@ -115,45 +129,44 @@ export class DeviceAuth extends CborStructure<DeviceAuthEncodedStructure, Device
     }).encode({ asDataItem: true })
 
     if (deviceSignature) {
+      let message = 'The device signature is invalid'
+      let isValid = false
       try {
-        const verificationResult = await deviceSignature.verifySignature(
+        isValid = await deviceSignature.verifySignature(
           { key: deviceKey, detachedPayload: deviceAuthenticationBytes },
           ctx.cose.sign1
         )
-
-        onCheck({
-          status: verificationResult ? 'PASSED' : 'FAILED',
-          check: 'Device signature must be valid',
-        })
-      } catch (err) {
-        onCheck({
-          status: 'FAILED',
-          check: 'Device signature must be valid',
-          reason: `Unable to verify deviceAuth signature (ECDSA/EdDSA): ${err instanceof Error ? err.message : 'Unknown error'}`,
-        })
+      } catch (error) {
+        message = `Unable to verify deviceAuth signature (ECDSA/EdDSA): ${errorReason(error)}`
       }
-      return
+      if (!isValid) issues.add({ code: 'invalid_signature', path: [...path, 'deviceSignature'], message })
     }
+
     if (deviceMac) {
       if (deviceMac.algorithm !== MacAlgorithm.HS256) {
-        onCheck({
-          status: 'FAILED',
-          check: 'Device MAC must use alg 5 (HMAC 256/256)',
+        issues.add({
+          code: 'unsupported',
+          path: [...path, 'deviceMac'],
+          message: 'Device MAC must use alg 5 (HMAC 256/256)',
+          context: { supported: [MacAlgorithm.HS256] },
         })
-        return
+        return issues.result()
       }
-
-      onCheck({
-        status: options.ephemeralReaderKey ? 'PASSED' : 'FAILED',
-        check: 'Ephemeral reader key must be present when using MAC authentication',
-      })
 
       if (!options.ephemeralReaderKey) {
-        return
+        issues.add({
+          code: 'invalid_argument',
+          path: [...path, 'deviceMac'],
+          message: 'Ephemeral reader key must be present when using MAC authentication',
+          context: { argument: 'ephemeralReaderKey' },
+        })
+        return issues.result()
       }
 
+      let message = 'The device MAC is invalid'
+      let isValid = false
       try {
-        const isValid = await deviceMac.verify(
+        isValid = await deviceMac.verify(
           {
             key: options.ephemeralReaderKey,
             peerPublicKey: deviceKey,
@@ -162,19 +175,13 @@ export class DeviceAuth extends CborStructure<DeviceAuthEncodedStructure, Device
           },
           ctx
         )
-
-        onCheck({
-          status: isValid ? 'PASSED' : 'FAILED',
-          check: 'Device MAC must be valid',
-        })
-      } catch (err) {
-        onCheck({
-          status: 'FAILED',
-          check: 'Device MAC must be valid',
-          reason: `Unable to verify deviceAuth MAC: ${err instanceof Error ? err.message : 'Unknown error'}`,
-        })
+      } catch (error) {
+        message = `Unable to verify deviceAuth MAC: ${errorReason(error)}`
       }
+      if (!isValid) issues.add({ code: 'invalid_signature', path: [...path, 'deviceMac'], message })
     }
+
+    return issues.result()
   }
 
   /**
@@ -182,24 +189,19 @@ export class DeviceAuth extends CborStructure<DeviceAuthEncodedStructure, Device
    * {@link findUnauthorizedDeviceSignedElements} states in full. `DeviceResponse` enforces the
    * mdoc half of the same rule when it creates a response.
    */
-  private verifyKeyAuthorizations(
-    document: Document,
-    onCheck: (item: Omit<VerificationAssessment, 'category'>) => void
-  ) {
-    const { deviceNamespaces } = document.deviceSigned
-
-    // The check only applies when the mdoc actually authenticated device-signed elements.
-    if (collectDeviceSignedElements(deviceNamespaces).length === 0) return
-
+  private verifyKeyAuthorizations(document: Document, issues: MdocVerificationIssues) {
     const unauthorized = findUnauthorizedDeviceSignedElements({
-      deviceNamespaces,
+      deviceNamespaces: document.deviceSigned.deviceNamespaces,
       keyAuthorizations: document.issuerSigned.issuerAuth.mobileSecurityObject.deviceKeyInfo.keyAuthorizations,
     })
 
-    onCheck({
-      status: unauthorized.length === 0 ? 'PASSED' : 'FAILED',
-      check: 'Device signed elements must be authorized by the key authorizations in the mobile security object',
-      reason: unauthorized.length ? describeUnauthorizedDeviceSignedElements(unauthorized) : undefined,
+    if (unauthorized.length === 0) return
+
+    issues.add({
+      code: 'device_key_not_authorized',
+      path: ['deviceSigned', 'deviceNamespaces'],
+      message: errorMessageValue(describeUnauthorizedDeviceSignedElements(unauthorized), 1000),
+      context: { elements: unauthorized },
     })
   }
 

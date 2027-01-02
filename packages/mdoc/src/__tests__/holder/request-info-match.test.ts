@@ -1,6 +1,6 @@
 import 'reflect-metadata'
 import nodeCrypto from 'node:crypto'
-import { hex } from '@owf/identity-common'
+import { hex, validationErrors } from '@owf/identity-common'
 import * as x509 from '@peculiar/x509'
 import { assert, describe, expect, test } from 'vitest'
 import { z } from 'zod'
@@ -22,12 +22,11 @@ import {
   ItemsRequest,
   MissingRequestedElementError,
   RegisteredCwtHeaderClaimKey,
-  reportDeviceRequestMatch,
   SessionTranscript,
   SignatureAlgorithm,
   UnsatisfiedDeviceRequestError,
-  type VerificationAssessment,
   Verifier,
+  validateDeviceRequestMatch,
 } from '../..'
 import { Handover } from '../../mdoc/models/handover'
 import { DEVICE_JWK_PRIVATE, DEVICE_JWK_PUBLIC, ISSUER_CERTIFICATE } from '../config'
@@ -360,21 +359,19 @@ describe('alternative data elements', () => {
       mdocContext
     )
 
-    const checks: Array<VerificationAssessment> = []
-    const result = await Verifier.verifyDeviceResponse(
+    const result = await Verifier.safeVerifyDeviceResponse(
       {
         deviceRequest,
         deviceResponse,
         sessionTranscript,
         trustedCertificates: [{ issuance: [issuerCertificate] }],
         status: { disableValidation: true },
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
 
     expect(result.deviceRequestMatch?.success).toBe(true)
-    expect(checks.filter((check) => check.status !== 'PASSED')).toStrictEqual([])
+    expect(result.issues).toStrictEqual([])
   })
 
   describe('at most two age_over_NN elements are disclosed in a namespace (18013-5 7.2.5)', () => {
@@ -480,21 +477,19 @@ describe('alternative data elements', () => {
     const disclosed = deviceResponse.documents?.[0].issuerSigned.getIssuerNamespace(mdlNamespace)
     expect(disclosed?.map((item) => item.elementIdentifier)).toStrictEqual(['family_name', 'age_over_18'])
 
-    const checks: Array<VerificationAssessment> = []
-    const result = await Verifier.verifyDeviceResponse(
+    const result = await Verifier.safeVerifyDeviceResponse(
       {
         deviceRequest,
         deviceResponse,
         sessionTranscript,
         trustedCertificates: [{ issuance: [issuerCertificate] }],
         status: { disableValidation: true },
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
 
     expect(result.deviceRequestMatch?.success).toBe(true)
-    expect(checks.filter((check) => check.status !== 'PASSED')).toStrictEqual([])
+    expect(result.issues).toStrictEqual([])
   })
 })
 
@@ -564,22 +559,20 @@ describe('issuer identifiers', () => {
       mdocContext
     )
 
-    const checks: Array<VerificationAssessment> = []
-    await Verifier.verifyDeviceResponse(
+    const { issues } = await Verifier.safeVerifyDeviceResponse(
       {
         deviceRequest,
         deviceResponse,
         sessionTranscript,
         trustedCertificates: [{ issuance: [issuerCertificate] }],
         status: { disableValidation: true },
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
 
-    const failed = checks.filter((check) => check.status === 'FAILED')
-    expect(failed).toHaveLength(1)
-    expect(failed[0].reason).toContain('issuer identifier')
+    expect(issues).toMatchObject([
+      { code: 'unsatisfied_device_request', message: expect.stringContaining('issuer identifier') },
+    ])
   })
 })
 
@@ -655,9 +648,8 @@ describe('unique document set', () => {
     const match = Verifier.matchDeviceRequest({ deviceRequest, deviceResponse })
     expect(match.success).toBe(true)
     // Document 1 answers the optional use case with given_name left out, which is no reason to warn.
-    const checks: Array<VerificationAssessment> = []
-    reportDeviceRequestMatch(match, (check) => checks.push(check))
-    expect(checks.filter((check) => check.status !== 'PASSED')).toStrictEqual([])
+    const { issues } = validateDeviceRequestMatch(match)
+    expect(issues).toStrictEqual([])
   })
 
   test('a verifier counts a document that also satisfies another doc request for that one', async () => {
@@ -762,15 +754,13 @@ describe('use cases', () => {
       mdocContext
     )
 
-    const checks: Array<VerificationAssessment> = []
-    const result = await Verifier.verifyDeviceResponse(
+    const result = await Verifier.safeVerifyDeviceResponse(
       {
         deviceRequest,
         deviceResponse,
         sessionTranscript,
         trustedCertificates: [{ issuance: [issuerCertificate] }],
         status: { disableValidation: true },
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
@@ -779,8 +769,7 @@ describe('use cases', () => {
       success: true,
       useCases: [{ success: true, documentSets: [[0], [1]], matchingDocumentSets: [[0]] }],
     })
-    expect(checks.filter((check) => check.status !== 'PASSED')).toStrictEqual([])
-    expect(checks.map((check) => check.check)).toContain('Device response must satisfy mandatory use case 0')
+    expect(result.issues).toStrictEqual([])
   })
 
   const mandatoryPhotoIdOptionalMdl = () =>
@@ -1010,19 +999,17 @@ describe('issuer identifiers against a certificate chain', () => {
       },
       mdocContext
     )
-    const checks: Array<VerificationAssessment> = []
-    const result = await Verifier.verifyDeviceResponse(
+    const result = await Verifier.safeVerifyDeviceResponse(
       {
         deviceRequest,
         deviceResponse,
         sessionTranscript,
         trustedCertificates: [{ issuance: [trusted] }],
         status: { disableValidation: true },
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
-    return { deviceResponse, match: result.deviceRequestMatch, failed: checks.filter((c) => c.status === 'FAILED') }
+    return { deviceResponse, match: result.deviceRequestMatch, failed: validationErrors(result) }
   }
 
   test('an mdoc matches the IACA it was issued under, through the authority key identifier of its document signer certificate', async () => {
@@ -1091,7 +1078,7 @@ describe('issuer identifiers against a certificate chain', () => {
     const { deviceResponse, match, failed } = await verify(deviceRequest, issuerSigned, issuer.iaca)
 
     expect(match?.success).toBe(false)
-    expect(failed.map((check) => check.reason).join(' ')).toContain('validated certificate chain')
+    expect(failed.map((issue) => issue.message).join(' ')).toContain('validated certificate chain')
     // Without validated chains, the verifier does not fall back to the x5chain.
     const unvalidated = Verifier.matchDeviceRequest({ deviceRequest, deviceResponse })
     expect(unvalidated.success).toBe(false)
@@ -1393,17 +1380,14 @@ describe('response checks', () => {
       mdocContext
     )
 
-    const checks: Array<VerificationAssessment> = []
-    reportDeviceRequestMatch(Verifier.matchDeviceRequest({ deviceRequest, deviceResponse }), (check) =>
-      checks.push(check)
-    )
-    const reason = (check: string) => checks.find((c) => c.check === check)?.reason
+    const { issues } = validateDeviceRequestMatch(Verifier.matchDeviceRequest({ deviceRequest, deviceResponse }))
 
-    expect(reason('Device response must satisfy mandatory use case 0')).toMatch(/Doc request 1: /)
-    expect(reason('Device response must satisfy mandatory use case 0')).not.toMatch(/Doc request 0: /)
-    expect(reason('Device response must satisfy at least one use case')).toMatch(
-      /^No use case is satisfied\. Doc request 0: .*Doc request 1: /
-    )
+    const [mandatory, atLeastOne] = issues
+    expect(issues).toHaveLength(2)
+    expect(mandatory).toMatchObject({ code: 'unsatisfied_device_request', context: { useCaseIndex: 0 } })
+    expect(mandatory.message).toMatch(/Doc request 1: /)
+    expect(mandatory.message).not.toMatch(/Doc request 0: /)
+    expect(atLeastOne.message).toMatch(/^No use case is satisfied\. Doc request 0: .*Doc request 1: /)
   })
 })
 
@@ -1428,30 +1412,28 @@ describe('attribution', () => {
       mdocContext
     )
   const verify = async (deviceRequest: DeviceRequest, deviceResponse: DeviceResponse) => {
-    const checks: Array<VerificationAssessment> = []
-    const result = await Verifier.verifyDeviceResponse(
+    const result = await Verifier.safeVerifyDeviceResponse(
       {
         deviceRequest,
         deviceResponse,
         sessionTranscript,
         trustedCertificates: [{ issuance: [issuerCertificate] }],
         status: { disableValidation: true },
-        onCheck: (check) => checks.push(check),
       },
       mdocContext
     )
-    return { match: result.deviceRequestMatch, checks: checks.filter((check) => check.status !== 'PASSED') }
+    return { match: result.deviceRequestMatch, issues: result.issues }
   }
 
   test('two doc requests that require a unique document set take one document each', async () => {
     const unique = { ...familyName, requestInfo: DocRequestInfo.create({ uniqueDocSetRequired: true }) }
     const deviceRequest = createDeviceRequest({ docRequests: [unique, unique] })
 
-    const { match, checks } = await verify(
+    const { match, issues } = await verify(
       deviceRequest,
       await respond(deviceRequest, [{ docRequestIndex: 0 }, { docRequestIndex: 1 }])
     )
-    expect(checks).toStrictEqual([])
+    expect(issues).toStrictEqual([])
     expect(match?.attribution.documents).toStrictEqual([
       { documentIndex: 0, docRequestIndexes: [0] },
       { documentIndex: 1, docRequestIndexes: [1] },
@@ -1475,7 +1457,7 @@ describe('attribution', () => {
       useCases: [{ mandatory: true, documentSets: [[0], [1]] }],
     })
 
-    const { match, checks } = await verify(
+    const { match, issues } = await verify(
       deviceRequest,
       await respond(deviceRequest, [{ docRequestIndex: 0 }, { docRequestIndex: 1, docType: photoIdDocType }])
     )
@@ -1488,12 +1470,13 @@ describe('attribution', () => {
         { documentIndex: 1, docRequestIndexes: [1] },
       ],
     })
-    expect(checks).toStrictEqual([
+    expect(issues).toStrictEqual([
       {
-        status: 'WARNING',
-        check: 'Device response must only contain documents of one document set per use case',
-        category: 'DOCUMENT_FORMAT',
-        reason:
+        severity: 'warning',
+        code: 'unattributed_documents',
+        path: ['documents'],
+        context: { documentIndexes: [1] },
+        message:
           'Document 1 answers no doc request of the document sets the use cases are answered with (use case 0 with doc requests 0)',
       },
     ])
@@ -1505,12 +1488,12 @@ describe('attribution', () => {
       useCases: [{ mandatory: true, documentSets: [[0], [0, 1]] }],
     })
 
-    const { match, checks } = await verify(
+    const { match, issues } = await verify(
       deviceRequest,
       await respond(deviceRequest, [{ docRequestIndex: 0 }, { docRequestIndex: 1, docType: photoIdDocType }])
     )
 
-    expect(checks).toStrictEqual([])
+    expect(issues).toStrictEqual([])
     expect(match?.attribution.useCases).toStrictEqual([{ useCaseIndex: 0, documentSet: [0, 1] }])
   })
 })
@@ -1572,15 +1555,14 @@ describe('attribution, order and satisfaction', () => {
     )
 
     const match = Verifier.matchDeviceRequest({ deviceRequest, deviceResponse })
-    const checks: Array<VerificationAssessment> = []
-    reportDeviceRequestMatch(match, (check) => checks.push(check))
+    const { issues } = validateDeviceRequestMatch(match)
 
     expect(match.success).toBe(true)
     expect(match.attribution.documents).toStrictEqual([
       { documentIndex: 0, docRequestIndexes: [1] },
       { documentIndex: 1, docRequestIndexes: [0] },
     ])
-    expect(checks.filter((check) => check.status !== 'PASSED')).toStrictEqual([])
+    expect(issues).toStrictEqual([])
   })
 })
 
@@ -1605,11 +1587,8 @@ describe('doc requests answered together', () => {
       },
       mdocContext
     )
-  const report = (match: DeviceRequestMatchResult) => {
-    const checks: Array<VerificationAssessment> = []
-    reportDeviceRequestMatch(match, (check) => checks.push(check))
-    return checks.filter((check) => check.status === 'FAILED').map(({ check, reason }) => ({ check, reason }))
-  }
+  const report = (match: DeviceRequestMatchResult) =>
+    validationErrors(validateDeviceRequestMatch(match)).map(({ message }) => message)
 
   test('two doc requests that take one document each are not both satisfied by the one document that satisfies them', async () => {
     const deviceRequest = createDeviceRequest({ docRequests: [familyName, familyName] })
@@ -1619,11 +1598,7 @@ describe('doc requests answered together', () => {
     expect(match.success).toBe(false)
     expect(match.docRequests.map((docRequest) => docRequest.success)).toStrictEqual([true, true])
     expect(report(match)).toStrictEqual([
-      {
-        check: 'Device response must answer the doc requests it satisfies together',
-        reason:
-          'Its doc requests are each satisfied, but not together: those with uniqueDocSetRequired cannot each have a document that satisfies them',
-      },
+      'Its doc requests are each satisfied, but not together: those with uniqueDocSetRequired cannot each have a document that satisfies them',
     ])
   })
 
@@ -1644,8 +1619,8 @@ describe('doc requests answered together', () => {
       reason:
         'Every use case it requires can be answered, but not together: the doc requests with uniqueDocSetRequired among them cannot each have a document that satisfies them',
     })
-    expect(report(match).map(({ check }) => check)).toStrictEqual([
-      'Device response must answer the doc requests it satisfies together',
+    expect(report(match)).toStrictEqual([
+      'Every use case it requires can be answered, but not together: the doc requests with uniqueDocSetRequired among them cannot each have a document that satisfies them',
     ])
 
     // One of them on its own is answered.
@@ -1710,11 +1685,10 @@ describe('doc requests answered together', () => {
         )
 
         const match = Verifier.matchDeviceRequest({ deviceRequest, deviceResponse })
-        const checks: Array<VerificationAssessment> = []
-        reportDeviceRequestMatch(match, (check) => checks.push(check))
+        const { issues } = validateDeviceRequestMatch(match)
 
         expect(match.success).toBe(true)
-        expect(checks.filter((check) => check.status !== 'PASSED')).toStrictEqual([])
+        expect(issues).toStrictEqual([])
       }
     }
   })
@@ -1749,13 +1723,12 @@ describe('doc requests answered together', () => {
     )
 
     const match = Verifier.matchDeviceRequest({ deviceRequest, deviceResponse })
-    const checks: Array<VerificationAssessment> = []
-    reportDeviceRequestMatch(match, (check) => checks.push(check))
+    const { issues } = validateDeviceRequestMatch(match)
 
     // The optional use case can be answered on its own, but not with the mandatory one.
     expect(match).toMatchObject({ success: true, useCases: [{ success: true }, { success: true }] })
     expect(match.attribution.useCases).toStrictEqual([{ useCaseIndex: 0, documentSet: [0] }])
-    expect(checks.filter((check) => check.status !== 'PASSED')).toStrictEqual([])
+    expect(issues).toStrictEqual([])
   })
 })
 

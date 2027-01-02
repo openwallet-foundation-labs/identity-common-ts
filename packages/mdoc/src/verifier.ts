@@ -1,35 +1,36 @@
-import type { CoseKey } from '@owf/cose'
 import type { MdocContext } from './context.js'
-import type { VerificationCallback } from './mdoc/check-callback.js'
 import {
   DeviceRequest,
   DeviceResponse,
   type DeviceResponseVerificationResult,
-  type SessionTranscript,
-  type StatusVerificationOptions,
+  type DeviceResponseVerifyOptions,
 } from './mdoc/index.js'
+import { assertVerified } from './mdoc/verification-result.js'
 import {
   type DeviceRequestMatchOptions,
   type DeviceRequestMatchResult,
   matchDeviceRequest,
 } from './utils/matchDeviceRequest.js'
 
+export type VerifyDeviceResponseOptions = DeviceResponseVerifyOptions & { deviceResponse: Uint8Array | DeviceResponse }
+
 // biome-ignore lint/complexity/noStaticOnlyClass: part of the public API
 export class Verifier {
+  /**
+   * Verify a device response, and match it with the `deviceRequest` when it is given.
+   *
+   * @throws VerificationError with the issues when a check fails
+   */
   public static async verifyDeviceResponse(
-    options: {
-      deviceRequest?: DeviceRequest
-      deviceRequestMatchOptions?: DeviceRequestMatchOptions
-      deviceResponse: Uint8Array | DeviceResponse
-      sessionTranscript: SessionTranscript | Uint8Array
-      ephemeralReaderKey?: CoseKey
-      disableCertificateChainValidation?: boolean
-      trustedCertificates: Array<{ issuance: Uint8Array[]; status?: Uint8Array[] }>
-      now?: Date
-      onCheck?: VerificationCallback
-      skewSeconds?: number
-      status?: StatusVerificationOptions
-    },
+    options: VerifyDeviceResponseOptions,
+    ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto' | 'fetch' | 'fetchLimits'>
+  ): Promise<DeviceResponseVerificationResult> {
+    return assertVerified(await Verifier.safeVerifyDeviceResponse(options, ctx))
+  }
+
+  /** {@link Verifier.verifyDeviceResponse}, but returns a failed check as an issue of a result that is not `valid` */
+  public static async safeVerifyDeviceResponse(
+    options: VerifyDeviceResponseOptions,
     ctx: Pick<MdocContext, 'cose' | 'x509' | 'crypto' | 'fetch' | 'fetchLimits'>
   ): Promise<DeviceResponseVerificationResult> {
     const deviceResponse =
@@ -37,7 +38,7 @@ export class Verifier {
         ? options.deviceResponse
         : DeviceResponse.decode(options.deviceResponse)
 
-    return deviceResponse.verify(options, ctx)
+    return deviceResponse.safeVerify(options, ctx)
   }
 
   /**
@@ -45,8 +46,8 @@ export class Verifier {
    * {@link matchDeviceRequest} for what is matched.
    *
    * `Verifier.verifyDeviceResponse` runs the same match as part of verification when a
-   * `deviceRequest` is passed, reporting it through `onCheck` and returning it as
-   * `deviceRequestMatch`.
+   * `deviceRequest` is passed, with the issues of
+   * `validateDeviceRequestMatch`, and returns it as `deviceRequestMatch`.
    */
   public static matchDeviceRequest(options: {
     deviceRequest: Uint8Array | DeviceRequest
