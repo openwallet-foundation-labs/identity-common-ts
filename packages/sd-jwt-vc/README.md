@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/@sd-jwt/sd-jwt-vc)](https://npmjs.com/package/@sd-jwt/sd-jwt-vc)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE)
 
-Implementation of [SD-JWT-based Verifiable Credentials (SD-JWT VC) — draft-ietf-oauth-sd-jwt-vc-15](https://www.ietf.org/archive/id/draft-ietf-oauth-sd-jwt-vc-15.html), built on top of [`@sd-jwt/core`](../sd-jwt-core) ([RFC 9901](https://www.rfc-editor.org/rfc/rfc9901.html)).
+Implementation of [SD-JWT-based Verifiable Credentials (SD-JWT VC) — draft-ietf-oauth-sd-jwt-vc](https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/), built on top of [`@sd-jwt/core`](../sd-jwt-core) ([RFC 9901](https://www.rfc-editor.org/rfc/rfc9901.html)).
 
 ## Installation
 
@@ -162,6 +162,7 @@ See the [SD-JWT examples overview](../../examples/sd-jwt/README.md) for the full
 ## Dependencies
 
 - [@sd-jwt/core](https://www.npmjs.com/package/@sd-jwt/core)
+- [@owf/identity-common](https://www.npmjs.com/package/@owf/identity-common)
 - [@owf/jose](https://www.npmjs.com/package/@owf/jose)
 - [@owf/token-status-list](https://www.npmjs.com/package/@owf/token-status-list)
 - [zod](https://www.npmjs.com/package/zod)
@@ -170,7 +171,7 @@ See the [SD-JWT examples overview](../../examples/sd-jwt/README.md) for the full
 
 This library is **platform agnostic** and works in:
 
-- ✅ Node.js (>=20)
+- ✅ Node.js (>=22)
 - ✅ Browsers (modern browsers with ES2020 support)
 - ✅ React Native
 

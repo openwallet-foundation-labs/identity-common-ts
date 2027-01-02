@@ -1,5 +1,8 @@
 # @owf/eudi-lote
 
+[![npm version](https://img.shields.io/npm/v/@owf/eudi-lote)](https://npmjs.com/package/@owf/eudi-lote)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE)
+
 SDK for creating, signing, and managing Lists of Trusted Entities (LoTE) per **ETSI TS 119 602**.
 
 ## Overview
@@ -46,9 +49,14 @@ This SDK implements the ETSI TS 119 602 standard for LoTE documents, enabling:
 ## Installation
 
 ```bash
+# Using npm
 npm install @owf/eudi-lote
-# or
+
+# Using pnpm
 pnpm add @owf/eudi-lote
+
+# Using yarn
+yarn add @owf/eudi-lote
 ```
 
 ## Usage
@@ -194,7 +202,7 @@ import { signLote } from '@owf/eudi-lote';
 import { ES256 } from '@owf/crypto';
 
 // With a local key
-const signer = await ES256.getSigner(privateKeyPem);
+const signer = await ES256.getSigner(privateJwk); // a private JWK
 const signed = await signLote({
   lote,
   keyId: 'lote-signer-2025',
@@ -207,20 +215,28 @@ console.log(signed.jws); // The signed JWS
 ### Using a KMS/HSM Signer
 
 ```typescript
+import { base64url, stringToBytes } from '@owf/identity-common';
+import { signLote } from '@owf/eudi-lote';
+
 const signed = await signLote({
   lote,
   keyId: 'lote-signer-2025',
   signer: async (data) => {
-    return await myKmsService.sign('ES256', data);
+    const signature = await myKmsService.sign('ES256', stringToBytes(data));
+    return base64url.encode(signature);
   },
 });
 ```
+
+The signer gets the JWS signing input as a string, and returns the signature base64url encoded. An ECDSA signature is
+`r || s` (RFC 7518 section 3.4), so convert it when your service returns DER. See
+[External Key Management](#external-key-management) for examples.
 
 ### Validating a LoTE Document
 
 `validateLote`, `validateLoteProfile` and `getNotifiedTrustedEntities` check the content of a LoTE, not its
 signature, and this package does not verify one. Verify the JWS of a list you received, for example with
-`verifyCompact` of [`@owf/eudi-jades`](../eudi-jades) and a certificate of the scheme operator that you trust, before
+`verifyJades` of [`@owf/eudi-jades`](../eudi-jades) and a certificate of the scheme operator that you trust, before
 you use its trusted entities. Otherwise whoever delivers the list chooses them.
 
 ```typescript
@@ -416,10 +432,13 @@ const result = zLoteDocument.safeParse(data);
 const zMyTrustedEntity = zTrustedEntity.extend({ customField: z.string() });
 ```
 
-### SignerFunction
+### Signer
+
+The `signer` is a `Signer` of `@owf/identity-common`. It gets the JWS signing input and returns the base64url encoded
+signature:
 
 ```typescript
-type SignerFunction = (data: Uint8Array) => Promise<Uint8Array | string>;
+type Signer = (data: string) => Promise<string> | string;
 ```
 
 ## External Key Management
@@ -430,13 +449,16 @@ The SDK supports delegating signing to external services:
 
 ```typescript
 import { CryptographyClient } from '@azure/keyvault-keys';
+import { base64url, stringToBytes } from '@owf/identity-common';
+import { signLote } from '@owf/eudi-lote';
 
 const signed = await signLote({
   lote,
   keyId: 'lote-signer',
   signer: async (data) => {
-    const result = await cryptoClient.sign('ES256', data);
-    return result.result;
+    // `signData` hashes the data, `sign` expects the digest. The signature is `r || s` already.
+    const { result } = await cryptoClient.signData('ES256', stringToBytes(data));
+    return base64url.encode(result);
   },
 });
 ```
@@ -445,6 +467,10 @@ const signed = await signLote({
 
 ```typescript
 import { KMSClient, SignCommand } from '@aws-sdk/client-kms';
+import { digest } from '@owf/crypto';
+import { signLote } from '@owf/eudi-lote';
+import { base64url } from '@owf/identity-common';
+import { ecdsaDerToP1363 } from '@owf/x509';
 
 const signed = await signLote({
   lote,
@@ -453,12 +479,14 @@ const signed = await signLote({
     const response = await kmsClient.send(
       new SignCommand({
         KeyId: 'alias/lote-signer',
-        Message: data,
-        MessageType: 'RAW',
+        // A `RAW` message is limited to 4096 bytes, which a list exceeds
+        Message: await digest(data, 'sha-256'),
+        MessageType: 'DIGEST',
         SigningAlgorithm: 'ECDSA_SHA_256',
       }),
     );
-    return new Uint8Array(response.Signature!);
+    // KMS returns DER, a JWS has `r || s` of 32 bytes each for ES256
+    return base64url.encode(ecdsaDerToP1363(response.Signature!, 32));
   },
 });
 ```
@@ -471,6 +499,20 @@ const signed = await signLote({
 - **Use HTTPS** - Always use HTTPS for distribution points
 - **Validate before signing** - Use `assertValidLote` before signing
 
+## Platform Support
+
+This library is **platform agnostic** and works in:
+
+- ✅ Node.js (>=22)
+- ✅ Browsers (modern browsers with ES2020 support)
+- ✅ React Native
+
+Signing is provided as a callback.
+
+## Contributing
+
+See the [Contributing Guide](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/CONTRIBUTING.md) for details on how to contribute to this project.
+
 ## License
 
-Apache-2.0
+This project is licensed under the [Apache License Version 2.0](https://github.com/openwallet-foundation-labs/identity-common-ts/blob/main/LICENSE) (Apache-2.0).

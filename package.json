@@ -63,7 +63,7 @@
     "vitest": "catalog:"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "lint-staged": {
     "*.{js,ts,mjs,mts,json}": "biome check --write --unsafe",

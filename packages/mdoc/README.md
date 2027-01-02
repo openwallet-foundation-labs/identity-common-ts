@@ -42,6 +42,7 @@ Every signature that is present has to be valid. When more than one covers a doc
 - [@owf/cose](https://www.npmjs.com/package/@owf/cose)
 - [@owf/identity-common](https://www.npmjs.com/package/@owf/identity-common)
 - [@owf/token-status-list](https://www.npmjs.com/package/@owf/token-status-list)
+- [@owf/x509](https://www.npmjs.com/package/@owf/x509)
 - [zod](https://www.npmjs.com/package/zod)
 
 ## Platform Support

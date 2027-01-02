@@ -22,6 +22,21 @@ pnpm add @openid4vc/utils
 yarn add @openid4vc/utils
 ```
 
+## Usage
+
+```ts
+import { getQueryParams, joinUriParts, objectToQueryParams, parseWwwAuthenticateHeader } from '@openid4vc/utils'
+
+joinUriParts('https://issuer.example.com/', ['.well-known', 'openid-credential-issuer'])
+// 'https://issuer.example.com/.well-known/openid-credential-issuer'
+
+getQueryParams('https://client.example.com/callback?code=123') // { code: '123' }
+objectToQueryParams({ scope: 'openid', resource: undefined }).toString() // 'scope=openid'
+
+parseWwwAuthenticateHeader('DPoP error="use_dpop_nonce"')
+// [{ scheme: 'DPoP', payload: { error: 'use_dpop_nonce' } }]
+```
+
 ## Dependencies
 
 - [@owf/identity-common](https://www.npmjs.com/package/@owf/identity-common)

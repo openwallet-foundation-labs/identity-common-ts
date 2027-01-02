@@ -59,7 +59,7 @@ Generic, reusable utilities that can be used across any identity solution:
 | [`@owf/token-status-list`](./packages/token-status-list) | Status list bitstring handling, JWT and CWT/CBOR transport | ✅ Available |
 | [`@owf/bitstring-status-list`](./packages/bitstring-status-list) | W3C Bitstring Status List v1.0: status lists, and the status of a credential in one | ✅ Available |
 | [`@owf/jose`](./packages/jose) | JOSE (JWK, JWA, JWS, JWT and JWE) with strict, schema based parsing and verification | ✅ Available |
-| `@owf/cose` | COSE/CWT implementation with common validation methods | 📋 Planned |
+| [`@owf/cose`](./packages/cose) | COSE (COSE_Sign1, COSE_Mac0 and COSE_Key), CWT and CBOR structures, validated against schemas | ✅ Available |
 | [`@owf/x509`](./packages/x509) | X.509 certificate and CRL parsing, creation, verification and revocation checking | ✅ Available |
 | [`@owf/openid-federation`](./packages/openid-federation) | OpenID Federation 1.0 entity statements, trust chain resolution and metadata policies | ✅ Available |
 
@@ -74,7 +74,8 @@ Tools specific to the [European Digital Identity (EUDI) Wallet](https://ec.europ
 | [`@owf/eudi-registration-certificate`](./packages/eudi-registration-certificate) | ETSI TS 119 475 Wallet-Relying Party Registration Certificates | ✅ Available |
 | [`@owf/eudi-attestation-schema`](./packages/eudi-attestation-schema) | TS11 Catalogue of Attestations SchemaMeta | ✅ Available |
 | [`@owf/eudi-access-certificate`](./packages/eudi-access-certificate) | ETSI TS 119 411-8 wallet-relying party access certificates | ✅ Available |
-| `@owf/eudi-sca` | TS12 Strong Customer Authentication Payments according to the latest to-be-added ARF |  In Progess |
+| [`@owf/eudi-jades`](./packages/eudi-jades) | ETSI TS 119 182-1 JSON Advanced Electronic Signatures (JAdES) | ✅ Available |
+| [`@owf/eudi-sca`](./packages/eudi-sca) | TS12 Strong Customer Authentication for payments with the wallet | 🚧 In Progress |
 
 #### SD-JWT
 
@@ -141,6 +142,18 @@ npm install @owf/jose
 ```
 
 📖 [View package documentation](./packages/jose/README.md)
+
+### @owf/cose
+
+[![@owf/cose version](https://img.shields.io/npm/v/@owf/cose)](https://npmjs.com/package/@owf/cose)
+
+COSE_Sign1, COSE_Mac0 and COSE_Key (RFC 9052), and CBOR Web Tokens (RFC 8392), on top of typed CBOR structures. Signing and verification go through callbacks.
+
+```bash
+npm install @owf/cose
+```
+
+📖 [View package documentation](./packages/cose/README.md)
 
 ### @owf/crypto
 
@@ -262,6 +275,30 @@ npm install @owf/eudi-attestation-schema
 
 📖 [View package documentation](./packages/eudi-attestation-schema/README.md)
 
+### @owf/eudi-jades
+
+[![@owf/eudi-jades version](https://img.shields.io/npm/v/@owf/eudi-jades)](https://npmjs.com/package/@owf/eudi-jades)
+
+JSON Advanced Electronic Signatures (JAdES) per ETSI TS 119 182-1: create and verify signatures, and check them against the baseline profiles.
+
+```bash
+npm install @owf/eudi-jades
+```
+
+📖 [View package documentation](./packages/eudi-jades/README.md)
+
+### @owf/eudi-sca
+
+[![@owf/eudi-sca version](https://img.shields.io/npm/v/@owf/eudi-sca)](https://npmjs.com/package/@owf/eudi-sca)
+
+Strong Customer Authentication with the EUDI Wallet per TS12: credential metadata, transaction data, and the response claims in a key binding JWT or mdoc. In progress.
+
+```bash
+npm install @owf/eudi-sca
+```
+
+📖 [View package documentation](./packages/eudi-sca/README.md)
+
 ### @sd-jwt/core
 
 [![@sd-jwt/core version](https://img.shields.io/npm/v/@sd-jwt/core)](https://npmjs.com/package/@sd-jwt/core)
@@ -345,6 +382,18 @@ npm install @openid4vc/openid4vp
 ```
 
 📖 [View package documentation](./packages/openid4vp/README.md)
+
+### @openid4vc/utils
+
+[![@openid4vc/utils version](https://img.shields.io/npm/v/@openid4vc/utils)](https://npmjs.com/package/@openid4vc/utils)
+
+Shared utilities for the `@openid4vc/*` packages, mostly used internally.
+
+```bash
+npm install @openid4vc/utils
+```
+
+📖 [View package documentation](./packages/openid4vc-utils/README.md)
 
 ---
 

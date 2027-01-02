@@ -21,34 +21,17 @@ yarn add @owf/identity-common
 ## Usage
 
 ```typescript
-import { } from '@owf/identity-common'
+import { base64url, dateToSeconds, decodeJwt, secondsToDate, stringToBytes } from '@owf/identity-common'
+
+const encoded = base64url.encode(stringToBytes('hello')) // 'aGVsbG8'
+const bytes = base64url.decode(encoded)
+
+const iat = dateToSeconds(new Date()) // NumericDate, in seconds
+const issuedAt = secondsToDate(iat)
+
+// Decodes only. Verify a JWT with `@owf/jose`
+const { header, payload, signature } = decodeJwt(jwt)
 ```
-
-## Platform Support
-
-This library is **platform agnostic** and works in:
-
-- ✅ Node.js (>=20)
-- ✅ Browsers (modern browsers with ES2020 support)
-- ✅ React Native
-
-### Requirements
-
-Your environment must provide:
-
-- `URL` and `URLSearchParams` implementations
-- A global `fetch` implementation (or provide it via callbacks), and global `Headers` and `Response`
-- Global `TextEncoder` and `TextDecoder` implementations
-
-### React Native
-
-When using these libraries in React Native you may need to add a polyfill for `TextDecoder`.
-
-You can confirm this by checking if `global.TextDecoder` is available. It should be available for React Native > 0.85 or Expo SDK > 52.
-
-If it is not available, make sure to add a polyfill like [this one](https://github.com/EvanBacon/text-decoder).
-
-The `fetch` of React Native without Expo does not stream the body of a response, so a response is read whole before its size can be checked. Use a `fetch` that streams the body, such as the one of Expo (`expo/fetch`) or [`react-native-nitro-fetch`](https://github.com/margelo/react-native-nitro-fetch), so that the packages stop reading a response once it is larger than its limit (see [Fetching](#fetching)).
 
 ## API Reference
 
@@ -218,6 +201,32 @@ This package is part of the Identity Common TypeScript project:
 - [`@owf/jose`](https://github.com/openwallet-foundation-labs/identity-common-ts/tree/main/packages/jose) - JOSE/JWT implementation
 - [`@owf/cose`](https://github.com/openwallet-foundation-labs/identity-common-ts/tree/main/packages/cose) - COSE/CWT implementation
 - [`@owf/x509`](https://github.com/openwallet-foundation-labs/identity-common-ts/tree/main/packages/x509) - X.509 certificate utilities
+
+## Platform Support
+
+This library is **platform agnostic** and works in:
+
+- ✅ Node.js (>=22)
+- ✅ Browsers (modern browsers with ES2020 support)
+- ✅ React Native
+
+### Requirements
+
+Your environment must provide:
+
+- `URL` and `URLSearchParams` implementations
+- A global `fetch` implementation (or provide it via callbacks), and global `Headers` and `Response`
+- Global `TextEncoder` and `TextDecoder` implementations
+
+### React Native
+
+When using these libraries in React Native you may need to add a polyfill for `TextDecoder`.
+
+You can confirm this by checking if `global.TextDecoder` is available. It should be available for React Native > 0.85 or Expo SDK > 52.
+
+If it is not available, make sure to add a polyfill like [this one](https://github.com/EvanBacon/text-decoder).
+
+The `fetch` of React Native without Expo does not stream the body of a response, so a response is read whole before its size can be checked. Use a `fetch` that streams the body, such as the one of Expo (`expo/fetch`) or [`react-native-nitro-fetch`](https://github.com/margelo/react-native-nitro-fetch), so that the packages stop reading a response once it is larger than its limit (see [Fetching](#fetching)).
 
 ## Contributing
 

@@ -17,17 +17,31 @@ DCQL enables Verifiers to request Verifiable Presentations that match specific q
 - Handle various credential formats including mso_mdoc, dc+sd-jwt and w3c vc's.
 - Create and parse DCQL queries from OID4VP Draft 22 up to version 1.0.
 
+## Features
+
+- **Query Construction**: Build structured DCQL queries with type safety
+- **Validation**: Comprehensive query validation and parsing
+- **Credential Matching**: Match credentials against query requirements
+- **Result Processing**: Process and validate presentation results
+- **Type Safety**: Full TypeScript support with detailed type definitions
+- **Format Support**: Support for multiple credential formats
+
 ## Installation
 
 ```bash
+# Using npm
 npm install dcql
-# or
-yarn add dcql
-# or
+
+# Using pnpm
 pnpm add dcql
+
+# Using yarn
+yarn add dcql
 ```
 
-## Quick Start
+## Usage
+
+### Quick Start
 
 ```typescript
 import { DcqlQuery, type DcqlCredential } from 'dcql'
@@ -79,16 +93,7 @@ const parsedQuery = DcqlQuery.parse(query)
 const queryResult = DcqlQuery.query(parsedQuery, credentials)
 ```
 
-## Features
-
-- **Query Construction**: Build structured DCQL queries with type safety
-- **Validation**: Comprehensive query validation and parsing
-- **Credential Matching**: Match credentials against query requirements
-- **Result Processing**: Process and validate presentation results
-- **Type Safety**: Full TypeScript support with detailed type definitions
-- **Format Support**: Support for multiple credential formats
-
-## Credential Formats
+### Credential Formats
 
 The formats `mso_mdoc`, `dc+sd-jwt`, `vc+sd-jwt`, `jwt_vc_json` and `ldp_vc` are supported. `DcqlQuery.parse` also accepts a credential query with another `format`, such as `mso_mdoc_zk`, as `credential_sets` can offer an alternative to it. It keeps the `meta` and `claims` of that query, but no credential or presentation matches it: its result has an `unsupported` issue, and `DcqlPresentation.parse` with the `dcqlQuery` rejects a presentation for it.
 
@@ -103,7 +108,7 @@ for (const credentialQuery of parsedQuery.credentials) {
 }
 ```
 
-## Query Result Structure
+### Query Result Structure
 
 The query result provides detailed information about the match:
 
@@ -122,11 +127,11 @@ const credentialMatch = queryResult.credential_matches.credential_query_id
 console.log(credentialMatch.success) // True if the query is fulfillable
 ```
 
-## SD-JWT VC types
+### SD-JWT VC types
 
 The `vct_values` of a credential query match the `vct` of an SD-JWT VC or one of its `aka_vcts`. Give as `aka_vcts` the values of its `aka_vcts` claim (SD-JWT VC draft -28 Section 2.2.2.2), the types its `vct` extends when the wallet or verifier resolved that chain from the type metadata (OpenID4VP 1.0 Appendix B.3.5), or both. A credential without an `aka_vcts` claim can still have `aka_vcts`.
 
-## Issues
+### Issues
 
 `DcqlQuery.parse` throws a `DcqlError` when the input is not a DCQL query. Its `issues` are `ValidationIssue`s of `@owf/identity-common`, with the `path` into the query. The failed claims, claim sets, meta and trusted authorities of a result carry their `issues` the same way, with the `path` into the credential and a code of `DCQL_VALIDATION_CODES`, such as `claims_path_not_found` or `doctype_mismatch`. A mismatch has the `expected` and the `actual` value as `context`.
 
@@ -138,7 +143,7 @@ try {
 }
 ```
 
-## Validating Presentations
+### Validating Presentations
 
 Validate presentation results against queries:
 
@@ -175,7 +180,7 @@ A verifier can check the `vp_token` of a response against the query before it ve
 const presentations = DcqlPresentation.parse(vpToken, { dcqlQuery: parsedQuery })
 ```
 
-### Array indices in claims paths
+#### Array indices in claims paths
 
 A claims path can select an array element by its index, e.g. `['nationalities', 1]` (OpenID4VP 1.0 Section 7.1.1). A holder can leave array elements undisclosed, for example in an SD-JWT, and these are removed from the presentation, so the elements after them move to a lower index. A wallet asked for `['nationalities', 1]` discloses only that element, which is then the first one. `DcqlPresentationResult.fromDcqlPresentation` therefore accepts an element at the index or at a lower one, never at a higher one.
 
@@ -205,7 +210,7 @@ Don't pass it for presentations whose undisclosed array elements were removed: a
 
 `DcqlQuery.query`, which matches credentials before they are presented, always checks the element at the index.
 
-### Trusted authorities
+#### Trusted authorities
 
 By default, a presentation for a credential query with `trusted_authorities` (OpenID4VP 1.0 Section 6.1.1) has to have an `authority` that matches one of them. A verifier that checks this itself, for example because it resolves an ETSI Trusted List only after the presentation matched the rest of the query, can pass `disableTrustedAuthoritiesMatch`:
 

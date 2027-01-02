@@ -20,7 +20,9 @@ pnpm add @sd-jwt/core
 yarn add @sd-jwt/core
 ```
 
-## Quick Start
+## Usage
+
+### Quick Start
 
 ```typescript
 import { digest, ES256, generateSalt } from '@owf/crypto'
@@ -79,7 +81,7 @@ default to the `signJws` and `verifyJws` of the instance. It is verified against
 
 An SD-JWT whose `cnf` names the key in none of these ways is rejected when key binding is verified.
 
-### Typed from schemas
+#### Typed from schemas
 
 An SD-JWT payload exists in two forms: as it is signed, with digests in place of the selectively
 disclosable claims, and as its claims once the disclosures are processed. The payload as it is signed is
@@ -142,7 +144,7 @@ See the [SD-JWT examples overview](../../examples/sd-jwt/README.md) for the full
 
 This library is **platform agnostic** and works in:
 
-- ✅ Node.js (>=20)
+- ✅ Node.js (>=22)
 - ✅ Browsers (modern browsers with ES2020 support)
 - ✅ React Native
 
