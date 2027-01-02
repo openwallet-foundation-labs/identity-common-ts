@@ -1,5 +1,44 @@
 # @openid4vc/openid4vci
 
+## 0.13.0
+
+### Minor Changes
+
+- e68f29c: The `uri` of the `logo` and `background_image` objects in the `display` of `CredentialIssuerMetadata` and its credential configurations is required, as in OpenID4VCI 1.0 Section 12.2.4. An image without a `uri` is removed when metadata is parsed or created, so metadata of issuers that omit it is still accepted. The `url` of the issuer `logo` in draft 11 metadata is now also available as `uri`.
+  
+  **Breaking:** `uri` is required in the types, so pass it for every image in the metadata of your issuer, or leave out the image. Images with only a `url` in metadata of draft 13 and later are removed, so read `logo.uri` instead of `logo.url`.
+- 5bb8dc6: `Openid4vciIssuer.verifyCredentialRequestJwtProof` and `Openid4vciIssuer.verifyCredentialRequestAttestationProof` require a `credentialConfiguration` and verify the proof against it (OpenID4VCI 1.0 Section 12.2.4): the proof type must be in `proof_types_supported`, the proof `alg` in its `proof_signing_alg_values_supported` (Appendix F.1), and the proof key binding method in `cryptographic_binding_methods_supported` (a `jwk` key matches `jwk` or `cose_key`, a DID matches `did:<method>`). `key_attestations_required` of the proof type is used when `keyAttestationsRequired` is not passed. A proof key of another method (`x5c`, `federation`, `custom`) is rejected when binding methods are advertised. A check is skipped when its field is absent from the credential configuration. A failed check throws an `Oauth2ServerErrorResponseError` with `invalid_proof`, with the values from the proof escaped in its `error_description`.
+  
+  **Breaking:** `credentialConfiguration` is required. Pass the credential configuration the request is for, for example `parseCredentialRequest(...).credentialConfiguration` or the configuration of the `credential_identifier`. Passing `{}` skips the checks.
+
+### Patch Changes
+
+- b60103d: Add `validateHaipIssuerMetadata` to `@openid4vc/openid4vci`, and `validateHaipAuthorizationRequest` and `validateHaipClientMetadata` to `@openid4vc/openid4vp`. They check issuer and authorization server metadata, a resolved authorization request, and verifier metadata against the requirements of HAIP 1.0 and return every deviation.
+- a69fc72: `Oauth2Client.createAuthorizationRequestUrl` (when it uses PAR) and `Oauth2Client.sendAuthorizationChallengeRequest` now retry once with the challenge of the server after a `use_attestation_challenge` error, as the token request already did. They return the most recent challenge of the server as `attestationChallenge`, and so does `Oauth2Client.initiateAuthorization`. `Openid4vciClient.initiateAuthorization` returns it as `walletAttestation.attestationChallenge` for the `Oauth2Redirect` flow, unless the interactive authorization endpoint is used. The three `Oauth2Client` methods accept an `attestationChallenge` to use for the first request.
+  
+  These two requests are retried once for each of the `use_dpop_nonce` and `use_attestation_challenge` errors, with the latest DPoP nonce and challenge of the server. As before, `use_dpop_nonce` is only retried when the `dpop` option is passed.
+  
+  `clientAuthenticationClientAttestationJwtDpop` no longer drops the DPoP nonce when it replaces the DPoP proof of a request, so the retry after a `use_dpop_nonce` error works. When the request has a DPoP nonce, it is used instead of a client attestation challenge (Attestation-Based Client Authentication draft 12 Section 5.2).
+- 05ba84a: `fetchCredentialIssuerMetadata` and `resolveIssuerMetadata` keep the trailing slash of a credential issuer such as `https://issuer.example/tenant/` in the well-known URL, as in OpenID4VCI 1.0 Section 12.2.2. It was removed, so the metadata of issuers that only publish it at the URL with the slash was not found. The URL without the slash is still tried after it, also when the URL with the slash returns an error response or a page that is not metadata, e.g. a 403 or an HTML page. Metadata at the URL with the slash that does not validate, or names another credential issuer, is an error. An error response or metadata that does not validate at the URL without the slash is thrown. If no URL works, the first error is thrown.
+- a198d9e: `Openid4vciClient` can use the authorization code flow for a credential offer without `grants`, or with an empty `grants` object, when the metadata of the authorization server supports the `authorization_code` grant, as in OpenID4VCI 1.0 Section 4.1.1. It threw that the offer does not include the grant. An offer with only other grants is still rejected.
+- Updated dependencies [962d500]
+- Updated dependencies [f9ae252]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [10c48e8]
+- Updated dependencies [447afa3]
+- Updated dependencies [f9ae252]
+- Updated dependencies [962d500]
+- Updated dependencies [303bed4]
+- Updated dependencies [95a769e]
+- Updated dependencies [95a769e]
+- Updated dependencies [a69fc72]
+- Updated dependencies [d29dd93]
+  - @owf/identity-common@0.13.0
+  - @owf/jose@0.13.0
+  - @openid4vc/oauth2@0.13.0
+  - @openid4vc/utils@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes

@@ -1,5 +1,75 @@
 # @owf/eudi-registration-certificate
 
+## 0.10.0
+
+### Minor Changes
+
+- d553285: **Breaking:** `CoseValidationError`, the subclasses of `CoseError` and the CBOR errors are removed. Every error of `@owf/cose` is a `CoseError`, for COSE and CBOR alike, and the code of its issue says what failed. A `CoseError` no longer defaults its message to the name of its class.
+  
+  | Removed | Catch a `CoseError` with |
+  | --- | --- |
+  | `CoseValidationError` | the code of the header, payload or key that does not validate, e.g. `invalid_type`. It is no longer a `ValidationError` of `@owf/identity-common` |
+  | `CborError` | any code, as `CoseError` is the error of CBOR too |
+  | `CborDecodeError` | `invalid_format` with the `format` `cbor` |
+  | `CborEncodeError` | `invalid_argument` |
+  | `CoseInvalidSignatureError` | `invalid_signature` at `['signature']` or `['tag']` |
+  | `CoseInvalidAlgorithmError` | `unsupported` at `['protectedHeaders', 1]` for an `alg` that is not a signature or MAC algorithm or has no JWA name. `invalid_argument` for an `algorithm` in the options or key that can't be used. `invalid_value` at `['key', 1]`, `['key', -1]` or `['key', 3]` for a key type, curve or AKP key `alg` the algorithm does not allow |
+  | `CosePayloadMustBeDefinedError` | `invalid_argument` with the `argument` `detachedPayload` |
+  | `CosePayloadInvalidStructureError` | `invalid_format` with the `format` `COSE_Sign1 or COSE_Mac0`, or `invalid_argument` for a CWT created with both a signature and a tag |
+  | `CoseXNotDefinedError`, `CoseYNotDefinedError`, `CoseDNotDefinedError`, `CoseKNotDefinedError` | `missing_value` at the key parameter, e.g. `[-2]` for `x` |
+  | `CoseInvalidValueForKtyError` | `missing_value` at `['kty']` of the JWK |
+  | `CoseInvalidKtyForRawError`, `CoseKeyTypeNotSupportedForPrivateKeyExtractionError` | `unsupported` at `[1]`, the key type |
+  | `CoseCertificateNotFoundError` | `key_not_found` |
+  | `CoseX5ChainNotBoundError` | an issue at `['protectedHeaders', 34]`, the `x5t`: `missing_value` without one, `invalid_type` for one that is not a COSE_CertHash, `unsupported` for a hash algorithm other than SHA-256 and `invalid_value` for one that does not match the leaf |
+  | `CwtDetachedPayloadError` | `unsupported` at `['payload']` |
+  | `CwtPayloadDecodeError` | the issues of the payload below `payload`, e.g. `['payload', 2]`, or `invalid_format` at `['payload']` |
+  | `CwtNotSignedError` | `missing_value` |
+  | `CwtMissingVerifyContextError` | `invalid_argument` with the `argument` `ctx.sign1` or `ctx.mac0` |
+  | `CoseUnsupportedMacError`, `CosePayloadMustBeNullError`, `CoseInvalidTypeForKeyError`, `CoseEphemeralMacKeyIsRequiredError` | were not thrown |
+  
+  A `detachedPayload` next to an embedded payload, a Sign1 or Mac0 encoded without its signature or tag, a `DataItem` without data or buffer and a `CborStructure` without an encoding schema throw a `CoseError` with `invalid_argument` instead of an `Error`. `cborDecode` lets the `CoseError` of a tagged structure it decodes through, so a tagged COSE_Sign1 that is not valid has the issues of its schema instead of `invalid_format`.
+  
+  `@owf/token-status-list`: `StatusListCwt.verify` throws a `StatusListError` with an `invalid_signature` issue for a signature or tag that does not verify, with the `CoseError` as `cause`.
+  
+  `@owf/mdoc`: the `mobileSecurityObject` of an `IssuerAuth` without payload throws `MdlParseError`.
+  
+  `@owf/eudi-registration-certificate`: `decodeRegistrationCertificateCwt` and `verifyRegistrationCertificate` no longer report every CWT that does not decode as `invalid_format` with the `format` `CWT`. They report the issues of the `CoseError`: `invalid_format` with the `format` `cbor` or `COSE_Sign1 or COSE_Mac0`, `unsupported` at `['payload']` for a detached payload, and the issues of a payload that does not validate below `payload`.
+
+### Patch Changes
+
+- 6a56893: `checkOverAsking` compares a credential query with a `format` the `dcql` library does not implement, such as `mso_mdoc_zk`, with the registered credentials like any other, instead of only reporting an `unsupported` issue for the query.
+- Updated dependencies [409fac7]
+- Updated dependencies [d553285]
+- Updated dependencies [d553285]
+- Updated dependencies [409fac7]
+- Updated dependencies [971993a]
+- Updated dependencies [469f4d5]
+- Updated dependencies [ea6aaea]
+- Updated dependencies [d20143b]
+- Updated dependencies [41235d0]
+- Updated dependencies [469f4d5]
+- Updated dependencies [6a56893]
+- Updated dependencies [962d500]
+- Updated dependencies [f9ae252]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [10c48e8]
+- Updated dependencies [447afa3]
+- Updated dependencies [f9ae252]
+- Updated dependencies [962d500]
+- Updated dependencies [303bed4]
+- Updated dependencies [95a769e]
+- Updated dependencies [95a769e]
+- Updated dependencies [469f4d5]
+- Updated dependencies [469f4d5]
+  - @owf/cose@0.13.0
+  - @owf/token-status-list@0.13.0
+  - @owf/crypto@0.13.0
+  - dcql@7.0.0
+  - @owf/identity-common@0.13.0
+  - @owf/jose@0.13.0
+  - @owf/eudi-jades@0.10.0
+
 ## 0.9.0
 
 ### Minor Changes

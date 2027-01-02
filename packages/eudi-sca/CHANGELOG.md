@@ -1,5 +1,37 @@
 # @owf/eudi-sca
 
+## 0.10.0
+
+### Minor Changes
+
+- f9ae252: **Breaking:** `createKbJwt` signs the key binding JWT when its context has `signJws` and `signer`, a `SignJwsCallback` and `JwsSigner` of `@owf/jose`, instead of a `signer` function. A key binding JWT without a payload is no longer rejected up front: its missing `iat`, `aud`, `nonce` and `sd_hash` are reported when it is signed.
+
+### Patch Changes
+
+- Updated dependencies [d553285]
+- Updated dependencies [971993a]
+- Updated dependencies [469f4d5]
+- Updated dependencies [b60103d]
+- Updated dependencies [962d500]
+- Updated dependencies [f9ae252]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [44eb7f3]
+- Updated dependencies [5524896]
+- Updated dependencies [5524896]
+- Updated dependencies [a69fc72]
+- Updated dependencies [05ba84a]
+- Updated dependencies [a198d9e]
+- Updated dependencies [e68f29c]
+- Updated dependencies [5bb8dc6]
+- Updated dependencies [f9ae252]
+- Updated dependencies [469f4d5]
+  - @owf/mdoc@0.13.0
+  - @owf/crypto@0.13.0
+  - @openid4vc/openid4vci@0.13.0
+  - @owf/identity-common@0.13.0
+  - @sd-jwt/core@0.26.0
+
 ## 0.9.0
 
 ### Patch Changes

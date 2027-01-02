@@ -1,5 +1,60 @@
 # @owf/cose
 
+## 0.13.0
+
+### Minor Changes
+
+- d553285: BREAKING: `CwtPayload.verifyClaims`, and so `Cwt.verify`, throws a `CoseError` with an issue per claim that doesn't verify, like `verifyJwtClaims` of `@owf/jose`. The codes are `claim_missing`, `claim_value_mismatch`, `expired` and `not_yet_valid`, and `path` is the claim key. `CwtClaimVerificationError` is removed.
+- d553285: **Breaking:** `CoseValidationError`, the subclasses of `CoseError` and the CBOR errors are removed. Every error of `@owf/cose` is a `CoseError`, for COSE and CBOR alike, and the code of its issue says what failed. A `CoseError` no longer defaults its message to the name of its class.
+  
+  | Removed | Catch a `CoseError` with |
+  | --- | --- |
+  | `CoseValidationError` | the code of the header, payload or key that does not validate, e.g. `invalid_type`. It is no longer a `ValidationError` of `@owf/identity-common` |
+  | `CborError` | any code, as `CoseError` is the error of CBOR too |
+  | `CborDecodeError` | `invalid_format` with the `format` `cbor` |
+  | `CborEncodeError` | `invalid_argument` |
+  | `CoseInvalidSignatureError` | `invalid_signature` at `['signature']` or `['tag']` |
+  | `CoseInvalidAlgorithmError` | `unsupported` at `['protectedHeaders', 1]` for an `alg` that is not a signature or MAC algorithm or has no JWA name. `invalid_argument` for an `algorithm` in the options or key that can't be used. `invalid_value` at `['key', 1]`, `['key', -1]` or `['key', 3]` for a key type, curve or AKP key `alg` the algorithm does not allow |
+  | `CosePayloadMustBeDefinedError` | `invalid_argument` with the `argument` `detachedPayload` |
+  | `CosePayloadInvalidStructureError` | `invalid_format` with the `format` `COSE_Sign1 or COSE_Mac0`, or `invalid_argument` for a CWT created with both a signature and a tag |
+  | `CoseXNotDefinedError`, `CoseYNotDefinedError`, `CoseDNotDefinedError`, `CoseKNotDefinedError` | `missing_value` at the key parameter, e.g. `[-2]` for `x` |
+  | `CoseInvalidValueForKtyError` | `missing_value` at `['kty']` of the JWK |
+  | `CoseInvalidKtyForRawError`, `CoseKeyTypeNotSupportedForPrivateKeyExtractionError` | `unsupported` at `[1]`, the key type |
+  | `CoseCertificateNotFoundError` | `key_not_found` |
+  | `CoseX5ChainNotBoundError` | an issue at `['protectedHeaders', 34]`, the `x5t`: `missing_value` without one, `invalid_type` for one that is not a COSE_CertHash, `unsupported` for a hash algorithm other than SHA-256 and `invalid_value` for one that does not match the leaf |
+  | `CwtDetachedPayloadError` | `unsupported` at `['payload']` |
+  | `CwtPayloadDecodeError` | the issues of the payload below `payload`, e.g. `['payload', 2]`, or `invalid_format` at `['payload']` |
+  | `CwtNotSignedError` | `missing_value` |
+  | `CwtMissingVerifyContextError` | `invalid_argument` with the `argument` `ctx.sign1` or `ctx.mac0` |
+  | `CoseUnsupportedMacError`, `CosePayloadMustBeNullError`, `CoseInvalidTypeForKeyError`, `CoseEphemeralMacKeyIsRequiredError` | were not thrown |
+  
+  A `detachedPayload` next to an embedded payload, a Sign1 or Mac0 encoded without its signature or tag, a `DataItem` without data or buffer and a `CborStructure` without an encoding schema throw a `CoseError` with `invalid_argument` instead of an `Error`. `cborDecode` lets the `CoseError` of a tagged structure it decodes through, so a tagged COSE_Sign1 that is not valid has the issues of its schema instead of `invalid_format`.
+  
+  `@owf/token-status-list`: `StatusListCwt.verify` throws a `StatusListError` with an `invalid_signature` issue for a signature or tag that does not verify, with the `CoseError` as `cause`.
+  
+  `@owf/mdoc`: the `mobileSecurityObject` of an `IssuerAuth` without payload throws `MdlParseError`.
+  
+  `@owf/eudi-registration-certificate`: `decodeRegistrationCertificateCwt` and `verifyRegistrationCertificate` no longer report every CWT that does not decode as `invalid_format` with the `format` `CWT`. They report the issues of the `CoseError`: `invalid_format` with the `format` `cbor` or `COSE_Sign1 or COSE_Mac0`, `unsupported` at `['payload']` for a detached payload, and the issues of a payload that does not validate below `payload`.
+- 409fac7: A `CoseKey` is validated against the parameters of its key type (RFC 9052 Section 7.1), which are in `EcKeyParameter`, `OkpKeyParameter`, `OctKeyParameter` and `AkpKeyParameter`. For a key type without its own parameters, such as a text `kty`, only the common parameters are validated.
+  
+  **Breaking:** `CoseKeyParameter` only has the common parameters. Use `EcKeyParameter.Curve`, `X`, `Y` and `D` instead of `CoseKeyParameter.CurveOrK`, `X`, `Y` and `D`, and `OctKeyParameter.K` for the `k` of a symmetric key. A key with a curve of another key type (RFC 9053 Section 7.1), or with a parameter of another type, throws a `CoseValidationError`. So does an EC2 key with an `x` or `y`, or an OKP key with an `x` or `d`, that is not as long as its curve requires (RFC 9053 Section 7.1.1, RFC 8032 Section 5, RFC 7748 Section 6). `CoseKey.fromJwk` throws a `CoseValidationError` for an `x`, `y`, `d` or `k` that is not a base64url string or is empty, where it dropped the parameter, or threw an `IdentityCommonError` for a string that is not base64url. `curve`, `x`, `y` and `d` are `undefined` for a key type that does not have them.
+
+### Patch Changes
+
+- 409fac7: Support AKP keys with ML-DSA (RFC 9964) and brainpool EC2 keys.
+  
+  - `KeyType.Akp`, and `SignatureAlgorithm['ML-DSA-44']`, `['ML-DSA-65']` and `['ML-DSA-87']`, which `Sign1` only accepts with an AKP key of the same `alg`. `CoseKey` has the parameters `pub` and `priv`, and `CoseKey.fromJwk` and `CoseKey.jwk` convert them. An AKP key without a supported `alg`, or with a missing or invalid `pub` or `priv`, throws a `CoseValidationError`; before, `CoseKey.fromJwk` returned a key without its `pub`.
+  - `Curve.BrainpoolP256r1`, `BrainpoolP320r1`, `BrainpoolP384r1` and `BrainpoolP512r1`, accepted with `ES256`, `ES384` and `ES512`, and `SignatureAlgorithm.ESB256`, `ESB320`, `ESB384` and `ESB512` (RFC 9864 Section 2.1), each only with its own curve. JOSE has no names for these curves, so `CoseKey.jwk` throws a `CoseError` for them.
+  - `CoseKey.fromJwk` and `CoseKey.jwk` convert the curve `X448` (RFC 8037).
+- 971993a: Logging a COSE or mdoc structure no longer prints its complete byte strings. `console.log` in Node.js and `JSON.stringify` show the fields of a `CborStructure`, such as `Sign1`, `CoseKey` or `IssuerSigned`, with a byte string as its length and first bytes: `Uint8Array(64) 41664cd7f055a945…`. The private key parameters `d`, `k` and `priv` of a `CoseKey` are shown as `[redacted]`. A `DataItem` and the byte strings of a `TypedMap` are shown as their length.
+  
+  The output of `JSON.stringify` is only for logging and can't be decoded again. Use `encode()` to store or send a structure.
+- Updated dependencies [962d500]
+- Updated dependencies [f9ae252]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+  - @owf/identity-common@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes

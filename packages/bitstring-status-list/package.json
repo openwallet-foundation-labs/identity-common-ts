@@ -1,6 +1,6 @@
 {
   "name": "@owf/bitstring-status-list",
-  "version": "0.0.0",
+  "version": "0.13.0",
   "description": "W3C Bitstring Status List v1.0: create and read status lists, and validate the status of a credential",
   "files": [
     "dist"

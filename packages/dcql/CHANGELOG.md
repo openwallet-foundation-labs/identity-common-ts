@@ -1,5 +1,30 @@
 # dcql
 
+## 7.0.0
+
+### Major Changes
+
+- 469f4d5: A `DcqlError` can also have the common codes of `@owf/identity-common`: claim values that `deepMerge` can't merge are `invalid_argument`.
+  
+  **Breaking:** `DcqlValidationError` is removed. Every error of `dcql` is a `DcqlError`, which takes `(message, { issues, cause })` and has the `issues` of input that does not validate. `DcqlQuery.parse`, `DcqlPresentation.parse` and `DcqlPresentationResult.fromDcqlPresentation` and `validate` throw a `DcqlError` where they threw a `DcqlValidationError`. Catch `DcqlError` and read the codes of its issues.
+- 6a56893: `DcqlQuery.parse` accepts a credential query with a `format` the library does not implement, such as `mso_mdoc_zk`, instead of rejecting the whole query with an `unsupported` issue. No credential matches it, so `DcqlQuery.query` can satisfy the query with another option of its `credential_sets` (OpenID4VP 1.0 Section 6.4.2), and its `failed_credentials` have the `unsupported` issue in `meta`. The members that do not depend on the format are validated, and `meta` and `claims` are kept. A presentation for it is not valid: `DcqlPresentation.parse` with the `dcqlQuery` reports an `unsupported` issue, and `DcqlPresentationResult.fromDcqlPresentation` does not match it.
+  
+  **Breaking:** the `format` of a `DcqlCredentialQuery` can be any string, so comparing it no longer narrows the type of `meta` and `claims` to those of one format. Check `DcqlCredentialQuery.isSupportedFormat(credentialQuery)` first, which narrows to the new type `DcqlCredentialQuery.SupportedFormat`. Code that relied on `DcqlQuery.parse` to reject other formats can use it too.
+
+### Minor Changes
+
+- ea6aaea: `DcqlSdJwtVcCredential` and `DcqlSdJwtVcPresentation` take an optional `aka_vcts`, the other types of an SD-JWT VC (SD-JWT VC draft -28 Section 2.2.2.2). `DcqlQuery.query` and `DcqlPresentationResult.fromDcqlPresentation` match the `vct_values` of a credential query with the `vct` or one of the `aka_vcts`, and a `vct_mismatch` issue has the `aka_vcts` in its `context`. A caller can add types it resolved itself, such as the types the type metadata of the `vct` extends (OpenID4VP 1.0 Appendix B.3.5).
+- d20143b: `DcqlPresentationResult.fromDcqlPresentation` takes `disableTrustedAuthoritiesMatch`, for a verifier that checks the `trusted_authorities` of the query (OpenID4VP 1.0 Section 6.1.1) itself. Presentations then need no `authority`, and `can_be_satisfied` no longer covers the `trusted_authorities`, so the verifier has to check them. The default is still to match them.
+
+### Patch Changes
+
+- 41235d0: `DcqlQuery.parse` now rejects a claims query with an empty `values` array and a credential set query with an empty option in `options`, with an `empty_array` issue. OpenID4VP 1.0 Section 6.3 requires `values` to be non-empty, and Section 6.2 requires each option to be a non-empty array of identifiers.
+- Updated dependencies [962d500]
+- Updated dependencies [f9ae252]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+  - @owf/identity-common@0.13.0
+
 ## 6.0.0
 
 ### Major Changes

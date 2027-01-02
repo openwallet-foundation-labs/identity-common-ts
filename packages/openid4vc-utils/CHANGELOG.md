@@ -1,5 +1,15 @@
 # @openid4vc/utils
 
+## 0.13.0
+
+### Patch Changes
+
+- Updated dependencies [962d500]
+- Updated dependencies [f9ae252]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+  - @owf/identity-common@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes

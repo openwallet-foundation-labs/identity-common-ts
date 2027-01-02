@@ -1,5 +1,42 @@
 # @openid4vc/openid4vp
 
+## 0.13.0
+
+### Minor Changes
+
+- bf842bf: `resolveOpenid4vpAuthorizationRequest` sends `wallet.metadata` and `wallet.nonce` in the body of the POST request to the `request_uri` as the `wallet_metadata` and `wallet_nonce` parameters of OpenID4VP 1.0 Section 5.10, when `request_uri_method` is `post`. Before, it sent one form parameter per metadata field and never sent the nonce, so every request object was rejected if `wallet.expectedNonce`, now `wallet.nonce`, was set. `request_object_signing_alg_values_supported` is no longer sent for the `redirect_uri` client identifier prefix.
+  
+  The `wallet_nonce` of the request must match `wallet.nonce`, also for a request without `request_uri`. A `wallet_nonce` in a request is no longer rejected if `wallet.nonce` is not set.
+  
+  `wallet.nonce` gives no replay protection if the request object is fetched with GET: the verifier does not receive the nonce then, so it is no longer checked. `request_uri_method` is not signed, so anyone who relays the request can remove it or set it to `get`. A wallet that requires replay protection must compare `authorizationRequestPayload.wallet_nonce` of the result with its nonce itself.
+  
+  **Breaking:** `wallet.expectedNonce` (`WalletVerificationOptions`) is renamed to `wallet.nonce`, as it is the nonce the wallet sends.
+  
+  **Breaking:** `createOpenid4vpAuthorizationRequest` and `validateOpenid4vpAuthorizationRequestPayload` reject the `request_uri_method` values `GET` and `POST`. Pass `get` or `post`, which are case-sensitive (Section 5.1). `createOpenid4vpAuthorizationRequest` still does not add `request_uri_method` to the authorization request it returns when `jar.requestUri` is used, only to the request object, so a verifier has to add it to the link itself. A verifier that handles the POST request must read the metadata from the JSON object in the `wallet_metadata` form parameter, and include the `wallet_nonce` it receives in the request object.
+
+### Patch Changes
+
+- b60103d: Add `validateHaipIssuerMetadata` to `@openid4vc/openid4vci`, and `validateHaipAuthorizationRequest` and `validateHaipClientMetadata` to `@openid4vc/openid4vp`. They check issuer and authorization server metadata, a resolved authorization request, and verifier metadata against the requirements of HAIP 1.0 and return every deviation.
+- f984660: `verifyJarRequest` and `resolveOpenid4vpAuthorizationRequest` ignore the `iss` of a request object, as OpenID4VP 1.0 Section 5 requires. A request signed by a DID was rejected when its `iss` was not that DID, for example when it was the `client_id` with its prefix. A relative `kid` is now resolved against the DID of the `client_id` instead of the `iss`.
+- 62a65ae: `resolveOpenid4vpAuthorizationRequest` accepts a `direct_post` or `direct_post.jwt` request without a `response_uri` when the client identifier prefix is `redirect_uri`, as OpenID4VP 1.0 Section 5.9.3 allows. The `response_uri` in the returned `authorizationRequestPayload` is then taken from the `client_id`.
+- Updated dependencies [962d500]
+- Updated dependencies [f9ae252]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [10c48e8]
+- Updated dependencies [447afa3]
+- Updated dependencies [f9ae252]
+- Updated dependencies [962d500]
+- Updated dependencies [303bed4]
+- Updated dependencies [95a769e]
+- Updated dependencies [95a769e]
+- Updated dependencies [a69fc72]
+- Updated dependencies [d29dd93]
+  - @owf/identity-common@0.13.0
+  - @owf/jose@0.13.0
+  - @openid4vc/oauth2@0.13.0
+  - @openid4vc/utils@0.13.0
+
 ## 0.12.0
 
 ### Patch Changes
