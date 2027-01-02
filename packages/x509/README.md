@@ -35,6 +35,7 @@ cert.notBefore / cert.notAfter
 cert.publicKey.jwk            // EC (P-256/384/521) and RSA keys as JWK
 cert.policies                 // [{ oid, cpsUris, userNotices }]
 cert.subjectAlternativeNames  // { dnsNames, uris, emails, ipAddresses, directoryNames, otherNames }
+cert.issuerAlternativeNames   // same structure as subjectAlternativeNames
 cert.keyUsage, cert.extendedKeyUsage, cert.basicConstraints
 cert.subjectKeyIdentifier, cert.authorityKeyIdentifier
 cert.crlDistributionPoints, cert.ocspUrls, cert.caIssuersUrls
@@ -58,6 +59,34 @@ const ok = await verifyCertificateSignature(cert, issuerPem, async ({ data, sign
 The verifier receives the signed bytes, the signature both as encoded (DER for ECDSA) and as IEEE P1363 (`r || s`, what
 WebCrypto expects), and the issuer public key as SPKI and JWK. Issuer name and key identifiers have to match as well.
 This checks a single link. Path building to a trust anchor is up to the caller.
+
+### Checking a certificate profile
+
+`validateCertificateProfile` checks the content of a certificate against the requirements of a certificate profile, and
+returns all issues it finds:
+
+```typescript
+import { KEY_ALGORITHMS, parseCertificate, validateCertificateProfile } from '@owf/x509'
+
+const { valid, issues } = validateCertificateProfile(parseCertificate(pem), {
+  signatureAlgorithms: ['ES256'],
+  publicKey: { algorithms: [KEY_ALGORITHMS['P-256']] },
+  maxValidity: { days: 457 },
+  subject: { countryName: { required: true, sameAsIssuer: true } },
+  keyUsage: { critical: true, values: ['digitalSignature'] },
+  extendedKeyUsage: { critical: true, values: ['1.2.3.4'] },
+})
+// issues: [{ code: 'missing_extension', path: ['keyUsage'], message: '…', context: { oid: '2.5.29.15' } }]
+```
+
+An extension in the profile must be in the certificate, unless it sets `required: false`. An optional extension may be
+absent, and when it is present its criticality and value are still checked. Other extensions are allowed as long as they
+are not critical and not in `prohibitedExtensions`, which takes OIDs such as `EXTENSION_TYPES.nameConstraints`. The
+signature algorithms name the ECDSA hash, not the curve, so check the curve through `publicKey.algorithms`, with OIDs
+such as `KEY_ALGORITHMS.brainpoolP256r1`. Every certificate must also be an X.509 v3 certificate with a positive serial number of at
+most 20 octets, as RFC 5280 requires. The profiles of ISO/IEC 18013-5 are in [`@owf/mdoc`](../mdoc).
+
+This does not verify the signature or the chain, nor whether the certificate is valid now, revoked or trusted.
 
 ### Creating
 
