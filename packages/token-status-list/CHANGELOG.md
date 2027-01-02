@@ -1,5 +1,87 @@
 # @owf/token-status-list
 
+## 0.13.0
+
+### Minor Changes
+
+- d553285: **Breaking:** `CoseValidationError`, the subclasses of `CoseError` and the CBOR errors are removed. Every error of `@owf/cose` is a `CoseError`, for COSE and CBOR alike, and the code of its issue says what failed. A `CoseError` no longer defaults its message to the name of its class.
+  
+  | Removed | Catch a `CoseError` with |
+  | --- | --- |
+  | `CoseValidationError` | the code of the header, payload or key that does not validate, e.g. `invalid_type`. It is no longer a `ValidationError` of `@owf/identity-common` |
+  | `CborError` | any code, as `CoseError` is the error of CBOR too |
+  | `CborDecodeError` | `invalid_format` with the `format` `cbor` |
+  | `CborEncodeError` | `invalid_argument` |
+  | `CoseInvalidSignatureError` | `invalid_signature` at `['signature']` or `['tag']` |
+  | `CoseInvalidAlgorithmError` | `unsupported` at `['protectedHeaders', 1]` for an `alg` that is not a signature or MAC algorithm or has no JWA name. `invalid_argument` for an `algorithm` in the options or key that can't be used. `invalid_value` at `['key', 1]`, `['key', -1]` or `['key', 3]` for a key type, curve or AKP key `alg` the algorithm does not allow |
+  | `CosePayloadMustBeDefinedError` | `invalid_argument` with the `argument` `detachedPayload` |
+  | `CosePayloadInvalidStructureError` | `invalid_format` with the `format` `COSE_Sign1 or COSE_Mac0`, or `invalid_argument` for a CWT created with both a signature and a tag |
+  | `CoseXNotDefinedError`, `CoseYNotDefinedError`, `CoseDNotDefinedError`, `CoseKNotDefinedError` | `missing_value` at the key parameter, e.g. `[-2]` for `x` |
+  | `CoseInvalidValueForKtyError` | `missing_value` at `['kty']` of the JWK |
+  | `CoseInvalidKtyForRawError`, `CoseKeyTypeNotSupportedForPrivateKeyExtractionError` | `unsupported` at `[1]`, the key type |
+  | `CoseCertificateNotFoundError` | `key_not_found` |
+  | `CoseX5ChainNotBoundError` | an issue at `['protectedHeaders', 34]`, the `x5t`: `missing_value` without one, `invalid_type` for one that is not a COSE_CertHash, `unsupported` for a hash algorithm other than SHA-256 and `invalid_value` for one that does not match the leaf |
+  | `CwtDetachedPayloadError` | `unsupported` at `['payload']` |
+  | `CwtPayloadDecodeError` | the issues of the payload below `payload`, e.g. `['payload', 2]`, or `invalid_format` at `['payload']` |
+  | `CwtNotSignedError` | `missing_value` |
+  | `CwtMissingVerifyContextError` | `invalid_argument` with the `argument` `ctx.sign1` or `ctx.mac0` |
+  | `CoseUnsupportedMacError`, `CosePayloadMustBeNullError`, `CoseInvalidTypeForKeyError`, `CoseEphemeralMacKeyIsRequiredError` | were not thrown |
+  
+  A `detachedPayload` next to an embedded payload, a Sign1 or Mac0 encoded without its signature or tag, a `DataItem` without data or buffer and a `CborStructure` without an encoding schema throw a `CoseError` with `invalid_argument` instead of an `Error`. `cborDecode` lets the `CoseError` of a tagged structure it decodes through, so a tagged COSE_Sign1 that is not valid has the issues of its schema instead of `invalid_format`.
+  
+  `@owf/token-status-list`: `StatusListCwt.verify` throws a `StatusListError` with an `invalid_signature` issue for a signature or tag that does not verify, with the `CoseError` as `cause`.
+  
+  `@owf/mdoc`: the `mobileSecurityObject` of an `IssuerAuth` without payload throws `MdlParseError`.
+  
+  `@owf/eudi-registration-certificate`: `decodeRegistrationCertificateCwt` and `verifyRegistrationCertificate` no longer report every CWT that does not decode as `invalid_format` with the `format` `CWT`. They report the issues of the `CoseError`: `invalid_format` with the `format` `cbor` or `COSE_Sign1 or COSE_Mac0`, `unsupported` at `['payload']` for a detached payload, and the issues of a payload that does not validate below `payload`.
+- 962d500: **Breaking:** the subclasses of `JoseError` and `JoseValidationError` are removed. Every error of `@owf/jose` is a `JoseError`, and the code of its issue says what failed. `@owf/token-status-list` and `@openid4vc/oauth2` only re-export `JoseError`.
+  
+  | Removed | Catch a `JoseError` with |
+  | --- | --- |
+  | `JoseValidationError` | the code of the header, payload or claim that does not validate, e.g. `claim_value_mismatch` at `['sub']` or `expired` at `['exp']`. It is no longer a `ValidationError` of `@owf/identity-common` |
+  | `JoseParseError` | `invalid_format` at the part that is not well-formed, e.g. `['payload']`, with the `format` |
+  | `JoseSignatureVerificationError` | `invalid_signature`. What a verification callback threw is its `cause` |
+  | `JoseAlgorithmNotAllowedError` | `invalid_value` at `['alg']`, or at the member of the key that does not fit the algorithm, e.g. `['jwk', 'crv']`, with the `allowed` values |
+  | `JoseSignerError` | `key_not_found`, or `claim_value_mismatch` at `['kid']` for a DID in `kid` that is not the DID in `iss` |
+  | `JoseVerificationError` | one of the three above |
+  | `JoseNotSupportedError` | `unsupported` |
+  | `JoseInvalidArgumentError` | `invalid_argument`, with the option as `argument` |
+  
+  A verification callback that reports a signature as verified without a usable `signerJwk` throws an `invalid_argument` error for `verifyJwsCallback` instead of a signature that does not verify. `decodeBase64UrlJsonObject` and `decodeBase64UrlBytes` take the path of the part as an optional third argument.
+- 469f4d5: **Breaking:** `StatusListValidationError` is removed. Every failure of `@owf/token-status-list` is a `StatusListError`, in JWT and CWT format alike, and the code of its issue says what failed:
+  
+  - A header, payload or claims that don't validate have their schema and claim codes, such as `claim_value_mismatch` for a `sub` that is not the `uri`. This includes `verifyStatusListJwtClaims`, which threw a `JoseError`, and `StatusListCwt.fromToken` and `verify`.
+  - A Status List Token that is not well-formed, a signature that doesn't verify and a header that identifies another signer have the code of the `JoseError` or `CoseError` they were thrown for, e.g. `invalid_signature`, with that error as `cause`.
+  - A status list that can't be decompressed, an `idx` outside the list and a status that is not Valid have the codes of `STATUS_LIST_VALIDATION_CODES`, and a fetch that fails has `fetch_failed`, as the `StatusListValidationError` had.
+  
+  `@owf/mdoc` throws an `InvalidRevocationListError` for a status list in CWT format whose `lst` is not a compressed status list, or that fails verification for another reason than its signature, e.g. a key that does not fit its algorithm.
+- 469f4d5: Every error of `@owf/token-status-list` has an issue with a specific code.
+  
+  - An index allocator without indices left throws a `StatusListError` with the new code `status_list_full` and `{ totalStatuses }` as context, so an issuer can start a new status list.
+  - An argument that `StatusList`, the index allocators or `fetchStatusList` can't use is `invalid_argument`, with the `argument`, such as `bitsPerStatus`, `status` at the index of the status, `length`, `position`, `seed`, `hasher`, `encryptBlock` or `acceptedFormats`.
+
+### Patch Changes
+
+- Updated dependencies [409fac7]
+- Updated dependencies [d553285]
+- Updated dependencies [d553285]
+- Updated dependencies [409fac7]
+- Updated dependencies [971993a]
+- Updated dependencies [962d500]
+- Updated dependencies [f9ae252]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [10c48e8]
+- Updated dependencies [447afa3]
+- Updated dependencies [f9ae252]
+- Updated dependencies [962d500]
+- Updated dependencies [303bed4]
+- Updated dependencies [95a769e]
+- Updated dependencies [95a769e]
+  - @owf/cose@0.13.0
+  - @owf/identity-common@0.13.0
+  - @owf/jose@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes

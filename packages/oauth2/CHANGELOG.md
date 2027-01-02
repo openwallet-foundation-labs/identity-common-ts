@@ -1,5 +1,47 @@
 # @openid4vc/oauth2
 
+## 0.13.0
+
+### Minor Changes
+
+- 962d500: **Breaking:** the subclasses of `JoseError` and `JoseValidationError` are removed. Every error of `@owf/jose` is a `JoseError`, and the code of its issue says what failed. `@owf/token-status-list` and `@openid4vc/oauth2` only re-export `JoseError`.
+  
+  | Removed | Catch a `JoseError` with |
+  | --- | --- |
+  | `JoseValidationError` | the code of the header, payload or claim that does not validate, e.g. `claim_value_mismatch` at `['sub']` or `expired` at `['exp']`. It is no longer a `ValidationError` of `@owf/identity-common` |
+  | `JoseParseError` | `invalid_format` at the part that is not well-formed, e.g. `['payload']`, with the `format` |
+  | `JoseSignatureVerificationError` | `invalid_signature`. What a verification callback threw is its `cause` |
+  | `JoseAlgorithmNotAllowedError` | `invalid_value` at `['alg']`, or at the member of the key that does not fit the algorithm, e.g. `['jwk', 'crv']`, with the `allowed` values |
+  | `JoseSignerError` | `key_not_found`, or `claim_value_mismatch` at `['kid']` for a DID in `kid` that is not the DID in `iss` |
+  | `JoseVerificationError` | one of the three above |
+  | `JoseNotSupportedError` | `unsupported` |
+  | `JoseInvalidArgumentError` | `invalid_argument`, with the option as `argument` |
+  
+  A verification callback that reports a signature as verified without a usable `signerJwk` throws an `invalid_argument` error for `verifyJwsCallback` instead of a signature that does not verify. `decodeBase64UrlJsonObject` and `decodeBase64UrlBytes` take the path of the part as an optional third argument.
+
+### Patch Changes
+
+- a69fc72: `Oauth2Client.createAuthorizationRequestUrl` (when it uses PAR) and `Oauth2Client.sendAuthorizationChallengeRequest` now retry once with the challenge of the server after a `use_attestation_challenge` error, as the token request already did. They return the most recent challenge of the server as `attestationChallenge`, and so does `Oauth2Client.initiateAuthorization`. `Openid4vciClient.initiateAuthorization` returns it as `walletAttestation.attestationChallenge` for the `Oauth2Redirect` flow, unless the interactive authorization endpoint is used. The three `Oauth2Client` methods accept an `attestationChallenge` to use for the first request.
+  
+  These two requests are retried once for each of the `use_dpop_nonce` and `use_attestation_challenge` errors, with the latest DPoP nonce and challenge of the server. As before, `use_dpop_nonce` is only retried when the `dpop` option is passed.
+  
+  `clientAuthenticationClientAttestationJwtDpop` no longer drops the DPoP nonce when it replaces the DPoP proof of a request, so the retry after a `use_dpop_nonce` error works. When the request has a DPoP nonce, it is used instead of a client attestation challenge (Attestation-Based Client Authentication draft 12 Section 5.2).
+- d29dd93: `verifyAuthorizationRequest`, and with it `verifyPushedAuthorizationRequest`, rejects a `response_type` that is not in the `response_types_supported` of the authorization server metadata with an `unsupported_response_type` error, as in RFC 6749 Section 3.1.1. It is not checked if the metadata has no `response_types_supported`. Adds `Oauth2ErrorCodes.UnsupportedResponseType` and `response_types_supported` to `AuthorizationServerMetadata`.
+- Updated dependencies [962d500]
+- Updated dependencies [f9ae252]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [10c48e8]
+- Updated dependencies [447afa3]
+- Updated dependencies [f9ae252]
+- Updated dependencies [962d500]
+- Updated dependencies [303bed4]
+- Updated dependencies [95a769e]
+- Updated dependencies [95a769e]
+  - @owf/identity-common@0.13.0
+  - @owf/jose@0.13.0
+  - @openid4vc/utils@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes

@@ -1,5 +1,79 @@
 # @owf/mdoc
 
+## 0.13.0
+
+### Minor Changes
+
+- d553285: **Breaking:** `CoseValidationError`, the subclasses of `CoseError` and the CBOR errors are removed. Every error of `@owf/cose` is a `CoseError`, for COSE and CBOR alike, and the code of its issue says what failed. A `CoseError` no longer defaults its message to the name of its class.
+  
+  | Removed | Catch a `CoseError` with |
+  | --- | --- |
+  | `CoseValidationError` | the code of the header, payload or key that does not validate, e.g. `invalid_type`. It is no longer a `ValidationError` of `@owf/identity-common` |
+  | `CborError` | any code, as `CoseError` is the error of CBOR too |
+  | `CborDecodeError` | `invalid_format` with the `format` `cbor` |
+  | `CborEncodeError` | `invalid_argument` |
+  | `CoseInvalidSignatureError` | `invalid_signature` at `['signature']` or `['tag']` |
+  | `CoseInvalidAlgorithmError` | `unsupported` at `['protectedHeaders', 1]` for an `alg` that is not a signature or MAC algorithm or has no JWA name. `invalid_argument` for an `algorithm` in the options or key that can't be used. `invalid_value` at `['key', 1]`, `['key', -1]` or `['key', 3]` for a key type, curve or AKP key `alg` the algorithm does not allow |
+  | `CosePayloadMustBeDefinedError` | `invalid_argument` with the `argument` `detachedPayload` |
+  | `CosePayloadInvalidStructureError` | `invalid_format` with the `format` `COSE_Sign1 or COSE_Mac0`, or `invalid_argument` for a CWT created with both a signature and a tag |
+  | `CoseXNotDefinedError`, `CoseYNotDefinedError`, `CoseDNotDefinedError`, `CoseKNotDefinedError` | `missing_value` at the key parameter, e.g. `[-2]` for `x` |
+  | `CoseInvalidValueForKtyError` | `missing_value` at `['kty']` of the JWK |
+  | `CoseInvalidKtyForRawError`, `CoseKeyTypeNotSupportedForPrivateKeyExtractionError` | `unsupported` at `[1]`, the key type |
+  | `CoseCertificateNotFoundError` | `key_not_found` |
+  | `CoseX5ChainNotBoundError` | an issue at `['protectedHeaders', 34]`, the `x5t`: `missing_value` without one, `invalid_type` for one that is not a COSE_CertHash, `unsupported` for a hash algorithm other than SHA-256 and `invalid_value` for one that does not match the leaf |
+  | `CwtDetachedPayloadError` | `unsupported` at `['payload']` |
+  | `CwtPayloadDecodeError` | the issues of the payload below `payload`, e.g. `['payload', 2]`, or `invalid_format` at `['payload']` |
+  | `CwtNotSignedError` | `missing_value` |
+  | `CwtMissingVerifyContextError` | `invalid_argument` with the `argument` `ctx.sign1` or `ctx.mac0` |
+  | `CoseUnsupportedMacError`, `CosePayloadMustBeNullError`, `CoseInvalidTypeForKeyError`, `CoseEphemeralMacKeyIsRequiredError` | were not thrown |
+  
+  A `detachedPayload` next to an embedded payload, a Sign1 or Mac0 encoded without its signature or tag, a `DataItem` without data or buffer and a `CborStructure` without an encoding schema throw a `CoseError` with `invalid_argument` instead of an `Error`. `cborDecode` lets the `CoseError` of a tagged structure it decodes through, so a tagged COSE_Sign1 that is not valid has the issues of its schema instead of `invalid_format`.
+  
+  `@owf/token-status-list`: `StatusListCwt.verify` throws a `StatusListError` with an `invalid_signature` issue for a signature or tag that does not verify, with the `CoseError` as `cause`.
+  
+  `@owf/mdoc`: the `mobileSecurityObject` of an `IssuerAuth` without payload throws `MdlParseError`.
+  
+  `@owf/eudi-registration-certificate`: `decodeRegistrationCertificateCwt` and `verifyRegistrationCertificate` no longer report every CWT that does not decode as `invalid_format` with the `format` `CWT`. They report the issues of the `CoseError`: `invalid_format` with the `format` `cbor` or `COSE_Sign1 or COSE_Mac0`, `unsupported` at `['payload']` for a detached payload, and the issues of a payload that does not validate below `payload`.
+
+### Patch Changes
+
+- 971993a: Logging a COSE or mdoc structure no longer prints its complete byte strings. `console.log` in Node.js and `JSON.stringify` show the fields of a `CborStructure`, such as `Sign1`, `CoseKey` or `IssuerSigned`, with a byte string as its length and first bytes: `Uint8Array(64) 41664cd7f055a945…`. The private key parameters `d`, `k` and `priv` of a `CoseKey` are shown as `[redacted]`. A `DataItem` and the byte strings of a `TypedMap` are shown as their length.
+  
+  The output of `JSON.stringify` is only for logging and can't be decoded again. Use `encode()` to store or send a structure.
+- 44eb7f3: Support `readerAuthAll` of ISO/IEC 18013-5 second edition (10.2.2, 12.5): signatures over every items request and the `deviceRequestInfo` of a device request.
+  
+  - `IsoMdocDcApi.createRequest` signs it with the new `readerAuthAll` option, next to or instead of `readerAuth`.
+  - `Holder.verifyDeviceRequest` and `IsoMdocDcApi.parseRequest` verify it, where they ignored it before. Every signature of a request has to be valid, and a doc request is trusted when the reader of one of the signatures that cover it is. `trustedReaderAuthAllCertificateChain` of a doc request is only set when a reader trusted for it signed the whole request, including its use cases.
+  - A `GetTrustedReaderCertificatesCallback` is called for each doc request with the certificate chain of each `ReaderAuthAll`, and then of its own `ReaderAuth`, until one is trusted.
+  - `DeviceRequest` has `readerAuthAll`, and its `version` defaults to `'1.1'` with it. `ReaderAuthAll` and `ReaderAuthenticationAll` are the new structures.
+  - `DeviceEngagement` has `capabilities`, whose `readerAuthAllSupport` tells a reader whether the mdoc supports `readerAuthAll` (10.2.6).
+- 5524896: `ReaderAuth.verify` returns the validated certificate chain of the reader as `trustedReaderCertificateChain`, like `trustedIssuanceChain` for issuers. `Holder.verifyDeviceRequest` returns it for each doc request in `docRequests`, and each doc request `IsoMdocDcApi.parseRequest` returns has it, so a wallet can answer only the doc requests of a trusted reader (ISO/IEC 18013-5 9.1.4 gives each doc request its own reader auth). It is undefined when certificate chain validation is disabled, or when a check of the reader auth failed and the verification callback did not throw. A trusted chain is not returned for a reader auth whose signature or x5t check failed.
+- 5524896: `Holder.verifyDeviceRequest` and `ReaderAuth.verify` take a `GetTrustedReaderCertificatesCallback` as `trustedCertificates`, and `IsoMdocDcApi.parseRequest` as `trustedReaderCertificates`. It returns the trust anchors for one doc request from its items request and the certificate chain of its reader auth, for when trust depends on what the reader requests, e.g. the CAs of a RICAL (ISO/IEC 18013-5 second edition Annex F) for the requested docType. When the signature or x5t check of a reader auth fails, its chain check fails without calling it, and it is not called when certificate chain validation is disabled. Returning no certificates fails the chain check, and an error it throws rejects the verification instead of failing a check.
+- 469f4d5: **Breaking:** `StatusListValidationError` is removed. Every failure of `@owf/token-status-list` is a `StatusListError`, in JWT and CWT format alike, and the code of its issue says what failed:
+  
+  - A header, payload or claims that don't validate have their schema and claim codes, such as `claim_value_mismatch` for a `sub` that is not the `uri`. This includes `verifyStatusListJwtClaims`, which threw a `JoseError`, and `StatusListCwt.fromToken` and `verify`.
+  - A Status List Token that is not well-formed, a signature that doesn't verify and a header that identifies another signer have the code of the `JoseError` or `CoseError` they were thrown for, e.g. `invalid_signature`, with that error as `cause`.
+  - A status list that can't be decompressed, an `idx` outside the list and a status that is not Valid have the codes of `STATUS_LIST_VALIDATION_CODES`, and a fetch that fails has `fetch_failed`, as the `StatusListValidationError` had.
+  
+  `@owf/mdoc` throws an `InvalidRevocationListError` for a status list in CWT format whose `lst` is not a compressed status list, or that fails verification for another reason than its signature, e.g. a key that does not fit its algorithm.
+- Updated dependencies [409fac7]
+- Updated dependencies [d553285]
+- Updated dependencies [d553285]
+- Updated dependencies [409fac7]
+- Updated dependencies [971993a]
+- Updated dependencies [469f4d5]
+- Updated dependencies [962d500]
+- Updated dependencies [f9ae252]
+- Updated dependencies [fa3aefb]
+- Updated dependencies [5744905]
+- Updated dependencies [962d500]
+- Updated dependencies [469f4d5]
+- Updated dependencies [469f4d5]
+  - @owf/cose@0.13.0
+  - @owf/token-status-list@0.13.0
+  - @owf/x509@0.13.0
+  - @owf/identity-common@0.13.0
+
 ## 0.12.0
 
 ### Patch Changes
