@@ -180,7 +180,7 @@ A verification callback that throws is reported as `invalid_signature`, not as `
 ## Not supported
 
 - An unsecured JWS (`alg: none`), and a JWS without a protected header.
-- JWE encryption and decryption. The package provides the JWE structures (`zCompactJwe`, `zJweHeader`, and `decodeJwtHeader` to read the header of a compact JWE) and the callback types (`EncryptJweCallback`, `DecryptJweCallback`), and leaves the cryptography to the caller.
+- JWE encryption and decryption. The package provides the JWE structures (`zCompactJwe`, `zJweHeader`, and `decodeJwtHeader` to read the header of a compact JWE, also with HPKE integrated encryption, such as `HPKE-0`) and the callback types (`EncryptJweCallback`, `DecryptJweCallback`), and leaves the cryptography to the caller.
 - Nested JWTs. `decodeJwt` expects the claims set as the payload: decrypt an outer JWE, or read an outer JWS with `parseJws`, and decode the inner JWT from its payload.
 - An unencoded payload (`b64: false`) in a JWT, and an unencoded payload that is not valid UTF-8.
 

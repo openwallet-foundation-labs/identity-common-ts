@@ -133,6 +133,16 @@ export const isSymmetricSignatureAlgorithm = (alg: string): boolean =>
   symmetricSignatureAlgorithms.includes(alg as (typeof symmetricSignatureAlgorithms)[number])
 
 /**
+ * Whether `alg` is an algorithm for integrated encryption with HPKE, such as `HPKE-0`. It also encrypts the content, so
+ * the JWE has no `enc`, initialization vector and authentication tag.
+ *
+ * The registered algorithms are named `HPKE-<n>` for integrated encryption and `HPKE-<n>-KE` for key encryption.
+ *
+ * @see https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22#section-5
+ */
+export const isHpkeIntegratedEncryptionAlgorithm = (alg: string): boolean => /^HPKE-\d+$/.test(alg)
+
+/**
  * Whether `alg` is a registered signature algorithm in a different casing, such as `hs256`. None of
  * the checks here recognize it, but a case-insensitive comparison downstream could verify it as the
  * registered one. Both casings are compared, as they differ outside ASCII: `ſ` upper cases to `S`.

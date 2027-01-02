@@ -108,4 +108,4 @@ export type JwtPayload = z.infer<typeof zJwtPayload>
  * Unlike `zCompactJws` the payload part may not be empty: a JWT carries its claims set, so a
  * detached payload is not a JWT.
  */
-export const zCompactJwt = zCompactSerialization('jwt', 3)
+export const zCompactJwt = zCompactSerialization('jwt', { partCount: 3 })

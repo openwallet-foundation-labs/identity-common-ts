@@ -14,16 +14,35 @@ export const zStringOrUri = z.string({
   error: `Expected a StringOrURI: a string, which must be a URI when it contains a ':'`,
 })
 
+export interface CompactSerializationOptions {
+  partCount: number
+
+  /**
+   * The combinations of parts that may be empty, each with the indexes of all its empty parts.
+   *
+   * @default [NO_EMPTY_PARTS]
+   */
+  allowedEmptyParts?: ReadonlyArray<ReadonlyArray<number>>
+}
+
+export const NO_EMPTY_PARTS: ReadonlyArray<number> = []
+
 /**
- * A compact serialization: `partCount` base64url parts separated by `.`, of which only the ones at
- * `emptyParts` may be empty. Anything else gives an `invalid_format` issue with `format` as context.
+ * A compact serialization: `partCount` base64url parts separated by `.`, of which exactly the ones in one of the
+ * `allowedEmptyParts` are empty. Anything else gives an `invalid_format` issue with `format` as context.
  */
-export function zCompactSerialization(format: string, partCount: number, emptyParts: ReadonlyArray<number> = []) {
+export function zCompactSerialization(
+  format: string,
+  { partCount, allowedEmptyParts = [NO_EMPTY_PARTS] }: CompactSerializationOptions
+) {
   return z.string().superRefine((value, ctx) => {
     const parts = value.split('.')
     const isCompact =
       parts.length === partCount &&
-      parts.every((part, index) => (part !== '' || emptyParts.includes(index)) && zBase64Url.safeParse(part).success)
+      allowedEmptyParts.some((emptyParts) =>
+        parts.every((part, index) => (part === '') === emptyParts.includes(index))
+      ) &&
+      parts.every((part) => zBase64Url.safeParse(part).success)
 
     if (!isCompact) {
       addValidationIssue(ctx, {

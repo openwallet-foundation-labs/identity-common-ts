@@ -325,6 +325,49 @@ describe('decodeJwtHeader of a compact JWE', () => {
       kid: 'key-1',
     })
   })
+
+  it.each([
+    ['initialization vector', '..Y3Q.dGFn'],
+    ['authentication tag', '.aXY.Y3Q.'],
+    ['initialization vector and authentication tag', '..Y3Q.'],
+  ])('rejects a JWE with enc without an %s', (_, parts) => {
+    expect(() => decodeJwtHeader({ jwt: `${encode({ alg: 'ECDH-ES', enc: 'A256GCM' })}.ZWs${parts}` })).toThrow(
+      validationIssue([], 'invalid_format', { format: 'jwt' })
+    )
+  })
+})
+
+// draft-ietf-jose-hpke-encrypt-22 Section 5
+describe('decodeJwtHeader of a compact JWE with integrated encryption', () => {
+  const encode = (value: unknown) => base64url.encode(stringToBytes(JSON.stringify(value)))
+  const jwe = (header: Record<string, unknown>) => `${encode(header)}.ZWs..Y3Q.`
+
+  it('decodes a header without enc', () => {
+    expect(decodeJwtHeader({ jwt: jwe({ alg: 'HPKE-0', kid: 'key-1' }) }).header).toEqual({
+      alg: 'HPKE-0',
+      kid: 'key-1',
+    })
+  })
+
+  it.each([
+    ['enc', 'A128GCM'],
+    ['ek', 'ZWs'],
+  ])('rejects a header with %s', (parameter, value) => {
+    expect(() => decodeJwtHeader({ jwt: jwe({ alg: 'HPKE-0', [parameter]: value }) })).toThrow(
+      claimIssue(parameter, 'not_allowed', `'${parameter}' is not allowed with HPKE integrated encryption`)
+    )
+  })
+
+  it.each([
+    ['without an encrypted key', '...Y3Q.'],
+    ['with an initialization vector', '.ZWs.aXY.Y3Q.'],
+    ['with an authentication tag', '.ZWs..Y3Q.dGFn'],
+    ['without a ciphertext', '.ZWs...'],
+  ])('rejects a JWE %s', (_, parts) => {
+    expect(() => decodeJwtHeader({ jwt: `${encode({ alg: 'HPKE-0' })}${parts}` })).toThrow(
+      validationIssue([], 'invalid_format', { format: 'jwt' })
+    )
+  })
 })
 
 describe('decodeJwtHeader of something that is neither a JWS nor a JWE', () => {

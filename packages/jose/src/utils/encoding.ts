@@ -1,7 +1,7 @@
 // The only place this package decodes JOSE parts, strictly, through `@owf/identity-common`. Don't decode
 // elsewhere: two encodings of the same header would be two tokens that are treated as one.
 
-import { base64url, base64urlDecodeJson, base64urlEncode, bytesToString } from '@owf/identity-common'
+import { base64url, base64urlDecodeJson, base64urlEncode, bytesToString, isPrintableAscii } from '@owf/identity-common'
 import { JoseError } from '../error'
 
 /**
@@ -89,7 +89,7 @@ export function unencodedCompactPayloadIssue(payload: string): string | undefine
     return `The payload is unencoded ('b64' is false) and contains a '.', which RFC 7797 section 5.2 does not allow in a compact serialization, where it separates the parts.`
   }
 
-  if (!/^[\x20-\x7e]*$/.test(payload)) {
+  if (!isPrintableAscii(payload)) {
     return `The payload is unencoded ('b64' is false) and contains a character outside printable ASCII, which RFC 7797 section 5.2 does not allow in a compact serialization.`
   }
 

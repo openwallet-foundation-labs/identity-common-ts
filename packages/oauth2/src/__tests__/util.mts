@@ -116,6 +116,8 @@ export const callbacks = {
   }),
   verifyJws: getVerifyJwsCallback(),
   encryptJwe: async (encryptor, payload) => {
+    if (!encryptor.enc) throw new Error('HPKE is not supported in test callbacks')
+
     const josePublicKey = await jose.importJWK(encryptor.publicJwk as jose.JWK, encryptor.alg)
     const jwe = await new jose.CompactEncrypt(new TextEncoder().encode(payload))
       .setProtectedHeader({ alg: encryptor.alg, enc: encryptor.enc })

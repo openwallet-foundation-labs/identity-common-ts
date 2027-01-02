@@ -1,3 +1,4 @@
+import type { JweEncryptor } from '@owf/jose'
 import { describe, expect, test } from 'vitest'
 import { createOpenid4vpAuthorizationResponse } from '../../authorization-response/create-authorization-response.js'
 
@@ -18,8 +19,11 @@ const serverMetadata = {
   authorization_encryption_enc_values_supported: ['A128GCM', 'A256GCM', 'A128CBC-HS256'],
 }
 
-async function createResponse(clientMetadata: Record<string, unknown>) {
-  let encryptor: { alg: string; enc: string } | undefined
+async function createEncryptor(
+  clientMetadata: Record<string, unknown>,
+  { algorithms = ['ECDH-ES'] }: { algorithms?: string[] } = {}
+) {
+  let encryptor: JweEncryptor | undefined
 
   await createOpenid4vpAuthorizationResponse({
     authorizationRequestPayload: {
@@ -32,10 +36,13 @@ async function createResponse(clientMetadata: Record<string, unknown>) {
     } as any,
     origin: 'https://verify.trinsic.id',
     authorizationResponsePayload: { vp_token: { cred: ['abc'] } },
-    jarm: { encryption: { nonce: 'response-nonce' }, serverMetadata },
+    jarm: {
+      encryption: { nonce: 'response-nonce' },
+      serverMetadata: { ...serverMetadata, authorization_encryption_alg_values_supported: algorithms },
+    },
     callbacks: {
       encryptJwe: (jweEncryptor: any) => {
-        encryptor = { alg: jweEncryptor.alg, enc: jweEncryptor.enc }
+        encryptor = jweEncryptor
         return { encryptionJwk: encJwk, jwe: 'jwe' }
       },
       signJws: () => {
@@ -49,6 +56,11 @@ async function createResponse(clientMetadata: Record<string, unknown>) {
   })
 
   return encryptor
+}
+
+async function createResponse(clientMetadata: Record<string, unknown>) {
+  const encryptor = await createEncryptor(clientMetadata)
+  return { alg: encryptor?.alg, enc: encryptor?.enc }
 }
 
 describe('createOpenid4vpAuthorizationResponse response encryption metadata', () => {
@@ -86,6 +98,59 @@ describe('createOpenid4vpAuthorizationResponse response encryption metadata', ()
     await expect(createResponse({ authorization_encrypted_response_alg: 'ECDH-ES' })).resolves.toEqual({
       alg: 'ECDH-ES',
       enc: 'A128GCM',
+    })
+  })
+})
+
+// OpenID4VP 1.1 Section 8.3
+describe('createOpenid4vpAuthorizationResponse with HPKE', () => {
+  const hpkeJwk = { ...encJwk, alg: 'HPKE-0', kid: 'hpke-key' }
+
+  // The parameters for an enc must be ignored with integrated encryption (OpenID4VP 1.1 Section 5.1)
+  test.each([
+    ['encrypted_response_enc_values_supported', { encrypted_response_enc_values_supported: ['A192GCM'] }],
+    [
+      'the legacy parameters',
+      { authorization_encrypted_response_alg: 'RSA-OAEP', authorization_encrypted_response_enc: 'A192GCM' },
+    ],
+  ])('gives the encrypt callback the session_info, and ignores %s', async (_, parameters) => {
+    const encryptor = await createEncryptor({ jwks: { keys: [hpkeJwk] }, ...parameters }, { algorithms: ['HPKE-0'] })
+
+    expect(encryptor).toEqual({
+      method: 'jwk',
+      alg: 'HPKE-0',
+      publicJwk: hpkeJwk,
+      info: new Uint8Array([
+        ...Buffer.from('OpenID4VPDCAPI-si'),
+        0xff,
+        ...Buffer.from('https://verify.trinsic.id'),
+        0xff,
+        ...Buffer.from('HVI5aa23NzijX-AMlQ3jDJMMCx8nkdlSdnji44Zq1-c'),
+      ]),
+    })
+  })
+
+  test('uses the first key the wallet supports', async () => {
+    const jwks = { keys: [hpkeJwk, encJwk] }
+
+    await expect(createEncryptor({ jwks }, { algorithms: ['ECDH-ES'] })).resolves.toMatchObject({ alg: 'ECDH-ES' })
+    await expect(createEncryptor({ jwks }, { algorithms: ['ECDH-ES', 'HPKE-0'] })).resolves.toMatchObject({
+      alg: 'HPKE-0',
+    })
+  })
+
+  test('throws invalid_request for a key with an algorithm the wallet does not support', async () => {
+    await expect(createEncryptor({ jwks: { keys: [hpkeJwk] } }, { algorithms: ['ECDH-ES'] })).rejects.toMatchObject({
+      errorResponse: { error: 'invalid_request' },
+    })
+  })
+
+  test('throws invalid_request when only the legacy metadata has the algorithm, and not the key', async () => {
+    const { alg, ...jwkWithoutAlg } = hpkeJwk
+    const clientMetadata = { jwks: { keys: [jwkWithoutAlg] }, authorization_encrypted_response_alg: alg }
+
+    await expect(createEncryptor(clientMetadata, { algorithms: ['HPKE-0'] })).rejects.toMatchObject({
+      errorResponse: { error: 'invalid_request' },
     })
   })
 })

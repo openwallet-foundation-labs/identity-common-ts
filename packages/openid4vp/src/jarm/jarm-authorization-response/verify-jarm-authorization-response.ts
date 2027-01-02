@@ -4,6 +4,7 @@ import { addValidationIssue, parseWithErrorHandling } from '@owf/identity-common
 import {
   decodeJwt,
   decodeJwtHeader,
+  isHpkeIntegratedEncryptionAlgorithm,
   JoseError,
   type Jwk,
   verifyJwt,
@@ -14,6 +15,7 @@ import {
 import type { Openid4vpAuthorizationRequest } from '../../authorization-request/z-authorization-request'
 import type { Openid4vpAuthorizationRequestDcApi } from '../../authorization-request/z-authorization-request-dc-api'
 import { throwAsInvalidAuthorizationResponse } from '../../authorization-response/invalid-authorization-response'
+import { createSessionInfo } from '../../authorization-response/session-info'
 import { extractEncryptionJwkFromJwks } from '../jarm-extract-jwks'
 import { jarmAuthorizationResponseValidate } from './jarm-validate-authorization-response'
 import {
@@ -74,13 +76,16 @@ const decryptJarmAuthorizationResponseJwt = async (options: {
   jarmAuthorizationResponseJwt: string
   callbacks: Pick<CallbackContext, 'decryptJwe'>
   authorizationRequestPayload: Openid4vpAuthorizationRequest | Openid4vpAuthorizationRequestDcApi
+  origin?: string
 }) => {
-  const { jarmAuthorizationResponseJwt, callbacks, authorizationRequestPayload } = options
+  const { jarmAuthorizationResponseJwt, callbacks, authorizationRequestPayload, origin } = options
 
   let encryptionJwk: Jwk | undefined
   const { header } = decodeJwtHeader({
     jwt: jarmAuthorizationResponseJwt,
   })
+
+  const isIntegratedEncryption = isHpkeIntegratedEncryptionAlgorithm(header.alg)
 
   // NOTE: previously we required `kid` to be present in the JARM header, but not all implementations seem to
   // add this, so we removed the check. Starting from draft 26 it's required again, so we can add the check again when
@@ -93,14 +98,27 @@ const decryptJarmAuthorizationResponseJwt = async (options: {
       // Kid always take precedence
       kid: header.kid,
 
-      // This value was removed in draft 26, but if it's still provided, we can use it to determine the key to use
-      supportedAlgValues: authorizationRequestPayload.client_metadata.authorization_encrypted_response_alg
-        ? [authorizationRequestPayload.client_metadata.authorization_encrypted_response_alg]
-        : undefined,
+      // Without a kid, use the key for the alg of the response, as the request can have keys for different algs
+      supportedAlgValues: [header.alg],
     })
+
+    // The `alg` and `kid` of the response must be the ones of the key (OpenID4VP 1.0 Section 8.3). Without HPKE, a key
+    // without `alg` and a response without `kid` are still accepted, as not all implementations add them.
+    const isEncryptedForKey = isIntegratedEncryption
+      ? encryptionJwk?.alg === header.alg && encryptionJwk.kid === header.kid
+      : encryptionJwk?.alg === undefined || encryptionJwk.alg === header.alg
+    if (!isEncryptedForKey) {
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.InvalidRequest,
+        error_description: `The 'alg' and 'kid' of the JARM authorization response do not match an encryption key of the authorization request.`,
+      })
+    }
   }
 
-  const result = await callbacks.decryptJwe(jarmAuthorizationResponseJwt, { jwk: encryptionJwk })
+  const result = await callbacks.decryptJwe(jarmAuthorizationResponseJwt, {
+    jwk: encryptionJwk,
+    info: isIntegratedEncryption ? createSessionInfo({ authorizationRequestPayload, origin }) : undefined,
+  })
   if (!result.decrypted) {
     throw new Oauth2ServerErrorResponseError({
       error: Oauth2ErrorCodes.InvalidRequest,
@@ -125,6 +143,9 @@ export interface VerifyJarmAuthorizationResponseOptions {
    * it should be `web-origin:<origin>` (until draft 24) or `origin:<origin>` (from draft 25)
    */
   expectedClientId: string
+
+  /** The origin of the request, required to decrypt a `dc_api.jwt` response that is encrypted with HPKE. */
+  origin?: string
 
   callbacks: Pick<CallbackContext, 'decryptJwe' | 'verifyJws'>
 
@@ -156,6 +177,7 @@ export type VerifiedJarmAuthorizationResponse = Awaited<ReturnType<typeof verify
  *   or parsed, its header or claims do not validate, its signature does not verify, or its `aud`, `exp`, `nbf` or
  *   `iat` is not valid, with the error of `@owf/jose`, `@owf/identity-common` or `@openid4vc/utils` as `cause` if
  *   there is one.
+ * @throws Oauth2Error when a `dc_api.jwt` response is encrypted with HPKE, and the `origin` is missing or not valid.
  */
 export async function verifyJarmAuthorizationResponse(options: VerifyJarmAuthorizationResponseOptions) {
   try {
@@ -167,6 +189,7 @@ export async function verifyJarmAuthorizationResponse(options: VerifyJarmAuthori
           jarmAuthorizationResponseJwt,
           callbacks,
           authorizationRequestPayload,
+          origin: options.origin,
         })
       : { payload: jarmAuthorizationResponseJwt, decryptionJwk: undefined }
 

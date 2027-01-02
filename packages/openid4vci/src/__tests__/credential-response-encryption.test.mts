@@ -38,6 +38,8 @@ const encryptionJosePrivateKey = encryptionPrivateKey
 const server = setupServer()
 
 const encryptJwe: CallbackContext['encryptJwe'] = async (encryptor, payload) => {
+  if (!encryptor.enc) throw new Error('HPKE is not supported for credential responses')
+
   const josePublicKey = await jose.importJWK(encryptor.publicJwk as jose.JWK, encryptor.alg)
   const jwe = await new jose.CompactEncrypt(new TextEncoder().encode(payload))
     .setProtectedHeader({
