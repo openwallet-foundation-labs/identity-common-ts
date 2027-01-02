@@ -2,7 +2,7 @@
 
 /**
  * Status Type values as defined in the spec.
- * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-16.html#section-7
+ * @see https://www.rfc-editor.org/rfc/rfc10100.html#section-7
  */
 export enum StatusType {
   /** The status of the Referenced Token is valid, correct or legal. */
@@ -21,7 +21,7 @@ export enum StatusType {
 
 /**
  * Media types for Status List Tokens.
- * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-16.html#section-14.7
+ * @see https://www.rfc-editor.org/rfc/rfc10100.html#section-14.7
  */
 export const StatusListMediaTypes = {
   /** Media type for JWT-based Status List Token */

@@ -148,7 +148,7 @@ export type VerifyStatusListJwtClaimsOptions = Omit<VerifyJwtClaimsOptions, 'exp
  * Verifies the claims of a Status List Token in JWT format, with `sub` expected to be `uri`.
  *
  * @throws StatusListError with an issue for each claim that does not verify.
- * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-16.html#section-8.3
+ * @see https://www.rfc-editor.org/rfc/rfc10100.html#section-8.3
  */
 export function verifyStatusListJwtClaims(
   payload: StatusListJwtPayload,

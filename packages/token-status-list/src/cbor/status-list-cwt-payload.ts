@@ -22,14 +22,14 @@ export enum StatusListCwtClaimKey {
  * The registered CWT claims, with the ones a status list CWT requires narrowed to non-optional, plus
  * the status list specific claims.
  *
- * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-13.html#name-status-list-token-in-cwt-fo
+ * @see https://www.rfc-editor.org/rfc/rfc10100.html#section-5.2
  */
 const zStatusListCwtPayload = extendCwtPayloadClaims(
   [
     [RegisteredCwtClaimKey.Subject, z.string()],
     [RegisteredCwtClaimKey.IssuedAt, z.number()],
-    // Draft 16 § 5.2: a positive number
-    [StatusListCwtClaimKey.TimeToLive, z.number().positive().exactOptional()],
+    // RFC 10100 § 5.2: an unsigned integer that is a positive number
+    [StatusListCwtClaimKey.TimeToLive, z.number().int().positive().exactOptional()],
     [StatusListCwtClaimKey.StatusList, z.instanceof(StatusListCbor)],
   ] as const,
   { keyLabels: StatusListCwtClaimKey }
@@ -129,7 +129,7 @@ export class StatusListCwtPayload extends CwtPayload<StatusListCwtPayloadDecoded
    * @throws StatusListError with an issue for each claim that does not verify: a required claim
    *   that is missing, a `sub` that is not the referenced URI, or a token outside its validity window.
    *
-   * @see https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-16.html#section-5
+   * @see https://www.rfc-editor.org/rfc/rfc10100.html#section-5
    */
   public override verifyClaims({ uri, requiredClaims = [], ...options }: VerifyStatusListCwtClaimsOptions): void {
     try {

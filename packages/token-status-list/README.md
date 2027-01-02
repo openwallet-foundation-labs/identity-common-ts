@@ -1,6 +1,6 @@
 # @owf/token-status-list
 
-Implementation of [Token Status List (draft-ietf-oauth-status-list)](https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/)
+Implementation of [Token Status List (RFC 10100)](https://www.rfc-editor.org/info/rfc10100/)
 with core bitstring handling, JWT transport, and CWT/CBOR transport — all in one package.
 
 ## Features
@@ -321,7 +321,7 @@ them. Callers that need the original logical length must preserve it separately.
 |--------|-------------|
 | `StatusListCwt` | Create, sign, decode (`fromToken`) and verify a Status List Token in CWT format |
 | `StatusListCwtPayload` | The claims of a Status List Token in CWT format, and `verifyClaims` |
-| `StatusListCwtProtectedHeaders` | The protected headers, which require `typ` to be `application/statuslist+cwt` |
+| `StatusListCwtProtectedHeaders` | The protected headers, which require `typ` to be `application/statuslist+cwt` or its CoAP Content-Format ID, 279 |
 | `StatusListCbor` | The `status_list` claim, with its `StatusList` decompressed when read |
 | `StatusListCwtClaimKey` | The claim keys of `ttl` (65534) and `status_list` (65533) |
 | `StatusListInfo` | The status list entry an ISO/IEC 18013-5 MSO refers to |

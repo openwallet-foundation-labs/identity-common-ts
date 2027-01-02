@@ -1,9 +1,10 @@
 import { CborStructure, TypedMap, typedMap, zUint8Array } from '@owf/cose'
+import { zUrl } from '@owf/identity-common'
 import { z } from 'zod'
 
 /**
  * StatusListInfo carries a reference to an IETF Token Status List
- * (draft-ietf-oauth-status-list) entry from inside the MSO's Status structure.
+ * (RFC 10100) entry from inside the MSO's Status structure.
  *
  * Defined in ISO/IEC 18013-5 second edition (CD), 12.3.6.
  */
@@ -11,7 +12,8 @@ import { z } from 'zod'
 // safe-integer range here, which is more than enough for real-world status
 // list sizes (Number.MAX_SAFE_INTEGER is ~9 × 10^15).
 const zStatusListInfo = typedMap([
-  ['uri', z.string()],
+  // RFC 10100 § 6.3: a URI conforming to RFC 3986
+  ['uri', zUrl],
   ['idx', z.number().int().nonnegative()],
   ['certificate', zUint8Array.exactOptional()],
 ])

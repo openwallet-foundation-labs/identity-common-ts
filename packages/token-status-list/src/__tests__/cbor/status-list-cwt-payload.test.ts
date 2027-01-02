@@ -71,14 +71,14 @@ suite('StatusListCwtPayload', () => {
     expect(fromEncoded.expirationTime).toBeDefined()
   })
 
-  // Draft 16 § 5.2: ttl is a positive number
-  test('rejects a ttl of 0', () => {
+  // RFC 10100 § 5.2: ttl is an unsigned integer and a positive number
+  test.each([0, -1, 1.5])('rejects a ttl of %s', (timeToLive) => {
     expect(() =>
       StatusListCwtPayload.create({
         subject: 'https://example.com/statuslists/1',
         issuedAt: new Date(1000000 * 1000),
         statusList: StatusListCbor.create({ statusList: new StatusList([0], 1) }),
-        timeToLive: 0,
+        timeToLive,
       })
     ).toThrow()
   })

@@ -92,7 +92,7 @@ export const zJwtPayload = z
 
     cnf: zJwtConfirmation.optional(),
 
-    /** Reserved for the Token Status List. @see https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list */
+    /** Reserved for the Token Status List. @see https://www.rfc-editor.org/rfc/rfc10100.html#section-6.2 */
     status: z.record(z.string(), z.unknown()).optional(),
 
     /** Reserved for OpenID Federation. */

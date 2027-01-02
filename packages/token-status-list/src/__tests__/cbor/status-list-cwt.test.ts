@@ -9,6 +9,7 @@ import {
   Sign1,
   SignatureAlgorithm,
 } from '@owf/cose'
+import { hex } from '@owf/identity-common'
 import { Tag } from 'cbor-x'
 import { deflate } from 'pako'
 import { expect, suite, test } from 'vitest'
@@ -411,6 +412,42 @@ suite('StatusListCwt', () => {
 
       const decoded = StatusListCwt.fromToken(token)
       expect(decoded.typ).toBe('application/statuslist+cwt')
+    })
+
+    test('should decode the example of RFC 10100 § 5.2', () => {
+      const token = hex.decode(
+        'd2845820a2012610781a6170706c69636174696f6e2f7374617475736c6973742b637774a1044231325850a502782168' +
+          '747470733a2f2f6578616d706c652e636f6d2f7374617475736c697374732f31061a648c5bea041a8898dfea19fffe19' +
+          'a8c019fffda2646269747301636c73744a78dadbb918000217015d584093fa4d01032b18c35e2fe1101b77fd6cc94400' +
+          '22caa4694450c4e4e9feab4e99d1fa6d9772ce2bf3a12e0323ded7c982c5e101a5e67f0cbc1e2b6f57ce99c279'
+      )
+
+      const { typ, payload } = StatusListCwt.fromToken(token)
+      expect(typ).toBe('application/statuslist+cwt')
+      expect(payload.subject).toBe('https://example.com/statuslists/1')
+      expect(payload.timeToLive).toBe(43200)
+      expect(payload.statusList.statusList).toEqual([1, 0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 1])
+    })
+
+    // RFC 10100 § 5.2: the media type "or the registered CoAP Content-Format ID", which § 14.8 registers as 279
+    test('should accept the CoAP Content-Format ID as Typ header, and no other', async () => {
+      const tokenWithTyp = (typ: number) =>
+        Cwt.create({
+          payload: StatusListCwtPayload.create({ subject: 'did:test', statusList: new StatusList([0, 1], 1) }),
+          protectedHeaders: new Map<number, unknown>([
+            [RegisteredCwtHeaderClaimKey.Algorithm, SignatureAlgorithm.ES256],
+            [RegisteredCwtHeaderClaimKey.Typ, typ],
+          ]),
+        }).signAndEncode({ signingKey: signKey, algorithm: SignatureAlgorithm.ES256 }, sign1Context)
+
+      const decoded = StatusListCwt.fromToken(await tokenWithTyp(279))
+      expect(decoded.typ).toBe(279)
+      await expect(
+        decoded.verify({ key: signKey, uri: 'did:test', idx: 0 }, { sign1: sign1Context })
+      ).resolves.not.toThrow()
+
+      const other = await tokenWithTyp(61)
+      expect(() => StatusListCwt.fromToken(other)).toThrow(coseFailure('invalid_value', [16]))
     })
 
     test('should reject a token whose protected Typ header says it is something else', async () => {

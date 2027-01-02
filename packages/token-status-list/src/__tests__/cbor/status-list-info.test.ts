@@ -1,4 +1,4 @@
-import { CoseError, cborDecode } from '@owf/cose'
+import { CoseError, cborDecode, cborEncode } from '@owf/cose'
 import { describe, expect, test } from 'vitest'
 import { StatusListInfo } from '../../cbor/status-list-info'
 
@@ -23,6 +23,23 @@ describe('StatusListInfo', () => {
     const encoded = cborDecode<Map<string, unknown>>(StatusListInfo.create({ uri, idx: 42 }).encode())
 
     expect([...encoded.keys()]).toEqual(['uri', 'idx'])
+  })
+
+  // RFC 10100 § 6.3: "It MUST contain at least the following fields"
+  test('accepts additional fields', () => {
+    const encoded = cborEncode(
+      new Map<string, unknown>([
+        ['idx', 42],
+        ['uri', uri],
+        ['example', 1],
+      ])
+    )
+
+    expect(StatusListInfo.decode(encoded).idx).toBe(42)
+  })
+
+  test.each(['', 'not a uri', '/statuslists/1'])("rejects the uri '%s', which is not a URI", (uri) => {
+    expect(() => StatusListInfo.create({ uri, idx: 42 })).toThrow(CoseError)
   })
 
   test.each([
